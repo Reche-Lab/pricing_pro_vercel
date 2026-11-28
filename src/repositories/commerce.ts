@@ -11,6 +11,7 @@ import type { ProductMedia } from "@/domain/commerce/product-media";
 import { paymentEnvironment, type PaymentEnvironment } from "@/domain/commerce/payment-settings";
 import { purchaseConditionsText, PURCHASE_CONDITIONS_VERSION } from "@/domain/commerce/purchase-conditions";
 import type { CommerceArtworkOptions } from "@/domain/commerce/artwork-options";
+import { lineArtworkFaces, lineArtworkIds } from "@/domain/commerce/artwork-faces";
 import { checkoutSchema, type CommerceBillingSnapshot } from "@/domain/commerce/schemas";
 import { resolveCheckoutDelivery } from "@/domain/commerce/checkout";
 import { deliveryEstimate } from "@/domain/shipping/production-lead-time";
@@ -467,10 +468,10 @@ export async function replaceCart(
     if (pending) throw new CommerceError("Seu carrinho possui um pedido aguardando pagamento. Use Editar itens para encerrar o pagamento anterior e continuar.", 409, { code: "pending_order" });
     const products = await commerceProducts(store.tenant_id, client);
     calculateCart(lines, products);
-    for (const line of lines.filter((line) => line.artworkId)) {
+    for (const line of lines) for (const artworkId of lineArtworkIds(line)) {
       const art = await client.query(
         `select id from commerce_artworks where tenant_id=$1 and session_id=$2 and product_id=$3 and id=$4`,
-        [store.tenant_id, session.id, line.productId, line.artworkId],
+        [store.tenant_id, session.id, line.productId, artworkId],
       );
       if (!art.rowCount)
         throw new CommerceError("A arte não pertence a este carrinho.", 403);
@@ -578,23 +579,25 @@ export async function createCommerceOrder(
       if (!product.personalized) continue;
       if (line.preparation === "team" && !product.artworkOptions?.allowTeamPreparation)
         throw new CommerceError(`A preparação pela equipe não está disponível para ${product.name}. Revise o carrinho.`, 409);
-      if (line.preparation === "team" && product.artworkOptions?.allowTeamPreparation) {
-        const uploaded = await client.query("select id from commerce_artworks where tenant_id=$1 and session_id=$2 and product_id=$3 and id=$4", [store.tenant_id, session.id, line.productId, line.artworkId]);
-        if (!uploaded.rowCount) throw new CommerceError(`Envie a arte de ${product.name} para a equipe preparar.`, 400, { code: "artwork_pending", lineIds: [line.id] });
-        continue;
-      }
-      const approved = await client.query(
-        `select id,crop from commerce_artworks where tenant_id=$1 and session_id=$2 and product_id=$3 and id=$4 and approved_at is not null and prepared_path is not null`,
-        [store.tenant_id, session.id, line.productId, line.artworkId],
-      );
-      if (
-        !approved.rows[0] ||
-        approved.rows[0].crop.geometryHash !== geometryHash(product)
-      )
-        throw new CommerceError(
-          `Enquadre e aprove a arte de ${product.name} antes de concluir.`,
-          400, { code: "artwork_pending", lineIds: [line.id] },
+      for (const face of lineArtworkFaces(line, product)) {
+        if (line.preparation === "team" && product.artworkOptions?.allowTeamPreparation) {
+          const uploaded = await client.query("select id from commerce_artworks where tenant_id=$1 and session_id=$2 and product_id=$3 and id=$4", [store.tenant_id, session.id, line.productId, face.artworkId]);
+          if (!uploaded.rowCount) throw new CommerceError(`Envie a arte de ${product.name} para a equipe preparar.`, 400, { code: "artwork_pending", lineIds: [line.id] });
+          continue;
+        }
+        const approved = await client.query(
+          `select id,crop from commerce_artworks where tenant_id=$1 and session_id=$2 and product_id=$3 and id=$4 and approved_at is not null and prepared_path is not null`,
+          [store.tenant_id, session.id, line.productId, face.artworkId],
         );
+        if (
+          !approved.rows[0] ||
+          approved.rows[0].crop.geometryHash !== geometryHash(product)
+        )
+          throw new CommerceError(
+            `Enquadre e aprove a arte de ${product.name} antes de concluir.`,
+            400, { code: "artwork_pending", lineIds: [line.id] },
+          );
+      }
     }
     const customer = (
       await client.query(
@@ -641,11 +644,12 @@ export async function createCommerceOrder(
       [store.tenant_id, result.rows[0].id],
     );
     for (const line of current.cart) {
-      if (!line.artworkId || !products.find(p => p.id === line.productId)?.personalized) continue;
-      await client.query(`insert into commerce_artwork_proofs(tenant_id,order_id,line_id,artwork_id,source_path,prepared_path,crop,approved_at,published_at)
-        select tenant_id,$3,$4,id,storage_path,case when $5::boolean then null else prepared_path end,crop,case when $5::boolean then null else approved_at end,case when $5::boolean then null else approved_at end
+      const product = products.find(p => p.id === line.productId);
+      if (!line.artworkId || !product?.personalized) continue;
+      for (const face of lineArtworkFaces(line, product)) await client.query(`insert into commerce_artwork_proofs(tenant_id,order_id,line_id,artwork_id,source_path,prepared_path,crop,approved_at,published_at,side)
+        select tenant_id,$3,$4,id,storage_path,case when $5::boolean then null else prepared_path end,crop,case when $5::boolean then null else approved_at end,case when $5::boolean then null else approved_at end,$7
         from commerce_artworks where tenant_id=$1 and session_id=$2 and id=$6`,
-      [store.tenant_id, session.id, result.rows[0].id, line.id, line.preparation === "team", line.artworkId]);
+      [store.tenant_id, session.id, result.rows[0].id, line.id, line.preparation === "team", face.artworkId, face.side]);
     }
     return result.rows[0];
   });
@@ -666,8 +670,8 @@ export function matchesOrderGeometryHash(product: CommerceProduct, hash: unknown
 }
 export async function calculateCommerceCart(tenantId: string, sessionId: string | null, lines: CartLine[], products: CommerceProduct[], client: Pick<PoolClient, "query"> = getPool()) {
   const keys = new Set<string>();
-  if (sessionId && lines.some(line => line.artworkId)) {
-    const ids = lines.flatMap(line => line.artworkId ? [line.artworkId] : []);
+  if (sessionId && lines.some(line => lineArtworkIds(line).length)) {
+    const ids = lines.flatMap(lineArtworkIds);
     const arts = await client.query("select id,product_id,crop,approved_at,prepared_path from commerce_artworks where tenant_id=$1 and session_id=$2 and id=any($3::uuid[])", [tenantId, sessionId, ids]);
     for (const art of arts.rows) {
       const product = products.find(p => p.id === art.product_id);

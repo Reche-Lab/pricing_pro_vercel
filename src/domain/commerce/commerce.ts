@@ -3,6 +3,7 @@ import { calculateCurveUnitPrice } from "@/domain/pricing/pricing";
 import type { PlatformRule, PricingCurve } from "@/domain/pricing/types";
 import type { CartLine } from "./schemas";
 import type { CommerceArtworkOptions } from "./artwork-options";
+import { lineArtworkFaces } from "./artwork-faces";
 
 export class CommerceError extends Error {
   constructor(
@@ -73,6 +74,8 @@ export function calculateCart(lines: CartLine[], products: PriceProduct[], ready
         "Um produto não está mais disponível. Revise o carrinho.",
         409,
       );
+    if (line.backArtworkId && (!product.personalized || !product.artworkOptions?.doubleSided))
+      throw new CommerceError("Este produto não permite uma arte diferente no verso.");
     const group = lines.filter((item) => item.productId === product.id);
     const total = group.reduce((sum, item) => sum + item.quantity, 0);
     if (
@@ -121,11 +124,12 @@ export function calculateCart(lines: CartLine[], products: PriceProduct[], ready
   }));
   const discounted = new Set<string>();
   for (const line of lines) {
-    const key = `${line.productId}:${line.artworkId}`;
+    const product = byId.get(line.productId)!;
+    const key = `${line.productId}:${line.artworkId}${product.artworkOptions?.doubleSided ? `:${line.backArtworkId || line.artworkId}` : ""}`;
     const options = byId.get(line.productId)?.artworkOptions;
-    if (!options?.discountFixedCents || byId.get(line.productId)?.personalized === false || line.preparation === "team" || !line.artworkId || !readyArtworkKeys.has(key) || discounted.has(key)) continue;
+    if (!options?.discountFixedCents || product.personalized === false || line.preparation === "team" || !line.artworkId || !lineArtworkFaces(line, product).every(face => face.artworkId && readyArtworkKeys.has(`${line.productId}:${face.artworkId}`)) || discounted.has(key)) continue;
     discounted.add(key);
-    const group = items.filter(item => lines.some(l => l.id === item.id && l.productId === line.productId && l.artworkId === line.artworkId && l.preparation !== "team"));
+    const group = items.filter(item => lines.some(l => l.id === item.id && l.productId === line.productId && l.artworkId === line.artworkId && (!product.artworkOptions?.doubleSided || (l.backArtworkId || l.artworkId) === (line.backArtworkId || line.artworkId)) && l.preparation !== "team"));
     const base = group.reduce((sum, item) => sum + item.totalCents, 0);
     const discount = Math.min(options.discountFixedCents, Math.floor(base * options.maxDiscountPercent / 100));
     let allocated = 0;

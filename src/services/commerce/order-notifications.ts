@@ -148,6 +148,7 @@ async function deliveryState(job: Notification) {
     exists(select 1 from commerce_artwork_proofs p
       join commerce_order_events e on e.id=n.source_event_id and e.tenant_id=p.tenant_id and e.order_id=p.order_id
       where p.tenant_id=o.tenant_id and p.order_id=o.id and p.line_id::text=lower(e.metadata->>'lineId')
+        and p.side=coalesce(e.metadata->>'side','front')
         and p.revision::text=e.metadata->>'revision' and p.published_at is not null
         and p.prepared_path is not null and p.approved_at is null) as proof_ready
     from commerce_order_notifications n

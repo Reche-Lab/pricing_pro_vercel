@@ -19,7 +19,7 @@ export function quoteArtworkBenefits(lines: readonly CartLine[], products: reado
       const item = calculation.items.find(item => item.id === line.id);
       if (!item) continue;
       const applied = item.artworkDiscountCents ?? 0;
-      const key = line.artworkId || line.id, group = groups.get(key) ?? { base: 0, applied: 0 };
+      const key = `${line.artworkId || line.id}${options.doubleSided ? `:${line.backArtworkId || line.artworkId || line.id}` : ""}`, group = groups.get(key) ?? { base: 0, applied: 0 };
       group.base += item.totalCents + applied; group.applied += applied;
       groups.set(key, group);
     }

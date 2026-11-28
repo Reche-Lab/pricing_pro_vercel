@@ -39,6 +39,7 @@ import type {
 } from "@/repositories/commerce";
 import type { CartLine, StoreSettings } from "@/domain/commerce/schemas";
 import { artworkLimit, commerceSelectionError, distributeQuantity } from "@/domain/commerce/commerce";
+import { withBackArtwork } from "@/domain/commerce/artwork-faces";
 import { normalizeProductSearchTerm } from "@/domain/products/product-search";
 import { storeRequest } from "./store-http";
 import styles from "./store.module.css";
@@ -531,6 +532,10 @@ function StorefrontContent({
                             pricingLines={cart.lines}
                             benefitContext="cart"
                             preparation={line.preparation ?? "customer"}
+                            backArtwork={cart.artworks.find(art => art.id === line.backArtworkId)}
+                            onBackSelect={id => update(cart.lines.map(item => item.id === line.id ? withBackArtwork(item, id) : item))}
+                            productionNotes={line.productionNotes}
+                            onProductionNotesChange={productionNotes => update(cart.lines.map(item => item.id === line.id ? { ...item, productionNotes } : item))}
                             onPreparationChange={preparation => update(cart.lines.map(item => item.id === line.id ? { ...item, preparation } : item))}
                             onSelect={(id, title) =>
                               update(
@@ -572,7 +577,7 @@ function StorefrontContent({
         ) : null}
         {view === "orcamento" && !quoteDetails ? cart ? <StoreQuoteOverview cart={cart} products={products} base={base} api={api} storeName={settings.name} busy={busy || paused || Boolean(cart.pendingOrder)} onUpdate={update} renderArtwork={(line, disabled) => {
           const product = products.find(item => item.id === line.productId);
-          return product ? <ArtworkTools slug={slug} storeName={settings.name} product={product} disabled={disabled} libraryEnabled={libraryEnabled} pricingLines={cart.lines} benefitContext="cart" preparation={line.preparation ?? "customer"} artwork={cart.artworks.find(art => art.id === line.artworkId)} artworks={cart.artworks.filter(art => art.product_id === product.id)} onRefresh={refresh} onPreparationChange={preparation => update(cart.lines.map(item => item.id === line.id ? { ...item, preparation } : item))} onSelect={(id, title) => update(cart.lines.map(item => item.id === line.id ? { ...item, artworkId: id, ...(title ? { artworkName: title, preparation: "customer" as const } : {}) } : item))}/>: null;
+          return product ? <ArtworkTools slug={slug} storeName={settings.name} product={product} disabled={disabled} libraryEnabled={libraryEnabled} pricingLines={cart.lines} benefitContext="cart" preparation={line.preparation ?? "customer"} artwork={cart.artworks.find(art => art.id === line.artworkId)} backArtwork={cart.artworks.find(art => art.id === line.backArtworkId)} onBackSelect={id => update(cart.lines.map(item => item.id === line.id ? withBackArtwork(item, id) : item))} productionNotes={line.productionNotes} onProductionNotesChange={productionNotes => update(cart.lines.map(item => item.id === line.id ? { ...item, productionNotes } : item))} artworks={cart.artworks.filter(art => art.product_id === product.id)} onRefresh={refresh} onPreparationChange={preparation => update(cart.lines.map(item => item.id === line.id ? { ...item, preparation } : item))} onSelect={(id, title) => update(cart.lines.map(item => item.id === line.id ? { ...item, artworkId: id, ...(title ? { artworkName: title, preparation: "customer" as const } : {}) } : item))}/>: null;
         }}/> : <p role="status">Recuperando seu orçamento…</p> : null}
         {view === "checkout" || quoteDetails ? (
           <>
@@ -772,6 +777,8 @@ function ProductDetail({
     previousSelection.current = selectionKey; setQuantity(String(selectedQuantity)); setGroups("1");
   }, [selectionKey, selectedQuantity]);
   const [draftArtworks, setDraftArtworks] = useState<Record<number, string>>({});
+  const [draftBackArtworks, setDraftBackArtworks] = useState<Record<number, string | null>>({});
+  const [draftNotes, setDraftNotes] = useState<Record<number, string>>({});
   const [draftNames, setDraftNames] = useState<Record<number, string>>({});
   const initialLibraryId = useSearchParams().get("arte") ?? undefined;
   const studioArtworkId = useSearchParams().get("arteEstudio");
@@ -814,12 +821,14 @@ function ProductDetail({
         quantity: q,
         artworkName: product.personalized ? draftNames[i] ?? `Arte ${i + 1}` : "",
         artworkId: product.personalized ? draftArtworks[i] ?? null : null,
+        ...(product.artworkOptions?.doubleSided ? { backArtworkId: draftBackArtworks[i] ?? null } : {}),
+        ...(draftNotes[i] ? { productionNotes: draftNotes[i] } : {}),
         preparation: draftPreparation[i] ?? (product.artworkOptions?.allowTeamPreparation ? "team" as const : "customer" as const),
       }));
     } catch {
       return [];
     }
-  }, [quantity, groups, product.id, product.personalized, product.artworkOptions, draftArtworks, draftPreparation, draftNames]);
+  }, [quantity, groups, product.id, product.personalized, product.artworkOptions, draftArtworks, draftBackArtworks, draftNotes, draftPreparation, draftNames]);
   const approvalRevision = artworks.map(art => `${art.id}:${art.approved_at ?? ""}:${JSON.stringify(art.crop)}`).join("|");
   const previewPriceEvidence = JSON.stringify({ readyArtworkIds: artworks.filter(art => art.approved_at && art.crop).map(art => art.id) });
   const attachedCount = lines.filter(line => line.artworkId).length;
@@ -843,6 +852,7 @@ function ProductDetail({
       setQuantity("");
       setGroups("");
       setDraftArtworks({});
+      setDraftBackArtworks({}); setDraftNotes({});
       setDraftNames({});
       setDraftPreparation({});
       setArtworksOpen(false);
@@ -975,6 +985,10 @@ function ProductDetail({
                       initialLibraryId={index === 0 ? initialLibraryId : undefined}
                       uploadLabel={`Enviar ${line.artworkName.toLowerCase()}`}
                       artwork={artworks.find(art => art.id === line.artworkId)}
+                      backArtwork={artworks.find(art => art.id === line.backArtworkId)}
+                      onBackSelect={async id => { setDraftBackArtworks(current => ({ ...current, [index]: id })); if (id && !line.artworkId) setDraftArtworks(current => ({ ...current, [index]: id })); }}
+                      productionNotes={line.productionNotes}
+                      onProductionNotesChange={productionNotes => setDraftNotes(current => ({ ...current, [index]: productionNotes }))}
                       artworks={artworks.filter(art => art.product_id === product.id)}
                       disabled={disabled || adding}
                       onBusyChange={busy => setUploadingGroups(current => {
@@ -1071,18 +1085,7 @@ function PreviewCheckout({
         preview
         disabled={false}
         onSubmit={async () => {
-          const missing = cart.lines.some(
-            (line) =>
-              products.find((p) => p.id === line.productId)?.personalized &&
-              !(line.preparation === "team" && products.find(p => p.id === line.productId)?.artworkOptions?.allowTeamPreparation && cart.artworks.some(a => a.id === line.artworkId && a.product_id === line.productId)) &&
-              !cart.artworks.some(
-                (art) =>
-                  art.id === line.artworkId &&
-                  art.product_id === line.productId &&
-                  art.approved_at &&
-                  art.crop,
-              ),
-          );
+          const missing = pendingCartArtworks(cart.lines, products, cart.artworks).length > 0;
           if (missing) {
             setError(
               "Envie, enquadre e aprove a arte de cada produto personalizado antes de concluir.",

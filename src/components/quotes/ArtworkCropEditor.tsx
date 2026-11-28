@@ -174,7 +174,7 @@ export function ArtworkCropEditor({
           </div>
           {navigation}
           <section aria-label="Prévia do produto e zoom" className="mt-4 min-w-0 space-y-3 rounded-md border border-zinc-700 p-3 text-zinc-200">
-            {renderPreview ? <details open className="min-w-0"><summary className="cursor-pointer text-sm font-semibold">Seu produto em tempo real · frente e verso</summary><p className="my-2 text-xs leading-5 text-zinc-400">A linha amarela coincide com a borda da frente. A faixa até o corte continua no verso.</p>{renderPreview({ scale, offsetX, offsetY, rotationDegrees: rotation, ...(backgroundColor !== undefined ? { backgroundColor } : {}) })}</details> : null}
+            {renderPreview ? <details open className="min-w-0"><summary className="cursor-pointer text-sm font-semibold">Seu produto em tempo real · frente e verso</summary><p className="my-2 text-xs leading-5 text-zinc-400">A linha amarela marca o limite visível da arte. Confira as faces abaixo e mantenha o fundo até a linha de corte.</p>{renderPreview({ scale, offsetX, offsetY, rotationDegrees: rotation, ...(backgroundColor !== undefined ? { backgroundColor } : {}) })}</details> : null}
             <div className={renderPreview ? "border-t border-zinc-800 pt-3" : ""}>
               <Slider label="Zoom" min={0.1} max={5} step={0.05} value={scale} onChange={setScale} display={`${scale.toFixed(2)}x`} />
               <p className="mt-1 text-[11px] leading-4 text-zinc-500">Áreas sem imagem recebem {backgroundColor ? "a cor de fundo escolhida" : "branco, a menos que você escolha uma cor de fundo"}.</p>

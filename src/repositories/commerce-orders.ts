@@ -21,7 +21,8 @@ const workspace = `with facts as (
       max(a.updated_at) as last_artwork_at
     from jsonb_array_elements(o.snapshot->'lines') l
     left join lateral (select product as p from jsonb_array_elements(o.snapshot->'products') product where product->>'id'=l->>'productId' limit 1) product on true
-    left join commerce_artwork_proofs a on a.tenant_id=o.tenant_id and a.order_id=o.id and a.line_id=(l->>'id')::uuid
+    cross join lateral (select 'front' as side union all select 'back' where coalesce((p->'artworkOptions'->>'doubleSided')::boolean,false)) face
+    left join commerce_artwork_proofs a on a.tenant_id=o.tenant_id and a.order_id=o.id and a.line_id=(l->>'id')::uuid and a.side=face.side
   ) art
   where o.tenant_id=$1 and o.deleted_at is null
 ), orders as (

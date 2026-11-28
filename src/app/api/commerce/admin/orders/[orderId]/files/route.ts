@@ -13,6 +13,7 @@ import {
 import { getArtworkProductionProfile } from "@/repositories/artwork-production";
 import { assertCommerceProofsReady } from "@/services/commerce/order-artworks";
 import { requireCommerceOrderAccess } from "@/services/commerce/order-access";
+import { lineArtworkFaces, lineArtworkIds, artworkSideLabel } from "@/domain/commerce/artwork-faces";
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ orderId: string }> },
@@ -32,8 +33,8 @@ export async function GET(
     const query = new URL(request.url).searchParams;
     const pdf = query.get("pdf") === "1";
     if (pdf && order.payment_environment === "test") throw new CommerceError("O PDF de produção não é liberado para pedidos de teste.", 409);
-    const ids = order.snapshot.lines.map((l) => l.artworkId).filter(Boolean);
-    if (!pdf && !ids.includes(query.get("artworkId")))
+    const ids = order.snapshot.lines.flatMap(lineArtworkIds);
+    if (!pdf && !ids.includes(query.get("artworkId") ?? ""))
       throw new CommerceError("Arte não encontrada.", 404);
     const rows = (
       await getPool().query(
@@ -41,11 +42,11 @@ export async function GET(
         [session.tenantId, ids],
       )
     ).rows;
-    const proofs = (await getPool().query("select line_id,artwork_id,prepared_path from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [session.tenantId, order.id])).rows;
+    const proofs = (await getPool().query("select line_id,side,artwork_id,prepared_path from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [session.tenantId, order.id])).rows;
     if (!pdf) {
       const art = rows.find((a) => a.id === query.get("artworkId"));
       if (!art) throw new CommerceError("Arte não encontrada.", 404);
-      const path = query.get("prepared") === "1" ? proofs.find(p => p.artwork_id === art.id && (!query.get("lineId") || p.line_id === query.get("lineId")))?.prepared_path : art.storage_path;
+      const path = query.get("prepared") === "1" ? proofs.find(p => p.artwork_id === art.id && (!query.get("lineId") || p.line_id === query.get("lineId")) && p.side === (query.get("side") ?? "front"))?.prepared_path : art.storage_path;
       if (!path) throw new CommerceError("A arte ainda está aguardando preparação.", 409);
       const file = await downloadArtworkObject(path);
       if (!file) throw new CommerceError("Arquivo indisponível.", 404);
@@ -71,23 +72,26 @@ export async function GET(
     const artworks: PrintArtwork[] = [];
     for (const line of order.snapshot.lines) {
       if (!line.artworkId) continue;
-      const art = rows.find((a) => a.id === line.artworkId);
       const product = order.snapshot.products.find(
         (p) => p.id === line.productId,
       );
-      const preparedPath = proofs.find(p => p.line_id === line.id)?.prepared_path;
-      if (!art || !preparedPath || !product?.geometry)
-        throw new CommerceError("Arte de produção indisponível.", 409);
-      const file = await downloadArtworkObject(preparedPath);
-      if (!file) throw new CommerceError("Arquivo indisponível.", 404);
-      artworks.push({
-        id: line.id,
-        label: line.artworkName,
-        quantity: line.quantity,
-        geometry: product.geometry,
-        ...product.margins,
-        preparedDataUrl: `data:${file.contentType};base64,${Buffer.from(file.bytes).toString("base64")}`,
-      });
+      if (!product?.geometry) throw new CommerceError("Geometria de produção indisponível.", 409);
+      for (const face of lineArtworkFaces(line, product)) {
+        const art = rows.find((a) => a.id === face.artworkId);
+        const preparedPath = proofs.find(p => p.line_id === line.id && p.side === face.side)?.prepared_path;
+        if (!art || !preparedPath)
+          throw new CommerceError("Arte de produção indisponível.", 409);
+        const file = await downloadArtworkObject(preparedPath);
+        if (!file) throw new CommerceError("Arquivo indisponível.", 404);
+        artworks.push({
+          id: `${line.id}:${face.side}`,
+          label: `${line.artworkName || product.name} · ${artworkSideLabel(face.side)}`,
+          quantity: line.quantity,
+          geometry: product.geometry,
+          ...product.margins,
+          preparedDataUrl: `data:${file.contentType};base64,${Buffer.from(file.bytes).toString("base64")}`,
+        });
+      }
     }
     const profile = await getArtworkProductionProfile(
       session.userId,

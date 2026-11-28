@@ -109,10 +109,11 @@ export async function restoreBuyerQuote(store: CommerceStore, session: BuyerSess
       throw new CommerceError("Encerre o pedido pendente antes de substituir os itens do carrinho.", 409);
     const products = await commerceProducts(store.tenant_id, client);
     const reusable = (await client.query<{ id: string }>(`select a.id from commerce_artworks a where a.tenant_id=$1 and a.session_id=$2 and not exists(
-      select 1 from commerce_orders o where o.tenant_id=a.tenant_id and o.cancelled_at is null and exists(select 1 from jsonb_array_elements(o.snapshot->'lines') l where l->>'artworkId'=a.id::text))`, [store.tenant_id, session.id])).rows;
+      select 1 from commerce_orders o where o.tenant_id=a.tenant_id and o.cancelled_at is null and exists(select 1 from jsonb_array_elements(o.snapshot->'lines') l where l->>'artworkId'=a.id::text or l->>'backArtworkId'=a.id::text))`, [store.tenant_id, session.id])).rows;
     const lines = quote.snapshot.lines.map(line => {
       const artworkId = reusable.some(art => art.id === line.artworkId) ? line.artworkId : null;
-      return { ...line, id: randomUUID(), artworkId, preparation: artworkId ? line.preparation : products.find(product => product.id === line.productId)?.artworkOptions?.allowTeamPreparation ? "team" as const : "customer" as const };
+      const backArtworkId = reusable.some(art => art.id === line.backArtworkId) ? line.backArtworkId : null;
+      return { ...line, id: randomUUID(), artworkId, backArtworkId, preparation: artworkId ? line.preparation : products.find(product => product.id === line.productId)?.artworkOptions?.allowTeamPreparation ? "team" as const : "customer" as const };
     });
     calculateCart(lines, products);
     const changed = await client.query(`update commerce_sessions set cart=$4,revision=revision+1 where tenant_id=$1 and id=$2 and customer_id=$5 and revision=$3 and expires_at>now() returning id`,

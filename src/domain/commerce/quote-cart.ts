@@ -20,7 +20,7 @@ export function addQuoteProduct(lines: readonly CartLine[], product: QuoteProduc
   return validate([...lines, ...quantities.map((count, index) => ({ id: crypto.randomUUID(), productId: product.id, quantity: count, artworkName: product.personalized ? `Arte ${lines.filter(line => line.productId === product.id).length + index + 1}` : "", artworkId: null, preparation: "customer" as const }))], product);
 }
 export type RemovedQuoteLine = { line: CartLine; index: number; after: string };
-export const quoteCartFingerprint = (lines: readonly CartLine[]) => JSON.stringify(lines.map(line => [line.id, line.productId, line.quantity, line.artworkName, line.artworkId, line.preparation ?? "customer"]));
+export const quoteCartFingerprint = (lines: readonly CartLine[]) => JSON.stringify(lines.map(line => [line.id, line.productId, line.quantity, line.artworkName, line.artworkId, line.preparation ?? "customer", line.backArtworkId ?? null, line.productionNotes ?? ""]));
 export function restoreRemovedQuoteLine(current: readonly CartLine[], removed: RemovedQuoteLine) {
   if (quoteCartFingerprint(current) !== removed.after || current.some(line => line.id === removed.line.id)) throw new CommerceError("O orçamento mudou. Adicione o produto novamente para preservar suas alterações.");
   const next = [...current]; next.splice(removed.index, 0, removed.line); return next;

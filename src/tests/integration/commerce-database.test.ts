@@ -48,6 +48,7 @@ import { createBuyerQuote, getBuyerQuote, listBuyerQuotes, restoreBuyerQuote } f
 import { emptyContact } from "@/domain/commerce/checkout-draft";
 import { generateBuyerQuotePdf } from "@/services/pdf/commerce-buyer-quote-pdf";
 import { changePendingOrder } from "@/services/commerce/pending-order";
+import * as imposition from "@/services/artwork/imposition";
 vi.mock("@/lib/auth/session", () => ({ getCurrentSession: vi.fn() }));
 const objects = vi.hoisted(() => new Map<string, { bytes: Uint8Array; contentType: string }>());
 vi.mock("@/services/storage/artwork-storage", async importOriginal => ({
@@ -453,6 +454,60 @@ describe.skipIf(!url)("commerce isolated Postgres integration", () => {
     const client = await getPool().connect();
     try { await client.query("set role anon"); await expect(client.query("select * from commerce_artwork_proofs")).rejects.toMatchObject({ code: "42501" }); }
     finally { await client.query("reset role"); client.release(); }
+  });
+  it.each([false, true])("persists double-sided instructions, validates both artworks and prints six faces for three units (different back: %s)", async differentBack => {
+    const previousProduct = (await commerceProducts(tenantId))[0];
+    const configuration = { ...published, products: [{ ...published.products[0], personalized: true, artworkOptions: { allowTeamPreparation: false, doubleSided: true, rimColor: "black" as const, discountFixedCents: 0, maxDiscountPercent: 10 } }] };
+    await saveCommerceStore(actorId, tenantId, configuration);
+    const generator = vi.spyOn(imposition, "generatePrintPdf");
+    try {
+      const store = (await getCommerceStore("ground-shop"))!, products = await commerceProducts(tenantId), product = products[0];
+      const { session } = await createBuyerSession(tenantId);
+      const customer = (await getPool().query("insert into commerce_customers(tenant_id,email,name) values($1,$2,'Cliente duas faces') returning id", [tenantId, `faces-${crypto.randomUUID()}@example.test`])).rows[0].id;
+      session.customer_id = customer;
+      await getPool().query("update commerce_sessions set customer_id=$2 where id=$1", [session.id, customer]);
+      const bytes = await sharp({ create: { width: 300, height: 300, channels: 4, background: "#159955" } }).png().toBuffer();
+      const path = `test/${crypto.randomUUID()}.png`; objects.set(path, { bytes, contentType: "image/png" });
+      const crop = { geometryHash: geometryHash(product), scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 };
+      const createArt = async (sessionId = session.id) => (await getPool().query("insert into commerce_artworks(tenant_id,session_id,product_id,storage_path,prepared_path,file_name,content_hash,crop,approved_at) values($1,$2,$3,$4,$4,'arte.png','test',$5,now()) returning id", [tenantId, sessionId, product.id, path, JSON.stringify(crop)])).rows[0].id;
+      const front = await createArt(), back = differentBack ? await createArt() : null;
+      const foreign = await createArt((await createBuyerSession(tenantId)).session.id);
+      const line = { id: crypto.randomUUID(), productId: product.id, quantity: 3, artworkName: "Chaveiro do evento", artworkId: front, backArtworkId: back, productionNotes: "Frente e verso na mesma orientação.", preparation: "customer" as const };
+      await expect(replaceCart(store, session, 0, [{ ...line, backArtworkId: foreign }])).rejects.toMatchObject({ status: 403 });
+      await replaceCart(store, session, 0, [line]);
+      const input = { revision: 1, expectedTotalCents: calculateCart([line], products).totalCents, delivery: "pickup" as const, address: null, billing: testCommerceBilling, deliveryAddressSameAsBilling: true, provider: "manual" as const, acceptedTerms: true as const };
+      if (back) {
+        await getPool().query("update commerce_artworks set approved_at=null where id=$1", [back]);
+        await expect(createCommerceOrder(store, session, input)).rejects.toMatchObject({ status: 400 });
+        await getPool().query("update commerce_artworks set approved_at=now() where id=$1", [back]);
+      }
+      const created = await createCommerceOrder(store, session, input), order = await authorizedCommerceOrder(tenantId, created.id, customer);
+      expect(order.snapshot.lines[0]).toMatchObject(line);
+      const proofs = (await (await readCommerceProofs(new Request("https://store.test/proofs"), order)).json()).proofs;
+      expect(proofs).toHaveLength(2);
+      expect(proofs.map((proof: { artworkId: string }) => proof.artworkId)).toEqual([front, back || front]);
+      expect(proofs[0].productionNotes).toBe(line.productionNotes);
+      await assertCommerceProofsReady(getPool(), order);
+      const action = (action: string, revision: number, actor: string | null) => mutateCommerceProof(new Request("https://store.test/proof", { method: "POST", body: JSON.stringify({ action, side: "back", lineId: line.id, revision, ...(actor ? { note: "Ajustar somente a face do verso." } : {}) }) }), order, actor);
+      await action("prepare", 1, actorId);
+      const frontProof = (await getPool().query("select revision,approved_at from commerce_artwork_proofs where tenant_id=$1 and order_id=$2 and side='front'", [tenantId, order.id])).rows[0];
+      expect(frontProof.revision).toBe(1); expect(frontProof.approved_at).toBeTruthy();
+      await expect(assertCommerceProofsReady(getPool(), order)).rejects.toMatchObject({ status: 409 });
+      await action("publish", 2, actorId); await action("approve", 2, null);
+      await assertCommerceProofsReady(getPool(), order);
+      expect(await getOrderWorkspaceItem(tenantId, actorId, order.id)).toMatchObject({ required_artworks: 2, prepared_artworks: 2, approved_artworks: 2 });
+      await getPool().query("update commerce_orders set payment_status='paid' where id=$1", [order.id]);
+      vi.mocked(getCurrentSession).mockResolvedValue({ userId: actorId, tenantId, role: "owner", email: "commerce-admin@example.test" });
+      const response = await orderFiles(new Request(`https://store.test/api/commerce/admin/orders/${order.id}/files?pdf=1&cutLines=0`), { params: Promise.resolve({ orderId: order.id }) });
+      expect(response.status).toBe(200); expect(response.headers.get("content-type")).toBe("application/pdf");
+      expect(generator).toHaveBeenCalledTimes(1);
+      expect(generator.mock.calls[0][0].map(art => [art.id, art.quantity])).toEqual([[`${line.id}:front`, 3], [`${line.id}:back`, 3]]);
+      expect((await generator.mock.results[0].value).plan.copyCount).toBe(6);
+      await expect(authorizedCommerceOrder(otherTenant, order.id, customer)).rejects.toMatchObject({ status: 404 });
+    } finally {
+      generator.mockRestore();
+      await saveCommerceStore(actorId, tenantId, { ...published, products: [{ ...published.products[0], personalized: previousProduct.personalized, artworkOptions: previousProduct.artworkOptions }] });
+    }
   });
   it("isolates staff worklists and persists per-user unread markers without hiding later changes", async () => {
     const viewer = (await getPool().query("insert into app_users(email,name,password_hash,status) values('worklist-viewer@example.test','Produção','unused','active') returning id")).rows[0].id;

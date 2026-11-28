@@ -48,9 +48,9 @@ export async function GET(request: Request, { params }: Params) {
     const quote = z.string().uuid().safeParse(new URL(request.url).searchParams.get("quoteId"));
     const row = (
       await getPool().query(
-        `select storage_path,prepared_path from commerce_artworks a where a.tenant_id=$1 and a.id=$2 and (a.session_id=$3 or exists(select 1 from commerce_orders o where o.tenant_id=a.tenant_id and o.customer_id=$4 and exists(select 1 from jsonb_array_elements(o.snapshot->'lines') l where l->>'artworkId'=a.id::text)) or exists(
+        `select storage_path,prepared_path from commerce_artworks a where a.tenant_id=$1 and a.id=$2 and (a.session_id=$3 or exists(select 1 from commerce_orders o where o.tenant_id=a.tenant_id and o.customer_id=$4 and exists(select 1 from jsonb_array_elements(o.snapshot->'lines') l where l->>'artworkId'=a.id::text or l->>'backArtworkId'=a.id::text)) or exists(
           select 1 from commerce_buyer_quotes q where q.tenant_id=a.tenant_id and q.customer_id=$4 and q.session_id=a.session_id and q.id=$5
-          and exists(select 1 from jsonb_array_elements(q.snapshot->'lines') l where l->>'artworkId'=a.id::text and l->>'productId'=a.product_id::text)))`,
+          and exists(select 1 from jsonb_array_elements(q.snapshot->'lines') l where (l->>'artworkId'=a.id::text or l->>'backArtworkId'=a.id::text) and l->>'productId'=a.product_id::text)))`,
         [store.tenant_id, artworkId, session.id, session.customer_id, quote.success ? quote.data : null],
       )
     ).rows[0];
@@ -136,7 +136,7 @@ export async function POST(request: Request, { params }: Params) {
         )
       ).rows[0];
       const used = await client.query(
-        `select id from commerce_orders o where tenant_id=$1 and cancelled_at is null and exists(select 1 from jsonb_array_elements(o.snapshot->'lines') l where l->>'artworkId'=$2) limit 1`,
+        `select id from commerce_orders o where tenant_id=$1 and cancelled_at is null and exists(select 1 from jsonb_array_elements(o.snapshot->'lines') l where l->>'artworkId'=$2 or l->>'backArtworkId'=$2) limit 1`,
         [store.tenant_id, artworkId],
       );
       if (used.rowCount)

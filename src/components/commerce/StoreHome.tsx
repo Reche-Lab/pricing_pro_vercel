@@ -374,7 +374,7 @@ export function StoreHome({
   const demoId = useId();
   const demoRef = useRef<HTMLElement>(null);
   const isStudio = settings.experience?.style === "studio";
-  const demoProducts = products.filter(product => product.personalized && product.geometry && product.artworkOptions?.mockup);
+  const demoProducts = products.filter(product => product.personalized && product.geometry && (product.artworkOptions?.mockup || product.artworkOptions?.doubleSided));
   function openDemo() {
     setDemoOpen(true);
     demoRef.current?.focus({ preventScroll: true });

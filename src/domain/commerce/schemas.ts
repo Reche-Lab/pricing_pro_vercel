@@ -13,6 +13,8 @@ export const cartLineSchema = z
     quantity: z.number().int().min(1).max(50000),
     artworkName: z.string().trim().max(100),
     artworkId: z.string().uuid().nullable(),
+    backArtworkId: z.string().uuid().nullable().optional(),
+    productionNotes: z.string().trim().max(1000).optional(),
     preparation: z.enum(["customer", "team"]).optional(),
   })
   .strict();

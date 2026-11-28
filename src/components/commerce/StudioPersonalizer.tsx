@@ -119,7 +119,7 @@ export function StudioPersonalizer({ products, base, slug, preview = false, auto
     if (!draftReady || !focusRequested.current || tab !== "text" || introStep !== null) return;
     focusRequested.current = false; messageRef.current?.focus(); messageRef.current?.select();
   }, [tab, introStep, draftReady]);
-  if (!geometry || !product.artworkOptions?.mockup) return null;
+  if (!geometry || !product.artworkOptions?.mockup && !product.artworkOptions?.doubleSided) return null;
   const interruptIntro = () => { introRunning.current = false; setIntroTransition("idle"); if (introStep !== null) setIntroStep(null); };
   const pauseIntro = () => { introRunning.current = false; setIntroTransition("idle"); };
   const captureClick = (event: React.MouseEvent) => {
@@ -212,7 +212,7 @@ export function StudioPersonalizer({ products, base, slug, preview = false, auto
         <button type="button" className={styles.secondary} aria-label={introComplete ? "Criar minha arte" : "Pular demonstração"} title={introComplete ? "Editar a mensagem e criar a sua própria arte" : "Pular o exemplo e começar a criar agora"} onClick={() => createOwnArtwork(!introComplete)}>{introComplete ? <ArrowRight size={15}/> : <SkipForward size={15}/>} {introComplete ? "Criar minha arte" : "Pular"}</button>
       </div> : null}
       <div className={styles.previewHeading}><strong>Sua arte em tempo real</strong><span role="status">{busy ? <><Loader2 size={13} className="animate-spin"/>Atualizando</> : "Frente e verso"}</span></div>
-      <div className={styles.previewPair} onPointerDownCapture={pauseIntro} onClickCapture={captureClick} onKeyDownCapture={pauseIntro}>{source ? (["front", "back"] as const).map(side => <StoreProductMockup key={side} sourceUrl={source} geometry={geometry} margins={margins} model={product.artworkOptions!.mockup} name={product.name} frame={frame} fixedSide={side} compact expandable onRenderSettled={side === "front" ? frontSettled : backSettled} transitionMs={introActive && introTransition === "waiting" ? STUDIO_DEMO_BLEND_MS : 0}/>) : <p className={styles.demoStatus}>Preparando sua prévia…</p>}</div>
+      <div className={styles.previewPair} onPointerDownCapture={pauseIntro} onClickCapture={captureClick} onKeyDownCapture={pauseIntro}>{source ? (["front", "back"] as const).map(side => <StoreProductMockup key={side} sourceUrl={source} geometry={geometry} margins={margins} model={product.artworkOptions!.mockup} doubleSided={product.artworkOptions?.doubleSided} rimColor={product.artworkOptions?.rimColor} name={product.name} frame={frame} fixedSide={side} compact expandable onRenderSettled={side === "front" ? frontSettled : backSettled} transitionMs={introActive && introTransition === "waiting" ? STUDIO_DEMO_BLEND_MS : 0}/>) : <p className={styles.demoStatus}>Preparando sua prévia…</p>}</div>
       <p className={styles.demoDisclaimer}><Info size={15}/><span><strong>Simulação ilustrativa.</strong> Cores, curvatura e acabamento podem variar, principalmente no verso e no fecho. Confira a arte final na aprovação do seu produto.</span></p>
     </div>
     {libraryOpen && libraryEnabled ? <LibraryPicker slug={slug} preview={preview} productId={product.id} onClose={() => setLibraryOpen(false)} onSelect={asset => update({ backgroundType: "image", backgroundImage: { asset, scale: 1, offsetX: 0, offsetY: 0, fillColor: artwork.backgroundImage?.fillColor ?? "#ffffff" } })}/> : null}

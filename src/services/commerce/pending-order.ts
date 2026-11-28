@@ -9,6 +9,7 @@ import { addressSchema, billingSchema } from "@/domain/commerce/schemas";
 import { quoteArtworkBenefits } from "@/domain/commerce/quote-artwork-benefit";
 import { deliveryEstimate } from "@/domain/shipping/production-lead-time";
 import { revokePendingPayment } from "./payment-revocation";
+import { lineArtworkIds } from "@/domain/commerce/artwork-faces";
 
 export async function changePendingOrder(tenantId: string, session: BuyerSession, orderId: string, raw: PendingOrderAction) {
   if (!session.customer_id) throw new CommerceError("Entre na sua conta.", 401);
@@ -34,16 +35,17 @@ export async function changePendingOrder(tenantId: string, session: BuyerSession
       const mapped = new Map<string, string>();
       lines = [];
       for (const line of order.snapshot.lines) {
-        if (!line.artworkId) { lines.push(line); continue; }
-        let artworkId = mapped.get(line.artworkId);
-        if (!artworkId) {
-          const copy = (await client.query<{ id: string }>(`insert into commerce_artworks(tenant_id,session_id,product_id,storage_path,prepared_path,file_name,crop,initial_crop,editing_allowed,approved_at,content_hash)
-            select a.tenant_id,$3,a.product_id,a.storage_path,a.prepared_path,a.file_name,a.crop,a.initial_crop,a.editing_allowed,a.approved_at,a.content_hash
-            from commerce_artworks a where a.tenant_id=$1 and a.id=$2 returning id`, [tenantId, line.artworkId, current.id])).rows[0];
-          if (!copy) throw new CommerceError("Não foi possível recuperar uma das artes. Fale com a loja.", 409);
-          artworkId = copy.id; mapped.set(line.artworkId, artworkId);
+        for (const sourceId of lineArtworkIds(line)) {
+          let artworkId = mapped.get(sourceId);
+          if (!artworkId) {
+            const copy = (await client.query<{ id: string }>(`insert into commerce_artworks(tenant_id,session_id,product_id,storage_path,prepared_path,file_name,crop,initial_crop,editing_allowed,approved_at,content_hash)
+              select a.tenant_id,$3,a.product_id,a.storage_path,a.prepared_path,a.file_name,a.crop,a.initial_crop,a.editing_allowed,a.approved_at,a.content_hash
+              from commerce_artworks a where a.tenant_id=$1 and a.id=$2 returning id`, [tenantId, sourceId, current.id])).rows[0];
+            if (!copy) throw new CommerceError("Não foi possível recuperar uma das artes. Fale com a loja.", 409);
+            artworkId = copy.id; mapped.set(sourceId, artworkId);
+          }
         }
-        lines.push({ ...line, artworkId });
+        lines.push({ ...line, artworkId: line.artworkId ? mapped.get(line.artworkId)! : null, ...(line.backArtworkId ? { backArtworkId: mapped.get(line.backArtworkId)! } : {}) });
       }
     }
     if (input.action === "quote") {

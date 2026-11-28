@@ -17,9 +17,9 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 }
 
 export async function drawProductMockup(canvas: HTMLCanvasElement, sourceUrl: string, geometry: PrintGeometry, margins: PrintMargins, model: ProductMockup, side: "front" | "back", frame?: ArtworkFrame, highResolution = false, thumbnailSize?: number) {
-  const face = model[side];
+  const face = model.doubleSided ? geometry.shape === "circle" ? { ...model.front, x: 0.19, y: 0.36, width: 0.62, height: 0.62 } : { ...model.front, x: 0.03, y: 0.03, width: 0.94, height: 0.94 } : model[side];
   const loaded = await loadImage(sourceUrl);
-  const base = await loadImage(face.baseUrl), mask = await loadImage(face.maskUrl), overlay = geometry.shape === "circle" && side === "front" ? null : await loadImage(face.overlayUrl);
+  const base = model.doubleSided ? null : await loadImage(face.baseUrl), mask = model.doubleSided ? null : await loadImage(face.maskUrl), overlay = model.doubleSided || geometry.shape === "circle" && side === "front" ? null : await loadImage(face.overlayUrl);
   if (!loaded) throw new Error("Enquadre a arte para visualizar o produto.");
   let source: HTMLImageElement | HTMLCanvasElement = loaded;
   if (frame) {
@@ -41,13 +41,39 @@ export async function drawProductMockup(canvas: HTMLCanvasElement, sourceUrl: st
   const x = canvas.width * face.x, y = canvas.height * face.y;
   const dimensions = calculatePrintGuideDimensions({ safeWidthMm: geometry.widthMm, safeHeightMm: geometry.heightMm, sangriaIncrementMm: margins.safeMarginMm, cutIncrementMm: margins.bleedMm });
   const visible = dimensions.sangriaWidthMm / dimensions.cutWidthMm;
+  if (model.doubleSided) {
+    // Both sides are full, upright printed faces joined by the same outer rim.
+    context.save();
+    if (geometry.shape === "circle") {
+    const unit = Math.min(canvas.width, canvas.height);
+    context.strokeStyle = "#73767a"; context.lineWidth = unit * 0.013;
+    context.beginPath(); context.ellipse(unit * 0.32, unit * 0.16, unit * 0.13, unit * 0.13, -0.3, 0, Math.PI * 2); context.stroke();
+    context.strokeStyle = "#c1c3c5"; context.lineWidth = unit * 0.004;
+    context.stroke();
+    for (let i = 0; i < 4; i++) {
+      context.beginPath(); context.ellipse(unit * (0.40 + i * 0.032), unit * (0.255 + i * 0.032), unit * 0.017, unit * 0.033, -0.65, 0, Math.PI * 2);
+      context.strokeStyle = "#65676a"; context.lineWidth = unit * 0.009; context.stroke();
+      context.strokeStyle = "#c4c5c7"; context.lineWidth = unit * 0.003; context.stroke();
+    }
+    context.beginPath(); context.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
+    context.fillStyle = model.rimColor === "white" ? "#ffffff" : "#141414"; context.fill();
+    context.strokeStyle = model.rimColor === "white" ? "#b4b4b4" : "#505050"; context.lineWidth = Math.max(1, width * 0.004); context.stroke();
+    } else {
+      context.translate(x, y);
+      const outline = new Path2D(createShapePath({ shape: geometry.shape, width, height, cornerRadius: geometry.cornerRadiusMm / geometry.widthMm * width, rotationDegrees: geometry.rotationDegrees }));
+      context.fillStyle = model.rimColor === "white" ? "#ffffff" : "#141414"; context.fill(outline);
+      context.strokeStyle = "#777777"; context.lineWidth = 1; context.stroke(outline);
+    }
+    context.restore();
+  }
   if (geometry.shape === "circle") {
     const sample = document.createElement("canvas"); sample.width = 1024; sample.height = 1024;
     const sampleCtx = sample.getContext("2d")!; sampleCtx.drawImage(source, 0, 0, 1024, 1024);
     const pixels = sampleCtx.getImageData(0, 0, 1024, 1024).data;
     const image = ctx.createImageData(width, height);
     for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
-      const point = mockupSourcePoint((i + 0.5) / width * 2 - 1, (j + 0.5) / height * 2 - 1, side, visible, model);
+      const rim = model.doubleSided ? 0.94 : 1;
+      const point = mockupSourcePoint(((i + 0.5) / width * 2 - 1) / rim, ((j + 0.5) / height * 2 - 1) / rim, side, visible, model);
       if (!point) continue;
       const sx = Math.max(0, Math.min(1023, point.x * 1023)), sy = Math.max(0, Math.min(1023, point.y * 1023));
       const ix = Math.floor(sx), iy = Math.floor(sy), fx = sx - ix, fy = sy - iy;
@@ -59,13 +85,15 @@ export async function drawProductMockup(canvas: HTMLCanvasElement, sourceUrl: st
     const warped = document.createElement("canvas"); warped.width = width; warped.height = height; warped.getContext("2d")!.putImageData(image, 0, 0);
     ctx.drawImage(warped, x, y);
   } else {
-    ctx.save(); ctx.translate(x, y);
-    ctx.clip(new Path2D(createShapePath({ shape: geometry.shape, width, height, cornerRadius: geometry.cornerRadiusMm / geometry.widthMm * width, rotationDegrees: geometry.rotationDegrees })));
+    const inset = model.doubleSided ? 0.03 : 0;
+    const faceWidth = width * (1 - inset * 2), faceHeight = height * (1 - inset * 2);
+    ctx.save(); ctx.translate(x + width * inset, y + height * inset);
+    ctx.clip(new Path2D(createShapePath({ shape: geometry.shape, width: faceWidth, height: faceHeight, cornerRadius: geometry.cornerRadiusMm / geometry.widthMm * faceWidth, rotationDegrees: geometry.rotationDegrees })));
     const cropX = source.width * margins.bleedMm / dimensions.cutWidthMm;
     const cropY = source.height * margins.bleedMm / dimensions.cutHeightMm;
-    if (side === "front" || mask) {
-      if (side === "back") { ctx.translate(width, 0); ctx.scale(-1, 1); }
-      ctx.drawImage(source, cropX, cropY, source.width - cropX * 2, source.height - cropY * 2, 0, 0, width, height);
+    if (side === "front" || mask || model.doubleSided) {
+      if (side === "back" && !model.doubleSided) { ctx.translate(width, 0); ctx.scale(-1, 1); }
+      ctx.drawImage(source, cropX, cropY, source.width - cropX * 2, source.height - cropY * 2, 0, 0, faceWidth, faceHeight);
     }
     ctx.restore();
   }
@@ -84,7 +112,7 @@ export async function drawProductMockup(canvas: HTMLCanvasElement, sourceUrl: st
   }
 }
 
-export function StoreProductMockup({ sourceUrl, geometry, margins, model, name, frame, fixedSide, compact = false, expandable = false, onRenderSettled, onRenderReady, onRenderError, transitionMs = 0 }: { sourceUrl: string; geometry: PrintGeometry; margins: PrintMargins; model?: ProductMockup; name: string; frame?: ArtworkFrame; fixedSide?: "front" | "back"; compact?: boolean; expandable?: boolean; onRenderSettled?: (sourceUrl: string) => void; onRenderReady?: (sourceUrl: string) => void; onRenderError?: (message: string) => void; transitionMs?: number }) {
+export function StoreProductMockup({ sourceUrl, backSourceUrl, doubleSided = false, rimColor = "black", backFrame, geometry, margins, model, name, frame, fixedSide, compact = false, expandable = false, onRenderSettled, onRenderReady, onRenderError, transitionMs = 0 }: { sourceUrl: string; backSourceUrl?: string; doubleSided?: boolean; rimColor?: "black" | "white"; backFrame?: ArtworkFrame; geometry: PrintGeometry; margins: PrintMargins; model?: ProductMockup; name: string; frame?: ArtworkFrame; fixedSide?: "front" | "back"; compact?: boolean; expandable?: boolean; onRenderSettled?: (sourceUrl: string) => void; onRenderReady?: (sourceUrl: string) => void; onRenderError?: (message: string) => void; transitionMs?: number }) {
   const disclaimerId = useId();
   const [side, setSide] = useState<"front" | "back">("front");
   const [expanded, setExpanded] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -110,13 +138,17 @@ export function StoreProductMockup({ sourceUrl, geometry, margins, model, name, 
         else feedback.current.onRenderReady?.(sourceUrl);
       }
     };
-    const timer = window.setTimeout(() => { void drawProductMockup(output, sourceUrl, geometry, margins, model ?? defaultMockup(), fixedSide ?? side, frame, expanded).then(() => {
+    const selectedSide = fixedSide ?? side;
+    const selectedSource = doubleSided && selectedSide === "back" ? backSourceUrl || sourceUrl : sourceUrl;
+    const selectedFrame = doubleSided && selectedSide === "back" ? backSourceUrl ? backFrame : frame : frame;
+    const selectedModel = doubleSided ? { ...defaultMockup(), doubleSided: true, rimColor } : model ?? defaultMockup();
+    const timer = window.setTimeout(() => { void drawProductMockup(output, selectedSource, geometry, margins, selectedModel, selectedSide, selectedFrame, expanded).then(() => {
       if (!active || !canvas.current) return;
       transition.current = crossfadeMockupCanvas(canvas.current, output, painted.current ? duration.current : 0, finish);
       painted.current = true;
     }).catch(e => { if (active) { const message = e instanceof Error ? e.message : "Não foi possível carregar o produto."; setError(message); finish(message); } }); }, frame ? 90 : 0);
     return () => { active = false; window.clearTimeout(timer); transition.current?.cancel(); transition.current = null; };
-  }, [sourceUrl, geometry, margins, model, side, expanded, frame, fixedSide]);
+  }, [sourceUrl, backSourceUrl, doubleSided, rimColor, backFrame, geometry, margins, model, side, expanded, frame, fixedSide]);
   useEffect(() => { if (transitionMs <= 0) transition.current?.finish(); }, [transitionMs]);
   useEffect(() => {
     if (!expanded) return;
@@ -143,7 +175,7 @@ export function StoreProductMockup({ sourceUrl, geometry, margins, model, name, 
       {error ? <p role="alert" className="absolute inset-x-3 rounded-md bg-zinc-950 p-3 text-sm text-rose-200">{error}<button title="Alternar face" type="button" onClick={() => setSide(side === "front" ? "back" : "front")}><RotateCw size={16} /></button></p> : null}
     </div>
     {!compact || expanded ? <><p id={disclaimerId} className="mt-3 flex items-start gap-2 text-xs leading-5"><Info size={15} aria-hidden="true" className="mt-0.5 shrink-0" /><span><strong className="font-semibold">Imagem meramente ilustrativa.</strong> Cores, acabamento e curvatura podem variar no produto final, principalmente na parte traseira e no modelo do fecho.</span></p>
-    <p className="mt-2 text-xs leading-5 opacity-70">{!model ? "Visualização esquemática, sem foto do acabamento. " : ""}{geometry.shape !== "circle" ? "Este formato usa uma projeção plana por máscara, sem simular a dobra física." : (fixedSide ?? side) === "back" ? "A faixa externa da arte dobra para o verso; o acabamento deve cobrir a região central." : "Textos e detalhes importantes devem permanecer na área de segurança."}</p></> : null}
+    <p className="mt-2 text-xs leading-5 opacity-70">{doubleSided ? `Duas faces personalizadas, com aro ${rimColor === "white" ? "branco" : "preto"}. O modelo não altera o arquivo de impressão.` : <>{!model ? "Visualização esquemática, sem foto do acabamento. " : ""}{geometry.shape !== "circle" ? "Este formato usa uma projeção plana por máscara, sem simular a dobra física." : (fixedSide ?? side) === "back" ? "A faixa externa da arte dobra para o verso; o acabamento deve cobrir a região central." : "Textos e detalhes importantes devem permanecer na área de segurança."}</>}</p></> : null}
   </section>;
   return expanded ? createPortal(content, document.body) : content;
 }

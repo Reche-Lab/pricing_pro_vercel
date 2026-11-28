@@ -37,7 +37,7 @@ describe("store preparation and proof approval", () => {
     expect(vi.mocked(storeRequest).mock.calls.some(([, method]) => method === "POST")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Confirmar aprovação" }));
     await screen.findByText("Arte aprovada para impressão.");
-    expect(storeRequest).toHaveBeenCalledWith("/api/store/shop/orders/order/artworks", "POST", { action: "approve", lineId: proof.lineId, revision: 3 });
+    expect(storeRequest).toHaveBeenCalledWith("/api/store/shop/orders/order/artworks", "POST", { action: "approve", lineId: proof.lineId, side: "front", revision: 3 });
   });
   it("keeps a failed approval visible inside the confirmation", async () => {
     vi.mocked(storeRequest).mockImplementation(async (_url, method) => { if (method === "POST") throw new Error("A prova mudou. Atualize e revise."); return { proofs: [proof], editable: true }; });
@@ -48,5 +48,35 @@ describe("store preparation and proof approval", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirmar aprovação" }));
     await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("A prova mudou."));
     expect(screen.queryByText("Arte aprovada para impressão.")).not.toBeInTheDocument();
+  });
+  it("offers repeating or independent back artwork and persists production instructions", async () => {
+    const front = { id: crypto.randomUUID(), product_id: product.id, file_name: "frente.png", approved_at: null };
+    const back = { ...front, id: crypto.randomUUID(), file_name: "verso.png" };
+    const select = vi.fn().mockResolvedValue(undefined), selectBack = vi.fn().mockResolvedValue(undefined), notes = vi.fn().mockResolvedValue(undefined);
+    render(<StoreArtworkTools slug="shop" storeName="Ground Shop" product={{ ...product, artworkOptions: { ...product.artworkOptions, doubleSided: true } }} artwork={front} artworks={[front, back]} onSelect={select} onBackSelect={selectBack} onRefresh={vi.fn()} onProductionNotesChange={notes} />);
+    expect(screen.getByRole("status")).toHaveTextContent("A mesma arte será utilizada na frente e no verso");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Quero uma imagem diferente no verso" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Versão da arte" }), { target: { value: back.id } });
+    await waitFor(() => expect(selectBack).toHaveBeenCalledWith(back.id, undefined));
+    expect(select).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeEnabled());
+    fireEvent.click(screen.getByRole("checkbox"));
+    await waitFor(() => expect(selectBack).toHaveBeenCalledWith(null));
+    const field = screen.getByLabelText(/Instruções para a produção/);
+    fireEvent.change(field, { target: { value: "Manter os nomes na vertical." } }); fireEvent.blur(field);
+    await waitFor(() => expect(notes).toHaveBeenCalledWith("Manter os nomes na vertical."));
+  });
+  it("approves only the selected back proof even when both faces belong to the same line", async () => {
+    const double = { ...product, artworkOptions: { ...product.artworkOptions, doubleSided: true } };
+    const proofs = [{ ...proof, product: double, side: "front", productionNotes: "Não girar o logotipo." }, { ...proof, product: double, side: "back", revision: 5 }];
+    vi.mocked(storeRequest).mockImplementation(async (_url, method) => method === "POST" ? { revision: 5 } : { proofs, editable: true });
+    render(<CommerceOrderArtworks endpoint="/proofs" admin={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Minhas artes e aprovação" }));
+    expect(await screen.findByText("Não girar o logotipo.")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Visualizar prova" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Revisar e aprovar esta versão" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("versão 5");
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar aprovação" }));
+    await waitFor(() => expect(storeRequest).toHaveBeenCalledWith("/proofs", "POST", { action: "approve", lineId: proof.lineId, side: "back", revision: 5 }));
   });
 });
