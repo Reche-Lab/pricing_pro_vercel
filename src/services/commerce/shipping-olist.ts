@@ -22,7 +22,7 @@ const trackingQuery = `select s.id,s.tenant_id,s.order_id,s.tracking_code,s.trac
   join tenants t on t.id=s.tenant_id and t.status='active'
   where o.payment_status='paid' and o.payment_environment='production'
     and o.cancelled_at is null and o.deleted_at is null
-    and o.snapshot->>'delivery' is distinct from 'pickup' and s.status<>'cancelled'
+    and (o.snapshot->>'delivery' is distinct from 'pickup' or exists(select 1 from commerce_order_delivery_adjustments d where d.tenant_id=o.tenant_id and d.order_id=o.id)) and s.status<>'cancelled'
     and j.sales_order_id ~ '^[1-9][0-9]{0,14}$' and j.invoice_id ~ '^[1-9][0-9]{0,14}$'
     and j.invoice_status in (6,7)
     and nullif(btrim(s.tracking_code),'') is not null and nullif(btrim(s.tracking_url),'') is not null

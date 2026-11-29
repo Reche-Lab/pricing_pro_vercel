@@ -7,6 +7,8 @@ import { billingSchema } from "@/domain/commerce/schemas";
 import { buildCommerceOlistCustomer, buildCommerceOlistOrder, commerceOlistTransport, nextCommerceOlistStage, type CommerceOlistJob, type CommerceOlistStage, type CommerceOlistProduct } from "@/domain/commerce/olist";
 import { getCommerceOlistSettings } from "@/repositories/commerce-olist";
 import type { CommerceOrder } from "@/repositories/commerce";
+import { getAdditionalDelivery } from "@/repositories/commerce-additional-delivery";
+import { effectiveDeliveryOrder } from "@/domain/commerce/additional-delivery";
 import { OlistRequestError } from "@/services/olist/olist";
 import { commerceOlistConnection, commerceOlistRequest } from "./olist-client";
 import { isOlistReconnectRequired } from "@/lib/olist/oauth-errors";
@@ -40,7 +42,9 @@ export async function processCommerceOlistOrder(tenantId: string, orderId: strin
     const started = Date.now();
     const deadline = AbortSignal.timeout(45000);
     for (let step = 0; step < Math.min(6, maxSteps) && Date.now() - started < 35000; step++) {
-      const order = (await client.query<CommerceOrder>("select o.* from commerce_orders o join commerce_stores s on s.tenant_id=o.tenant_id and s.enabled join tenants t on t.id=o.tenant_id and t.status='active' where o.tenant_id=$1 and o.id=$2", [tenantId, orderId])).rows[0];
+      const originalOrder = (await client.query<CommerceOrder>("select o.* from commerce_orders o join commerce_stores s on s.tenant_id=o.tenant_id and s.enabled join tenants t on t.id=o.tenant_id and t.status='active' where o.tenant_id=$1 and o.id=$2", [tenantId, orderId])).rows[0];
+      const adjustment = originalOrder ? await getAdditionalDelivery(tenantId, orderId, client) : null;
+      const order = originalOrder ? effectiveDeliveryOrder(originalOrder, adjustment) : undefined;
       const job = (await client.query<CommerceOlistJob>("select * from commerce_olist_orders where tenant_id=$1 and order_id=$2", [tenantId, orderId])).rows[0];
       if (!order || !job || ["blocked", "review", "stopped"].includes(job.status)) return;
       if (job.status === "pending" && new Date(job.next_attempt_at).getTime() > Date.now()) return;

@@ -17,7 +17,7 @@ const workspace = `with facts as (
   cross join lateral (
     select count(*) filter(where (p->>'personalized')::boolean)::integer as required_artworks,
       count(*) filter(where (p->>'personalized')::boolean and a.prepared_path is not null)::integer as prepared_artworks,
-      count(*) filter(where (p->>'personalized')::boolean and a.prepared_path is not null and a.approved_at is not null)::integer as approved_artworks,
+      count(*) filter(where (p->>'personalized')::boolean and a.prepared_path is not null and (a.approved_at is not null or a.production_authorized_at is not null))::integer as approved_artworks,
       max(a.updated_at) as last_artwork_at
     from jsonb_array_elements(o.snapshot->'lines') l
     left join lateral (select product as p from jsonb_array_elements(o.snapshot->'products') product where product->>'id'=l->>'productId' limit 1) product on true

@@ -21,7 +21,7 @@ export const proofBodySchema = z.object({
   scale: z.number().min(0.1).max(5).optional(), offsetX: z.number().min(-1).max(1).optional(), offsetY: z.number().min(-1).max(1).optional(), rotationDegrees: z.number().min(-180).max(180).optional(),
   backgroundColor: artworkBackgroundColorSchema,
 }).strict();
-export type CommerceProofView = { lineId: string; side?: ArtworkSide; productionNotes?: string; artworkId?: string; revision: number; reviewedAt?: string | null; approvedAt: string | null; prepared: boolean; crop: ArtworkFrame | null; artworkName: string; quantity: number; product: ReturnType<typeof publicCommerceProduct> };
+export type CommerceProofView = { lineId: string; side?: ArtworkSide; productionNotes?: string; artworkId?: string; revision: number; reviewedAt?: string | null; approvedAt: string | null; productionAuthorizedAt?: string | null; prepared: boolean; crop: ArtworkFrame | null; artworkName: string; quantity: number; product: ReturnType<typeof publicCommerceProduct> };
 
 export async function authorizedCommerceOrder(tenantId: string, orderId: string, customerId: string | null) {
   if (!z.string().uuid().safeParse(orderId).success) throw new CommerceError("Pedido não encontrado.", 404);
@@ -30,7 +30,7 @@ export async function authorizedCommerceOrder(tenantId: string, orderId: string,
   return result.rows[0];
 }
 
-export async function readCommerceProofs(request: Request, order: CommerceOrder, admin = false, canEdit = admin) {
+export async function readCommerceProofs(request: Request, order: CommerceOrder, admin = false, canEdit = true, canRelease = false) {
   const rows = (await getPool().query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [order.tenant_id, order.id])).rows;
   const query = new URL(request.url).searchParams;
   if (query.has("asset")) {
@@ -50,17 +50,20 @@ export async function readCommerceProofs(request: Request, order: CommerceOrder,
     for (const face of lineArtworkFaces(line, product)) {
       const proof = rows.find(p => p.line_id === line.id && p.side === face.side);
       if (!proof) continue;
-      proofs.push({ lineId: line.id, side: face.side, productionNotes: line.productionNotes, artworkId: proof.artwork_id, revision: proof.revision, reviewedAt: proof.reviewed_at?.toISOString() ?? null, approvedAt: proof.approved_at?.toISOString() ?? null, prepared: Boolean(proof.prepared_path && (admin || proof.published_at)), crop: proof.crop, artworkName: line.artworkName, quantity: line.quantity, product: publicCommerceProduct(product) });
+      proofs.push({ lineId: line.id, side: face.side, productionNotes: line.productionNotes, artworkId: proof.artwork_id, revision: proof.revision, reviewedAt: proof.reviewed_at?.toISOString() ?? null, approvedAt: proof.approved_at?.toISOString() ?? null, productionAuthorizedAt: proof.production_authorized_at?.toISOString() ?? null, prepared: Boolean(proof.prepared_path && (admin || proof.published_at)), crop: proof.crop, artworkName: line.artworkName, quantity: line.quantity, product: publicCommerceProduct(product) });
     }
   }
-  return commerceJson({ proofs, ...(admin ? { review: await readArtworkReview(order, rows) } : {}), editable: !order.deleted_at && !order.cancelled_at && (!admin || canEdit) && order.fulfillment_status === "received" && order.payment_status !== "refunded" });
+  return commerceJson({ proofs, ...(admin ? { review: await readArtworkReview(order, rows), canRelease: canRelease && order.payment_status === "paid" && order.payment_environment === "production" } : {}), editable: canEdit && !order.deleted_at && !order.cancelled_at && order.fulfillment_status === "received" && order.payment_status !== "refunded" });
 }
 
-export async function mutateCommerceProof(request: Request, order: CommerceOrder, actorId: string | null) {
+export async function mutateCommerceProof(request: Request, order: CommerceOrder, actorId: string | null, canRelease = false) {
   const input = await readCommerceBody(request, z.union([proofBodySchema, artworkReviewRequestSchema]), 4300000);
   if (!actorId && input.action !== "approve") throw new CommerceError("A preparação desta prova é feita pela equipe.", 403);
   if (actorId && input.action === "approve") throw new CommerceError("A aprovação final deve ser realizada pelo cliente na conta da loja.", 403);
-  if (input.action === "request_review") return requestArtworkReview(order, actorId!, input.proofs);
+  if ("proofs" in input) {
+    if (input.action === "authorize_production" && !canRelease) throw new CommerceError("Seu perfil não pode liberar a produção sem a aprovação do cliente.", 403);
+    return requestArtworkReview(order, actorId!, input.proofs, input.action, input.note);
+  }
   if (actorId && !input.note) throw new CommerceError("Informe o motivo ou orientação deste ajuste.");
   const current = (await getPool().query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$4", [order.tenant_id, order.id, input.lineId, input.side])).rows[0];
   const line = order.snapshot.lines.find(l => l.id === input.lineId);
@@ -92,7 +95,7 @@ export async function mutateCommerceProof(request: Request, order: CommerceOrder
         await client.query(input.action === "approve" ? "update commerce_artwork_proofs set approved_at=now(),updated_at=now() where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$4" : "update commerce_artwork_proofs set reviewed_at=now(),updated_at=now() where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$4", [order.tenant_id, order.id, input.lineId, input.side]);
       } else {
         await client.query(`update commerce_artwork_proofs set source_path=case when $4::boolean then $5 else source_path end,
-          prepared_path=case when $4::boolean then null else $5 end,crop=$6,approved_at=null,reviewed_at=null,published_at=null,revision=revision+1,prepared_by=$7::uuid,updated_at=now()
+          prepared_path=case when $4::boolean then null else $5 end,crop=$6,approved_at=null,production_authorized_at=null,production_authorized_by=null,production_authorization_note=null,reviewed_at=null,published_at=null,revision=revision+1,prepared_by=$7::uuid,updated_at=now()
           where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$8`, [order.tenant_id, order.id, input.lineId, input.action === "source", uploaded, input.action === "source" ? null : JSON.stringify(crop), actorId, input.side]);
         await client.query("update commerce_artwork_proofs set published_at=null where tenant_id=$1 and order_id=$2 and approved_at is null", [order.tenant_id, order.id]);
       }
@@ -108,10 +111,10 @@ export async function mutateCommerceProof(request: Request, order: CommerceOrder
 export async function assertCommerceProofsReady(client: Pick<PoolClient, "query">, order: CommerceOrder) {
   const lines = order.snapshot.lines.filter(line => order.snapshot.products.find(p => p.id === line.productId)?.personalized);
   if (!lines.length) return;
-  const proofs = (await client.query("select line_id,side,prepared_path,approved_at,crop from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [order.tenant_id, order.id])).rows;
+  const proofs = (await client.query("select line_id,side,prepared_path,approved_at,production_authorized_at,crop from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [order.tenant_id, order.id])).rows;
   for (const line of lines) {
     const product = order.snapshot.products.find(p => p.id === line.productId)!;
     for (const face of lineArtworkFaces(line, product))
-      if (!proofs.some(p => p.line_id === line.id && (p.side ?? "front") === face.side && p.prepared_path && p.approved_at && matchesOrderGeometryHash(product, p.crop?.geometryHash))) throw new CommerceError(`A produção aguarda a preparação e aprovação de todas as artes pelo cliente (${artworkSideLabel(face.side)}).`, 409);
+      if (!proofs.some(p => p.line_id === line.id && (p.side ?? "front") === face.side && p.prepared_path && (p.approved_at || p.production_authorized_at) && matchesOrderGeometryHash(product, p.crop?.geometryHash))) throw new CommerceError(`A produção aguarda a preparação e aprovação do cliente ou liberação interna de todas as artes (${artworkSideLabel(face.side)}).`, 409);
   }
 }

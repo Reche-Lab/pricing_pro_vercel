@@ -155,7 +155,7 @@ describe("Olist shipment tracking synchronization", () => {
     expect(await processCommerceShippingOlist()).toBe(1);
     expect(commerceOlistRequest).toHaveBeenCalledOnce();
     expect(writes()).toHaveLength(0);
-    const liveReads = query.mock.calls.filter(([sql]) => sql.startsWith("select s.id") && sql.includes("exists(select 1"));
+    const liveReads = query.mock.calls.filter(([sql]) => sql.startsWith("select s.id") && sql.includes("exists(select 1 from commerce_olist_leases"));
     expect(liveReads).toHaveLength(3);
     for (const [sql, params] of liveReads) {
       expect(sql).toContain("o.cancelled_at is null");

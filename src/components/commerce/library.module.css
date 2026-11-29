@@ -298,6 +298,7 @@
 }
 .dialog {
   overscroll-behavior: contain;
+  overflow-y: auto;
   position: fixed;
   inset: 0;
   margin: auto;
@@ -323,11 +324,11 @@
   justify-content: space-between;
   gap: 16px;
   padding: 18px 20px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line, #303039);
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--surface);
+  background: var(--surface, #15151a);
 }
 .dialogHeader h2 {
   font-size: 18px;

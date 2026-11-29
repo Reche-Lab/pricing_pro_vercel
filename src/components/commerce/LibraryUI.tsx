@@ -37,6 +37,7 @@ export function LibraryDialog({
       ref={ref}
       aria-labelledby={id}
       className={`${styles.dialog} ${wide ? styles.wideDialog : ""}`}
+      style={{ margin: "auto" }}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();

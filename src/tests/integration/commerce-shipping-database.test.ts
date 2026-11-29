@@ -158,7 +158,20 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
   });
   it("fences simultaneous actions with one durable operation claim", async () => {
     const f = await fixture(); provider();
-    const results = await Promise.allSettled([run(f, "review", fiscal), run(f, "review", fiscal)]);
+    const original = vi.mocked(commerceShippingRequest).getMockImplementation()!;
+    let entered!: () => void, release!: () => void;
+    const ready = new Promise<void>(resolve => { entered = resolve; });
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    // Keep the first provider call open so the second action really overlaps it.
+    vi.mocked(commerceShippingRequest).mockImplementation(async (...args) => {
+      if (args[1] === "/me/shipment/calculate") { entered(); await blocked; }
+      return original(...args);
+    });
+    const first = run(f, "review", fiscal); await ready;
+    let second: PromiseSettledResult<unknown>[];
+    try { second = await Promise.allSettled([run(f, "review", fiscal)]); }
+    finally { release(); }
+    const results = [...await Promise.allSettled([first]), ...second];
     expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter(result => result.status === "rejected")).toHaveLength(1);
   });

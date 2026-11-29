@@ -135,31 +135,32 @@ function skipReason(job: Notification, state: DeliveryState | undefined) {
 }
 
 async function deliveryState(job: Notification) {
-  return (await getPool().query<DeliveryState>(`select o.payment_environment,o.payment_status,o.fulfillment_status,o.cancelled_at,o.deleted_at,o.snapshot->>'delivery' as delivery,
+  return (await getPool().query<DeliveryState>(`select o.payment_environment,o.payment_status,o.fulfillment_status,o.cancelled_at,o.deleted_at,case when ad.order_id is not null then 'delivery' else o.snapshot->>'delivery' end as delivery,
     s.enabled as store_enabled,s.settings->>'name' as store_name,t.status as tenant_status,t.slug,
     s.settings->>'logoUrl' as logo_url,s.settings->>'accent' as accent,s.settings->>'contactEmail' as contact_email,
     s.settings->>'contactPhone' as contact_phone,s.settings->>'pickupAddress' as pickup_address,
     o.created_at::text,o.subtotal_cents,o.shipping_cents,o.total_cents,o.snapshot->'items' as order_items,
-    o.snapshot->'address' as delivery_address,o.snapshot->'production' as production,o.snapshot->'artworkDiscountCents' as artwork_discount_cents,
+    coalesce(ad.address,o.snapshot->'address') as delivery_address,case when ad.order_id is null then o.snapshot->'production' else null end as production,o.snapshot->'artworkDiscountCents' as artwork_discount_cents,
     c.name as customer_name,c.email::text as customer_email,
     sh.status as shipment_status,coalesce(sh.service_name,o.snapshot->'shippingOption'->>'name') as service_name,sh.tracking_code,sh.tracking_url,
     coalesce((select jsonb_agg(jsonb_build_object('code',sp.tracking_code,'url',sp.tracking_url) order by sp.parcel_index)
       from commerce_order_shipment_parcels sp where sp.tenant_id=o.tenant_id and sp.shipment_id=sh.id),'[]'::jsonb) as tracking_parcels,
     exists(select 1 from commerce_order_events e
-      where e.id=n.source_event_id and e.tenant_id=o.tenant_id and e.order_id=o.id and e.type='artwork.review_requested'
+      where e.id=n.source_event_id and e.tenant_id=o.tenant_id and e.order_id=o.id and e.type='artwork.review_requested' and o.fulfillment_status='received'
         and jsonb_typeof(e.metadata->'proofs')='array' and e.metadata->'proofs' <> '[]'::jsonb
         and e.metadata->'proofs'=coalesce((select jsonb_agg(jsonb_build_object('lineId',p.line_id,'side',p.side,'revision',p.revision)
           order by p.line_id::text collate "C",p.side collate "C") from commerce_artwork_proofs p
           where p.tenant_id=o.tenant_id and p.order_id=o.id),'[]'::jsonb)
         and not exists(select 1 from commerce_artwork_proofs p where p.tenant_id=o.tenant_id and p.order_id=o.id
           and (p.prepared_path is null or p.published_at is null or (p.reviewed_at is null and p.approved_at is null)))
-        and exists(select 1 from commerce_artwork_proofs p where p.tenant_id=o.tenant_id and p.order_id=o.id and p.approved_at is null)) as proof_ready
+        and exists(select 1 from commerce_artwork_proofs p where p.tenant_id=o.tenant_id and p.order_id=o.id and p.approved_at is null and p.production_authorized_at is null)) as proof_ready
     from commerce_order_notifications n
     join commerce_orders o on o.tenant_id=n.tenant_id and o.id=n.order_id
     join commerce_stores s on s.tenant_id=o.tenant_id
     join tenants t on t.id=o.tenant_id
     join commerce_customers c on c.tenant_id=o.tenant_id and c.id=o.customer_id
     left join commerce_order_shipments sh on sh.tenant_id=o.tenant_id and sh.order_id=o.id
+    left join commerce_order_delivery_adjustments ad on ad.tenant_id=o.tenant_id and ad.order_id=o.id
     where n.tenant_id=$1 and n.id=$2 and n.claim_token=$3 and n.status='sending'`,
   [job.tenant_id, job.id, job.claim_token])).rows[0];
 }

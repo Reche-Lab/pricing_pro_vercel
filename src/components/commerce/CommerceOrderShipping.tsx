@@ -195,7 +195,7 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
   }
 
   const controls = [
-    { key: "review", label: "Revisar envio", icon: ClipboardCheck, disabled: !!busy || blocked || status !== "quoted" || !!review || !productionReady, done: !!review || status !== "quoted" && !blocked, run: () => void run("review") },
+    { key: "review", label: "Revisar envio", icon: ClipboardCheck, disabled: !!busy || blocked || status !== "quoted" || !!review || !productionReady || !data?.readiness?.eligible, done: !!review || status !== "quoted" && !blocked, run: () => void run("review") },
     { key: "cart", label: "Carrinho", icon: PackagePlus, disabled: !!busy || blocked || status !== "quoted" || !review || !data?.readiness?.eligible, done: status !== "quoted" && !blocked, run: () => cartChanged ? setModal("review") : void run("cart") },
     { key: "checkout", label: "Pagar etiqueta", icon: CreditCard, disabled: !!busy || blocked || status !== "cart" || cost == null || !data?.readiness?.eligible, done: paid, run: () => { setError(""); setAccepted(false); setModal("checkout"); } },
     { key: "generate", label: "Gerar etiqueta", icon: FileText, disabled: !!busy || blocked || status !== "purchased", done: generated, run: () => void run("generate") },

@@ -33,6 +33,10 @@ export function orderEventLabel(event: string) {
   if (event === "order.buyer_closed") return "Compra encerrada pelo cliente";
   if (event === "artwork.reviewed") return "Arte revisada internamente pela equipe";
   if (event === "artwork.review_requested") return "Convite para aprovar o conjunto de artes solicitado";
+  if (event === "artwork.review_link_shared") return "Link de aprovação preparado para compartilhar";
+  if (event === "artwork.production_authorized") return "Produção liberada internamente sem devolutiva do cliente";
+  if (event === "delivery.added") return "Entrega adicional registrada";
+  if (event === "delivery.payment_confirmed") return "Recebimento do frete adicional confirmado";
   if (event === "payment.test_paid") return "Pagamento de teste aprovado";
   if (event === "payment.test_pending") return "Pagamento de teste pendente";
   if (event === "payment.test_refunded") return "Pagamento de teste estornado";

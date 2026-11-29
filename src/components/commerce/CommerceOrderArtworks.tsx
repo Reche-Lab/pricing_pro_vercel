@@ -2,22 +2,25 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
-import { CheckCircle2, Eye, ImagePlus, Loader2, Mail, Paintbrush, RefreshCw, X } from "lucide-react";
+import { CheckCircle2, Copy, Eye, ImagePlus, Loader2, Mail, Paintbrush, RefreshCw, ShieldCheck, X } from "lucide-react";
 import type { CommerceProofView } from "@/services/commerce/order-artworks";
 import type { CommerceArtworkReview } from "@/services/commerce/order-artwork-review";
 import type { ArtworkStudioAsset, ArtworkStudioStep, ArtworkFaceNavigation } from "@/components/quotes/artwork-studio-types";
 import { StoreProductMockup } from "./StoreProductMockup";
 import { storeRequest } from "./store-http";
 import { artworkSideLabel } from "@/domain/commerce/artwork-faces";
+import { LibraryDialog } from "./LibraryUI";
 const Studio = dynamic(() => import("../quotes/ArtworkGuidedStudio").then(m => m.ArtworkGuidedStudio), { ssr: false });
 
-export function CommerceOrderArtworks({ endpoint, admin = false }: { endpoint: string; admin?: boolean }) {
-  const [open, setOpen] = useState(admin), [proofs, setProofs] = useState<CommerceProofView[]>([]);
+export function CommerceOrderArtworks({ endpoint, admin = false, customerPreview = false }: { endpoint: string; admin?: boolean; customerPreview?: boolean }) {
+  const [open, setOpen] = useState(admin || customerPreview), [proofs, setProofs] = useState<CommerceProofView[]>([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
   const [editable, setEditable] = useState(false), [selected, setSelected] = useState<CommerceProofView | null>(null);
   const [selectedStep, setSelectedStep] = useState<ArtworkStudioStep>("crop");
   const [review, setReview] = useState<CommerceArtworkReview | null>(null);
   const [reviewDialog, setReviewDialog] = useState(false), [previewReady, setPreviewReady] = useState(false);
+  const [releaseDialog, setReleaseDialog] = useState(false), [previewDialog, setPreviewDialog] = useState(false), [canRelease, setCanRelease] = useState(false);
+  const [releaseNote, setReleaseNote] = useState(""), [releaseAccepted, setReleaseAccepted] = useState(false);
   const current = useRef<CommerceProofView | null>(null);
   const [note, setNote] = useState("Preparação da arte enviada pelo cliente.");
   const [confirm, setConfirm] = useState<CommerceProofView | null>(null);
@@ -26,18 +29,18 @@ export function CommerceOrderArtworks({ endpoint, admin = false }: { endpoint: s
   useEffect(() => {
     if (!admin && (window.location.hash === "#artes-do-pedido" || new URLSearchParams(window.location.search).get("artes") === "aprovar")) setOpen(true);
   }, [admin, endpoint]);
-  const confirming = Boolean(confirm || reviewDialog);
+  const confirming = Boolean(confirm || reviewDialog || previewDialog);
   useEffect(() => {
     if (!confirming) return;
     const previous = document.activeElement as HTMLElement | null, overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden"; dialog.current?.focus();
     return () => { document.body.style.overflow = overflow; previous?.focus(); };
   }, [confirming]);
-  async function refresh() { const data = await storeRequest(endpoint); setProofs(data.proofs); setReview(data.review ?? null); setEditable(Boolean(data.editable)); if (admin) { window.dispatchEvent(new Event("commerce:orders-updated")); window.dispatchEvent(new Event("commerce:artworks-updated")); } }
+  async function refresh() { const data = await storeRequest(endpoint); setProofs(data.proofs); setReview(data.review ?? null); setEditable(Boolean(data.editable)); setCanRelease(Boolean(data.canRelease)); if (admin) { window.dispatchEvent(new Event("commerce:orders-updated")); window.dispatchEvent(new Event("commerce:artworks-updated")); } return data; }
   useEffect(() => {
     if (!open) return;
     let active = true; setBusy(true);
-    void storeRequest(endpoint).then(data => { if (active) { setProofs(data.proofs); setReview(data.review ?? null); setEditable(Boolean(data.editable)); } }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setBusy(false); });
+    void storeRequest(endpoint).then(data => { if (active) { setProofs(data.proofs); setReview(data.review ?? null); setEditable(Boolean(data.editable)); setCanRelease(Boolean(data.canRelease)); } }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [open, endpoint]);
   const proofKey = (proof: CommerceProofView) => `${proof.lineId}:${proof.side ?? "front"}`;
@@ -85,10 +88,29 @@ export function CommerceOrderArtworks({ endpoint, admin = false }: { endpoint: s
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível solicitar a aprovação."); }
     finally { setBusy(false); }
   }
+  const manifest = () => proofs.map(proof => ({ lineId: proof.lineId, side: proof.side ?? "front", revision: proof.revision }));
+  async function copyReviewLink() {
+    if (!review?.reviewUrl || busy) return;
+    setBusy(true); setError("");
+    try {
+      if (editable) await storeRequest(endpoint, "POST", { action: "share_review", proofs: manifest() });
+      const data = await refresh(); const link = data.review?.reviewUrl ?? review.reviewUrl;
+      try { await navigator.clipboard.writeText(link); setMessage("Link copiado. O cliente deverá entrar na conta usada na compra para aprovar as artes. Nenhum e-mail foi enviado."); }
+      catch { setMessage("O link está no campo abaixo. Selecione e copie para enviar ao cliente."); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível preparar o link."); }
+    finally { setBusy(false); }
+  }
   return <section id="artes-do-pedido" className="my-5 min-w-0 scroll-mt-6 border-y border-current/15 py-4">
     <button type="button" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold" aria-expanded={open} onClick={() => setOpen(!open)}><ImagePlus size={18} />{admin ? "Preparação e aprovação das artes" : "Minhas artes e aprovação"}</button>
     {open ? <div className="mt-3 grid min-w-0 gap-4">
-      {admin && review && review.total > 0 ? <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-current/20 bg-current/5 p-3">
+      {admin ? <div className="min-w-0 space-y-3 border-b border-current/15 pb-3"><div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy || !review?.reviewUrl || Boolean(editable && review.reviewed < review.total)} onClick={() => void copyReviewLink()} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-current/25 px-3 text-sm disabled:opacity-40"><Copy size={16}/>Copiar link de aprovação</button>
+        <button type="button" onClick={() => setPreviewDialog(true)} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-current/25 px-3 text-sm"><Eye size={16}/>Ver como o cliente</button>
+        {editable && canRelease && review && review.total > 0 ? <button type="button" disabled={busy || review.reviewed < review.total} onClick={() => { setReleaseNote(""); setReleaseAccepted(false); setError(""); setReleaseDialog(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 text-sm text-amber-200 disabled:opacity-40"><ShieldCheck size={16}/>Produzir sem aguardar o cliente</button> : null}
+      </div>{review?.reviewUrl ? <label className="grid min-w-0 gap-1 text-xs opacity-70">Link do cliente<input aria-label="Link de aprovação do cliente" readOnly value={review.reviewUrl} onFocus={event => event.target.select()} className="min-h-10 w-full min-w-0 rounded-md border border-current/20 bg-transparent px-3 text-xs"/></label> : null}</div> : null}
+      {customerPreview ? <p role="status" className="text-sm text-amber-200">Prévia somente leitura. As artes e os demonstrativos abaixo são os publicados para o cliente.</p> : null}
+      {admin && review?.released === review?.total && review && review.total > 0 && review.approved < review.total ? <p role="status" className="flex items-center gap-2 text-sm text-emerald-300"><ShieldCheck size={17}/>Artes liberadas internamente. A produção segue sem aguardar a devolutiva do cliente.</p> : null}
+      {admin && review && review.total > 0 && !(review.released === review.total && review.approved < review.total) ? <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-current/20 bg-current/5 p-3">
         <div className="min-w-0"><p className="flex items-center gap-2 text-sm font-semibold">{review.approved === review.total ? <CheckCircle2 size={17} className="text-emerald-500" /> : <Mail size={17} />} {review.approved === review.total ? "Todas as artes aprovadas pelo cliente" : "Aprovação do conjunto de artes"}</p><p className="mt-1 text-xs opacity-70">{review.reviewed} de {review.total} {review.total === 1 ? "face revisada" : "faces revisadas"} · {review.approved} {review.approved === 1 ? "aprovada pelo cliente" : "aprovadas pelo cliente"}</p>
           <p className="mt-1 text-xs opacity-70">{review.approved === review.total ? "Artes conferidas pelo cliente. As demais condições do pedido continuam sendo verificadas." : review.blockedReason ?? (review.notification?.status === "sent" ? "Convite enviado. Aguardando a conferência do cliente." : notified ? "Convite na fila de envio. Nenhum e-mail duplicado será criado." : review.notification?.status === "failed" ? "O envio falhou. Você pode tentar novamente." : review.ready ? "Tudo revisado. Envie um único convite para o cliente conferir o conjunto." : "Conclua a revisão de cada arte antes de avisar o cliente.")}</p>
         </div>
@@ -97,7 +119,7 @@ export function CommerceOrderArtworks({ endpoint, admin = false }: { endpoint: s
       {admin ? editable ? <div className="space-y-2"><label className="grid gap-1 text-sm">Orientação / motivo do ajuste<input className="min-h-10 min-w-0 rounded-md border border-current/25 bg-transparent px-3" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label><p className="text-xs leading-5 text-amber-200">Os ajustes preservam o original e exigem nova aprovação do cliente. Concluir uma revisão interna não envia e-mail: use o convite acima quando todas estiverem prontas.</p></div> : <p className="text-xs text-zinc-400">Consulta das artes. A edição depende do seu perfil e fica bloqueada após o início da produção.</p> : <p className="text-sm opacity-70">Artes enviadas à equipe ficam aguardando a revisão do conjunto. Confira o produto, frente e verso, antes de aprovar a impressão.</p>}
       <button title="Atualizar provas" aria-label="Atualizar provas" type="button" className="grid h-10 w-10 place-items-center rounded-md border border-current/25" disabled={busy} onClick={() => { setError(""); void refresh().catch(e => setError(e.message)); }}>{busy ? <Loader2 size={17} className="animate-spin" /> : <RefreshCw size={17} />}</button>
       {proofs.map(proof => <div key={proofKey(proof)} className="min-w-0 border-t border-current/15 pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><strong className="text-sm">{proof.product.name} · {proof.artworkName}{proof.product.artworkOptions?.doubleSided ? ` · ${artworkSideLabel(proof.side ?? "front")}` : ""}</strong><p className="mt-1 text-xs opacity-70">{proof.quantity} un. · Versão {proof.revision} · {proof.approvedAt ? "Aprovada pelo cliente" : admin && proof.reviewedAt ? "Revisada internamente" : proof.prepared ? "Prova pronta para revisão" : "Aguardando preparação da equipe"}</p></div>{proof.approvedAt || admin && proof.reviewedAt ? <CheckCircle2 size={20} className="text-emerald-500" /> : null}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><strong className="text-sm">{proof.product.name} · {proof.artworkName}{proof.product.artworkOptions?.doubleSided ? ` · ${artworkSideLabel(proof.side ?? "front")}` : ""}</strong><p className="mt-1 text-xs opacity-70">{proof.quantity} un. · Versão {proof.revision} · {proof.approvedAt ? "Aprovada pelo cliente" : proof.productionAuthorizedAt ? "Produção autorizada pela equipe" : admin && proof.reviewedAt ? "Revisada internamente" : proof.prepared ? "Prova pronta para revisão" : "Aguardando preparação da equipe"}</p></div>{proof.approvedAt || proof.productionAuthorizedAt || admin && proof.reviewedAt ? <CheckCircle2 size={20} className="text-emerald-500" /> : null}</div>
         {proof.productionNotes && proof.side !== "back" ? <div className="mt-3 rounded-md border border-current/20 bg-current/5 p-3 text-sm"><strong className="block text-xs opacity-70">Instruções do cliente para a produção</strong><p className="mt-1 whitespace-pre-wrap break-words">{proof.productionNotes}</p></div> : null}
         {admin ? <div className="mt-3 flex min-w-0 flex-wrap items-center gap-4">
           <a href={url(proof, "source")} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded-md border border-zinc-800 bg-zinc-900 p-2" title="Abrir a arte atual em tamanho original">
@@ -113,7 +135,7 @@ export function CommerceOrderArtworks({ endpoint, admin = false }: { endpoint: s
         </div> : null}
         {proof.prepared ? <button type="button" aria-expanded={expandedProof === proofKey(proof)} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md border border-current/25 px-3 text-sm" onClick={() => setExpandedProof(expandedProof === proofKey(proof) ? null : proofKey(proof))}><Eye size={16} />{expandedProof === proofKey(proof) ? "Recolher prova" : "Visualizar prova"}</button> : null}
         {expandedProof === proofKey(proof) && proof.prepared && proof.product.geometry ? <div className="mt-3">{productPreview(proof)}<a className="mt-3 inline-block text-sm underline" target="_blank" rel="noopener noreferrer" href={url(proof, "prepared")}>Abrir arte exata para impressão</a>
-          {!admin && !proof.approvedAt ? <button type="button" disabled={!editable || busy} className="mt-3 flex min-h-10 items-center gap-2 rounded-md bg-emerald-500 px-4 text-sm font-semibold text-zinc-950 disabled:opacity-50" onClick={() => { setError(""); setPreviewReady(false); setConfirm(proof); }}><CheckCircle2 size={17} />Revisar e aprovar esta versão</button> : null}
+          {!admin && !customerPreview && !proof.approvedAt && !proof.productionAuthorizedAt ? <button type="button" disabled={!editable || busy} className="mt-3 flex min-h-10 items-center gap-2 rounded-md bg-emerald-500 px-4 text-sm font-semibold text-zinc-950 disabled:opacity-50" onClick={() => { setError(""); setPreviewReady(false); setConfirm(proof); }}><CheckCircle2 size={17} />Revisar e aprovar esta versão</button> : null}
         </div> : null}
         {admin && editable ? <button type="button" disabled={note.trim().length < 5 || busy} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md border border-current/25 px-3 text-sm disabled:opacity-50" onClick={() => { current.current = proof; setSelectedStep("crop"); setSelected(proof); }}><Paintbrush size={16} />Retocar e enquadrar</button> : null}
       </div>)}
@@ -121,6 +143,16 @@ export function CommerceOrderArtworks({ endpoint, admin = false }: { endpoint: s
       {message ? <p role="status" className="text-sm text-emerald-500">{message}</p> : null}
       {error ? <p role="alert" className="text-sm text-rose-500">{error}</p> : null}
     </div> : null}
+    {previewDialog ? createPortal(<div className="fixed inset-0 z-[100] grid place-items-center bg-black/80 p-2 backdrop-blur-sm sm:p-4"><section ref={dialog} role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="customer-artwork-preview-title" className="max-h-[94dvh] w-full max-w-4xl overflow-y-auto overscroll-contain rounded-lg border border-zinc-700 bg-zinc-950 p-4 text-zinc-100 outline-none sm:p-5" onKeyDown={event => {
+      if (event.key === "Escape") { event.stopPropagation(); setPreviewDialog(false); }
+      if (event.key === "Tab") { const controls = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled)') ?? []); const first = controls[0], last = controls.at(-1); if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { event.preventDefault(); last?.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); } }
+    }}><header className="flex items-center justify-between gap-3"><h2 id="customer-artwork-preview-title" className="font-semibold">Visão de aprovação do cliente</h2><button type="button" title="Fechar prévia" aria-label="Fechar prévia do cliente" className="grid h-10 w-10 place-items-center rounded-md hover:bg-zinc-800" onClick={() => setPreviewDialog(false)}><X size={19}/></button></header><CommerceOrderArtworks endpoint={`${endpoint}/customer-preview`} customerPreview/></section></div>, document.body) : null}
+    {releaseDialog ? <LibraryDialog title="Liberar produção sem devolutiva do cliente" busy={busy} onClose={() => setReleaseDialog(false)}><form className="grid gap-4" onSubmit={async event => {
+      event.preventDefault(); if (busy || !releaseAccepted || releaseNote.trim().length < 10) return; setBusy(true); setError("");
+      try { await storeRequest(endpoint, "POST", { action: "authorize_production", proofs: manifest(), note: releaseNote.trim() }); await refresh(); setReleaseDialog(false); setMessage("Produção iniciada por autorização interna. A decisão e o motivo foram registrados; nenhuma aprovação do cliente foi simulada."); }
+      catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível liberar a produção."); }
+      finally { setBusy(false); }
+    }}><p className="text-sm leading-6">A produção usará as versões revisadas pela equipe, sem esperar a resposta do cliente. As artes ficarão bloqueadas para edição. Esta decisão não concede descontos retroativos nem registra uma aprovação em nome do cliente.</p><label className="grid gap-2 text-sm">Motivo da liberação<textarea required minLength={10} maxLength={500} value={releaseNote} onChange={event => setReleaseNote(event.target.value)} className="min-h-24 w-full min-w-0 rounded-md border border-current/25 bg-transparent p-3"/></label><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={releaseAccepted} onChange={event => setReleaseAccepted(event.target.checked)}/><span>Conferi todas as faces e autorizo a produção destas versões.</span></label>{error ? <p role="alert" className="text-sm text-rose-300">{error}</p> : null}<button type="submit" disabled={busy || !releaseAccepted || releaseNote.trim().length < 10} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-amber-300 px-4 py-2 font-semibold text-amber-950 disabled:opacity-40">{busy ? <Loader2 size={17} className="animate-spin"/> : <ShieldCheck size={17}/>}Autorizar e iniciar produção</button></form></LibraryDialog> : null}
     {selected ? <Studio key={proofKey(selected)} initialAsset={asset(selected)} initialStep={selectedStep} proofMode onClose={() => setSelected(null)}
       faces={editableFaces.length === 2 ? { activeId: selected.side ?? "front", options: editableFaces.map(proof => ({ id: proof.side ?? "front", label: artworkSideLabel(proof.side ?? "front") })), onSelect: (side, step) => { const proof = proofs.find(item => item.lineId === selected.lineId && (item.side ?? "front") === side); if (proof) { current.current = proof; setSelectedStep(step); setSelected(proof); } } } : undefined}
       renderFramingPreview={framingPreview}

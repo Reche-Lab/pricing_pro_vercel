@@ -1,5 +1,5 @@
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommerceOrderArtworks } from "@/components/commerce/CommerceOrderArtworks";
 import { StoreArtworkTools } from "@/components/commerce/StoreArtworkTools";
@@ -23,6 +23,41 @@ const proof = { product, lineId: crypto.randomUUID(), revision: 3, prepared: tru
 beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); mockup.failBack = false; });
 describe("store preparation and proof approval", () => {
+  it("copies the customer approval URL after publishing the reviewed set, without sending an email", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined); vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const reviewUrl = "https://shop.example.test/pedidos/123?artes=aprovar#artes-do-pedido";
+    vi.mocked(storeRequest).mockResolvedValue({ proofs: [proof], editable: true, review: { total: 1, reviewed: 1, approved: 0, ready: true, reviewUrl } });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin/>);
+    fireEvent.click(await screen.findByRole("button", { name: "Copiar link de aprovação" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(reviewUrl));
+    expect(storeRequest).toHaveBeenCalledWith("/admin/proofs", "POST", { action: "share_review", proofs: [{ lineId: proof.lineId, side: "front", revision: 3 }] });
+    expect(vi.mocked(storeRequest).mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  });
+  it("requires a reason and explicit staff authorization before starting production without a customer response", async () => {
+    let released = false;
+    vi.mocked(storeRequest).mockImplementation(async (_url, method) => { if (method === "POST") released = true; return { proofs: [proof], editable: !released, canRelease: true, review: { total: 1, reviewed: 1, approved: 0, ready: true } }; });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin/>);
+    fireEvent.click(await screen.findByRole("button", { name: "Produzir sem aguardar o cliente" }));
+    const modal = screen.getByRole("dialog"); expect(modal).toHaveTextContent("sem esperar a resposta");
+    const authorize = within(modal).getByRole("button", { name: "Autorizar e iniciar produção" }); expect(authorize).toBeDisabled();
+    fireEvent.change(within(modal).getByLabelText("Motivo da liberação"), { target: { value: "Pedido conferido e autorizado por telefone." } });
+    fireEvent.click(within(modal).getByRole("checkbox"));
+    fireEvent.submit(authorize.closest("form")!);
+    await screen.findByText(/Produção iniciada por autorização interna/);
+    expect(storeRequest).toHaveBeenCalledWith("/admin/proofs", "POST", { action: "authorize_production", proofs: [{ lineId: proof.lineId, side: "front", revision: 3 }], note: "Pedido conferido e autorizado por telefone." });
+    expect(screen.queryByRole("button", { name: "Produzir sem aguardar o cliente" })).not.toBeInTheDocument();
+  });
+  it("previews the customer's published proofs without offering an approval action to staff", async () => {
+    vi.mocked(storeRequest).mockResolvedValue({ proofs: [proof], editable: false });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin/>);
+    fireEvent.click(screen.getByRole("button", { name: "Ver como o cliente" }));
+    const modal = screen.getByRole("dialog");
+    expect(await within(modal).findByText(/Prévia somente leitura/)).toBeInTheDocument();
+    expect(storeRequest).toHaveBeenCalledWith("/admin/proofs/customer-preview");
+    fireEvent.click(within(modal).getByRole("button", { name: "Visualizar prova" }));
+    expect(within(modal).getAllByText(/Prévia do acabamento/)).toHaveLength(2);
+    expect(within(modal).queryByRole("button", { name: "Revisar e aprovar esta versão" })).not.toBeInTheDocument();
+  });
   it("offers one explicit invitation for the complete reviewed set, with confirmation and no automatic email", async () => {
     const second = { ...proof, lineId: crypto.randomUUID(), artworkName: "Segunda arte", reviewedAt: new Date().toISOString() };
     const review = { total: 2, reviewed: 2, approved: 0, ready: true, recipientEmail: "cliente@example.test", blockedReason: null, notification: null };
