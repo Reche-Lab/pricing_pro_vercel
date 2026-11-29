@@ -4,9 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArtworkRetouchEditor } from "@/components/quotes/ArtworkRetouchEditor";
 import { drawArtworkFrame } from "@/components/quotes/artwork-frame-canvas";
 import { DEFAULT_RETOUCH_ADJUSTMENTS, DEFAULT_RETOUCH_COMPOSITION } from "@/domain/artwork/retouch";
+import { fitArtworkViewport, uncroppedRetouchSize } from "@/domain/artwork/framing";
 
 vi.mock("@/components/quotes/artwork-frame-canvas", () => ({ drawArtworkFrame: vi.fn() }));
 const initialCrop = { scale: 0.8, offsetX: 0.3, offsetY: -0.2, rotationDegrees: 25 };
+const fullSize = uncroppedRetouchSize(1200, 800, 1, initialCrop);
+const fitted = fitArtworkViewport(fullSize.width, fullSize.height, 640, 360);
 const props = {
   artworkName: "Arte teste", fileName: "arte.png", imageUrl: "/arte.png", initialCrop,
   geometry: { shape: "circle" as const, widthMm: 53, heightMm: 53, cornerStyle: "sharp" as const, cornerRadiusMm: 0, rotationDegrees: 0, allowPrintRotation: true },
@@ -20,7 +23,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => viewport.width);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => viewport.height);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
-    return { canvas: this, fillRect: vi.fn(), clearRect: vi.fn(), drawImage, save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn() } as unknown as CanvasRenderingContext2D;
+    return { canvas: this, fillRect: vi.fn(), clearRect: vi.fn(), drawImage, save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn() } as unknown as CanvasRenderingContext2D;
   });
   vi.stubGlobal("ResizeObserver", class {
     constructor(callback: () => void) { resize = callback; }
@@ -36,6 +39,27 @@ async function loaded() {
 }
 
 describe("retouch framing and fitted viewport", () => {
+  it("restores and autosaves a version-two draft without cropping the source rectangle", async () => {
+    vi.mocked(fetch).mockImplementation(async url => url === "/draft"
+      ? { ok: true, json: async () => ({ draft: { version: 2, sourceCrop: initialCrop, operations: [], adjustments: DEFAULT_RETOUCH_ADJUSTMENTS } }) } as Response
+      : { ok: true, blob: async () => new Blob(["art"]) } as Response);
+    render(<ArtworkRetouchEditor {...props} draftUrl="/draft" />);
+    const canvas = await loaded();
+    expect(canvas.width).toBe(fullSize.width); expect(canvas.height).toBe(fullSize.height);
+    fireEvent.change(screen.getByRole("slider", { name: /Posição vertical/ }), { target: { value: "35" } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/draft", expect.objectContaining({ method: "PUT", body: expect.stringContaining('"version":2') })), { timeout: 2000 });
+  });
+  it("can discard a legacy draft and recover the full original without keeping its cropped coordinates", async () => {
+    vi.mocked(fetch).mockImplementation(async url => url === "/draft"
+      ? { ok: true, json: async () => ({ draft: { version: 1, sourceCrop: initialCrop, operations: [], adjustments: DEFAULT_RETOUCH_ADJUSTMENTS } }) } as Response
+      : { ok: true, blob: async () => new Blob(["art"]) } as Response);
+    render(<ArtworkRetouchEditor {...props} draftUrl="/draft" />);
+    const canvas = await loaded(); expect(canvas.width).toBe(800);
+    fireEvent.click(screen.getByRole("button", { name: "Restaurar original" }));
+    await waitFor(() => expect(canvas.width).toBe(fullSize.width));
+    expect(canvas.height).toBe(fullSize.height);
+    expect(screen.queryByText(/Rascunho anterior preservado/)).not.toBeInTheDocument();
+  });
   it("can remove a background inherited from framing without treating the original as already flattened", async () => {
     render(<ArtworkRetouchEditor {...props} initialCrop={{ ...initialCrop, backgroundColor: "#247a9f" }} initialBackground onContinue={undefined}/>);
     await loaded();
@@ -60,12 +84,12 @@ describe("retouch framing and fitted viewport", () => {
     const guides = canvas.parentElement?.querySelector("svg")?.innerHTML;
     fireEvent.change(screen.getByRole("slider", { name: /Posição horizontal/ }), { target: { value: "40" } });
     fireEvent.change(screen.getByRole("slider", { name: /Posição vertical/ }), { target: { value: "-50" } });
-    expect(drawImage).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 160, -200, 800, 800);
+    expect(drawImage).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), fullSize.width * .2, -fullSize.height * .25, fullSize.width, fullSize.height);
     expect(screen.getByRole("button", { name: "Salvar versão" })).toBeEnabled();
     expect(canvas.parentElement?.querySelector("svg path")?.getAttribute("d")).toBeTruthy();
     // The artwork bounds move, but the production paths remain in the same place.
     expect([...canvas.parentElement!.querySelectorAll("svg path")].every(path => guides?.includes(path.outerHTML))).toBe(true);
-    expect(canvas.parentElement?.style.width).toBe("360px");
+    expect(parseFloat(canvas.parentElement!.style.width)).toBeCloseTo(fitted.width);
     fireEvent.click(screen.getByRole("button", { name: "Centralizar imagem" }));
     expect(screen.getByRole("slider", { name: /Posição horizontal/ })).toHaveValue("0");
     expect(screen.getByRole("slider", { name: /Posição vertical/ })).toHaveValue("0");
@@ -94,22 +118,23 @@ describe("retouch framing and fitted viewport", () => {
     await loaded();
     fireEvent.change(screen.getByRole("slider", { name: /Posição horizontal/ }), { target: { value: "-60" } });
     fireEvent.change(screen.getByRole("slider", { name: /Posição vertical/ }), { target: { value: "20" } });
-    expect(drawImage).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), -240, 80, 800, 800);
+    expect(drawImage).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), -fullSize.width * .3, fullSize.height * .1, fullSize.width, fullSize.height);
     fireEvent.click(screen.getByRole("button", { name: "Salvar versão" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-      mimeType: "image/webp", dataUrl: expect.stringMatching(/^data:image\/webp;base64,/)
+      mimeType: "image/webp", dataUrl: expect.stringMatching(/^data:image\/webp;base64,/),
+      framing: { scale: Math.min(fullSize.width / 800, fullSize.height / 800), offsetX: 0, offsetY: 0, rotationDegrees: 0 }
     })));
     expect(drawArtworkFrame).toHaveBeenCalledOnce();
-    expect(drawArtworkFrame).toHaveBeenCalledWith(expect.anything(), expect.anything(), 1200, 800, 800, 800, initialCrop);
+    expect(drawArtworkFrame).toHaveBeenCalledWith(expect.anything(), expect.anything(), 1200, 800, 800, 800, { ...initialCrop, backgroundColor: null });
   });
 
-  it("inherits crop scale, offset and rotation without extra margins and fits by height", async () => {
+  it("inherits the frame while keeping every edge of the rectangle available and fitting by height", async () => {
     render(<ArtworkRetouchEditor {...props} />);
     const canvas = await loaded();
-    expect(drawArtworkFrame).toHaveBeenCalledWith(expect.anything(), expect.anything(), 1200, 800, 800, 800, initialCrop);
-    expect(canvas.width).toBe(800);
-    expect(canvas.height).toBe(800);
-    expect(canvas.parentElement?.style.width).toBe("360px");
+    expect(drawArtworkFrame).toHaveBeenCalledWith(expect.anything(), expect.anything(), 1200, 800, 800, 800, { ...initialCrop, backgroundColor: null });
+    expect(canvas.width).toBe(fullSize.width);
+    expect(canvas.height).toBe(fullSize.height);
+    expect(parseFloat(canvas.parentElement!.style.width)).toBeCloseTo(fitted.width);
     expect(canvas.parentElement?.style.height).toBe("360px");
     expect(screen.getByText("Ajustado")).toBeInTheDocument();
   });
@@ -117,9 +142,9 @@ describe("retouch framing and fitted viewport", () => {
     render(<ArtworkRetouchEditor {...props} />);
     const canvas = await loaded();
     fireEvent.click(screen.getByRole("button", { name: "Aumentar zoom" }));
-    expect(canvas.parentElement?.style.width).toBe("450px");
+    expect(parseFloat(canvas.parentElement!.style.width)).toBeCloseTo(fitted.width * 1.25);
     fireEvent.click(screen.getByRole("button", { name: "Ajustar à tela" }));
-    expect(canvas.parentElement?.style.width).toBe("360px");
+    expect(parseFloat(canvas.parentElement!.style.width)).toBeCloseTo(fitted.width);
     fireEvent.click(screen.getByRole("button", { name: "Expandir editor" }));
     expect(screen.getByRole("button", { name: "Restaurar tamanho do editor" })).toHaveAttribute("aria-pressed", "true");
     viewport = { width: 300, height: 600 };

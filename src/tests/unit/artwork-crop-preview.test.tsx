@@ -44,6 +44,22 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe("crop preparation adapters", () => {
+  it.each([[1200, 800, "-250 0 1500 1000"], [800, 1200, "0 -250 1000 1500"]])("exposes the whole %i × %i rectangle around the guides without slicing it", async (width, height, viewBox) => {
+    vi.stubGlobal("Image", class {
+      naturalWidth = width; naturalHeight = height; onload?: () => void;
+      set src(_url: string) { queueMicrotask(() => this.onload?.()); }
+    });
+    render(<ArtworkCropEditor {...props} />);
+    const svg = screen.getByLabelText("Teste");
+    await waitFor(() => expect(svg).toHaveAttribute("viewBox", viewBox));
+    const image = svg.querySelector("image")!;
+    expect(Number(image.getAttribute("width")) / Number(image.getAttribute("height"))).toBeCloseTo(width / height);
+    expect(svg.querySelector("clipPath")).toBeNull();
+    expect(image).not.toHaveAttribute("preserveAspectRatio", "xMidYMid slice");
+    fireEvent.change(screen.getByRole("slider", { name: /^Zoom/ }), { target: { value: ".5" } });
+    expect(svg).toHaveAttribute("viewBox", viewBox);
+  });
+
   it("keeps zoom next to the live product preview and updates the preview immediately", () => {
     const renderPreview = vi.fn(() => <div>Simulação frente e verso</div>);
     render(<ArtworkCropEditor {...props} renderPreview={renderPreview}/>);

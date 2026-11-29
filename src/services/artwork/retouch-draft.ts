@@ -45,7 +45,7 @@ const stage = z.object({
 });
 
 export const retouchDraftSchema = stage.extend({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   sourceCrop: z.object({
     scale: z.number().finite().min(0.1).max(5),
     offsetX: z.number().finite().min(-1).max(1),

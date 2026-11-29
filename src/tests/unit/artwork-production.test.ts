@@ -8,6 +8,30 @@ const circle55 = { shape: "circle", widthMm: 55, heightMm: 55, cornerStyle: "sha
 const roundedRectangle = { shape: "rectangle", widthMm: 80, heightMm: 50, cornerStyle: "rounded", cornerRadiusMm: 5, rotationDegrees: 0, allowPrintRotation: true } as const;
 
 describe("artwork production", () => {
+  it("rejects oversized intermediate rectangles before allocating the transformed image", async () => {
+    const source = await sharp({ create: { width: 10000, height: 100, channels: 4, background: "red" } }).png().toBuffer();
+    await expect(prepareCircularArtwork({ dataUrl: `data:image/png;base64,${source.toString("base64")}`, diameterMm: 50, bleedMm: 0, dpi: 300, scale: 5, rotationDegrees: 45 }))
+      .rejects.toThrow("excede o limite seguro");
+  });
+
+  it.each([[1800, 600, 0], [600, 1800, 0], [1800, 600, 90]])("keeps off-window pixels of a %i × %i original until the final cut (%i degrees)", async (width, height, rotationDegrees) => {
+    const stripe = { width: width === 1800 ? 600 : width, height: height === 1800 ? 600 : height };
+    const source = await sharp({ create: { width, height, channels: 4, background: "#00aa00" } }).composite([
+      { input: await sharp({ create: { ...stripe, channels: 4, background: "#ff0000" } }).png().toBuffer(), left: 0, top: 0 },
+    ]).png().toBuffer();
+    const prepared = await prepareArtwork({
+      dataUrl: `data:image/png;base64,${source.toString("base64")}`,
+      geometry: { ...circle55, shape: "square", widthMm: 50, heightMm: 50 }, bleedMm: 0, dpi: 100,
+      offsetX: width === 1800 ? 1 : 0, offsetY: height === 1800 ? 1 : 0, rotationDegrees,
+    });
+    const output = await sharp(Buffer.from(prepared.dataUrl.split(",")[1], "base64")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const horizontal = width === 1800 && rotationDegrees === 0;
+    const x = Math.floor(output.info.width * (horizontal ? .2 : .5)), y = Math.floor(output.info.height * (horizontal ? .5 : .2));
+    const index = (y * output.info.width + x) * 4;
+    expect(Array.from(output.data.subarray(index, index + 4))).toEqual([255, 0, 0, 255]);
+    expect(prepared.originalWidthPx).toBe(width); expect(prepared.originalHeightPx).toBe(height);
+  });
+
   it("prepares a circular PNG from safety plus sangria and cut increments", async () => {
     const source = await sharp({ create: { width: 1000, height: 800, channels: 4, background: "#e11d48" } }).png().toBuffer();
     const prepared = await prepareCircularArtwork({

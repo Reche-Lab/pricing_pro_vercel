@@ -64,6 +64,7 @@ export function ArtworkGuidedStudio({
   const [completeBackground, setCompleteBackground] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const pendingRetouch = useRef<ArtworkStudioAsset | null>(null);
+  const pendingRetouchData = useRef<string | null>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
@@ -198,19 +199,29 @@ export function ArtworkGuidedStudio({
             if (pendingRetouch.current) {
               setAsset(pendingRetouch.current);
               pendingRetouch.current = null;
+              pendingRetouchData.current = null;
             }
             navigate("crop");
           }}
           onClose={onClose}
           onSave={async (file) => {
-            const next = await onRetouch(asset, file);
+            const { framing, ...uploadFile } = file;
+            const next = pendingRetouchData.current === file.dataUrl && pendingRetouch.current
+              ? pendingRetouch.current : await onRetouch(asset, uploadFile);
             // The exported image already includes its base framing; applying it again would shift the art.
             pendingRetouch.current = {
               ...next,
               approved: false,
               preparedUrl: undefined,
-              crop: { scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 },
+              crop: framing ?? { scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 },
             };
+            pendingRetouchData.current = file.dataUrl;
+            // Persist a non-default cut window even when the user saves and closes
+            // instead of proceeding to framing. Approval still requires a new review.
+            if (framing && Math.abs(framing.scale - 1) > .000001) {
+              const prepared = await onPrepare(pendingRetouch.current, framing);
+              pendingRetouch.current = { ...prepared, crop: framing, approved: false, preparedUrl: undefined };
+            }
           }}
         />
       ) : step === "crop" && asset.geometry ? (

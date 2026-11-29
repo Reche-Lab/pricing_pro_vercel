@@ -41,13 +41,13 @@ import {
 import { EditableNumberInput } from "@/components/ui/EditableNumberInput";
 import { extendArtworkEdges, requiredArtworkEdgePadding } from "@/domain/artwork/edge-extension";
 import type { RetouchStage } from "@/domain/artwork/retouch";
-import { framedArtworkSize, type ArtworkFrame } from "@/domain/artwork/framing";
+import { artworkFramePlacement, framedArtworkSize, uncroppedRetouchSize, type ArtworkFrame } from "@/domain/artwork/framing";
 import { drawArtworkFrame } from "./artwork-frame-canvas";
 import { ArtworkBackgroundControls } from "./ArtworkBackgroundControls";
 import { useArtworkViewport } from "./useArtworkViewport";
 
 type Tool = "brush" | "eyedropper" | "eraser" | "fill" | "shape" | "select" | "compose" | "pan";
-type Workspace = { width: number; height: number; sourceWidth: number; sourceHeight: number; offsetX: number; offsetY: number };
+type Workspace = { width: number; height: number; sourceWidth: number; sourceHeight: number; offsetX: number; offsetY: number; frameWidth?: number; frameHeight?: number };
 type ShapeInteraction = {
   index: number;
   indices: number[];
@@ -59,7 +59,7 @@ const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
 const WORKSPACE_PADDING_RATIO = 0.18;
 const MAX_WORKSPACE_PIXELS = 30_000_000;
 
-export type RetouchedArtworkFile = { fileName: string; mimeType: "image/webp"; fileSize: number; dataUrl: string };
+export type RetouchedArtworkFile = { fileName: string; mimeType: "image/webp"; fileSize: number; dataUrl: string; framing?: ArtworkFrame };
 
 export function ArtworkRetouchEditor({
   artworkName, fileName, imageUrl, initialCrop, geometry, bleedMm = 2, safeMarginMm = 2, draftUrl, onClose, onSave, navigation, onContinue, initialBackground = false
@@ -113,6 +113,7 @@ export function ArtworkRetouchEditor({
   const [expanded, setExpanded] = useState(false);
   const [draftReady, setDraftReady] = useState(!draftUrl);
   const [sourceCrop, setSourceCrop] = useState<ArtworkFrame | null>(initialCrop ?? null);
+  const [legacyWorkspace, setLegacyWorkspace] = useState(false);
   const [operations, setOperations] = useState<RetouchOperation[]>([]);
   const [stages, setStages] = useState<RetouchStage[]>([]);
   const [baseDimensions, setBaseDimensions] = useState<{ width: number; height: number } | null>(null);
@@ -208,13 +209,29 @@ export function ArtworkRetouchEditor({
         const aspect = dimensions ? dimensions.cutWidthMm / dimensions.cutHeightMm : loaded.width / loaded.height;
         let area: Workspace;
         let source: ImageBitmap | HTMLCanvasElement = loaded;
-        if (sourceCrop && geometry) {
+        if (geometry && !legacyWorkspace) {
+          const frame = sourceCrop ?? { scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 };
+          const size = uncroppedRetouchSize(loaded.width, loaded.height, aspect, frame);
+          const framed = document.createElement("canvas"); framed.width = size.width; framed.height = size.height;
+          const context = framed.getContext("2d");
+          if (!context) throw new Error("O navegador não conseguiu preparar o enquadramento.");
+          context.translate((size.width - size.frameWidth) / 2, (size.height - size.frameHeight) / 2);
+          drawArtworkFrame(context, loaded, loaded.width, loaded.height, size.frameWidth, size.frameHeight, { ...frame, backgroundColor: null });
+          source = framed;
+          area = { ...size, sourceWidth: size.width, sourceHeight: size.height, offsetX: 0, offsetY: 0 };
+        } else if (sourceCrop && geometry) {
           const size = framedArtworkSize(loaded.width, loaded.height, aspect);
           const framed = document.createElement("canvas"); framed.width = size.width; framed.height = size.height;
           const context = framed.getContext("2d");
           if (!context) throw new Error("O navegador não conseguiu preparar o enquadramento.");
           context.imageSmoothingEnabled = true; context.imageSmoothingQuality = "high";
+          // Version-one drafts retain their original coordinates and clipping.
+          const box = artworkFramePlacement(size.width, size.height, sourceCrop);
+          context.save(); context.translate(size.width / 2, size.height / 2); context.rotate(sourceCrop.rotationDegrees * Math.PI / 180); context.translate(-size.width / 2, -size.height / 2);
+          context.beginPath(); context.rect(box.x, box.y, box.width, box.height); context.clip();
+          context.translate(size.width / 2, size.height / 2); context.rotate(-sourceCrop.rotationDegrees * Math.PI / 180); context.translate(-size.width / 2, -size.height / 2);
           drawArtworkFrame(context, loaded, loaded.width, loaded.height, size.width, size.height, sourceCrop.backgroundColor ? { ...sourceCrop, backgroundColor: null } : sourceCrop);
+          context.restore();
           source = framed;
           area = { ...size, sourceWidth: size.width, sourceHeight: size.height, offsetX: 0, offsetY: 0 };
         } else {
@@ -228,7 +245,7 @@ export function ArtworkRetouchEditor({
       })
       .catch((loadError) => { if (active) { setLoading(false); setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar a imagem."); } });
     return () => { active = false; bitmap?.close(); sourceRef.current = null; adjustedSourceRef.current = null; editLayerRef.current = null; };
-  }, [bleedMm, draftReady, geometry, imageUrl, safeMarginMm, sourceCrop]);
+  }, [bleedMm, draftReady, geometry, imageUrl, safeMarginMm, sourceCrop, legacyWorkspace]);
 
   useEffect(() => {
     const source = sourceRef.current;
@@ -249,7 +266,7 @@ export function ArtworkRetouchEditor({
         if (!layerContext || !context) throw new Error("Não foi possível incorporar a composição.");
         rebuildEditLayer(layerContext, stage.operations, combined);
         context.drawImage(layer, 0, 0);
-        if (stage.cut && geometry) clipAtProductCut(combined, geometry, bleedMm, safeMarginMm);
+        if (stage.cut && geometry) clipAtProductCut(combined, geometry, bleedMm, safeMarginMm, workspace);
         const trimmed = trimSymmetricTransparency(combined);
         cached = { stages: stages.slice(0, index + 1), workspace, source: trimmed,
           area: { ...workspace, sourceWidth: trimmed.width, sourceHeight: trimmed.height,
@@ -276,6 +293,7 @@ export function ArtworkRetouchEditor({
         if (!response.ok) throw new Error(data?.error ?? "Não foi possível recuperar o rascunho.");
         if (active && data?.draft) {
           const draft = data.draft as RetouchDraft;
+          setLegacyWorkspace(draft.version === 1);
           setSourceCrop(draft.sourceCrop ?? null);
           setOperations(draft.operations ?? []);
           setAdjustments(draft.adjustments ?? DEFAULT_RETOUCH_ADJUSTMENTS);
@@ -293,14 +311,14 @@ export function ArtworkRetouchEditor({
     if (!draftUrl || !draftReady || !draftLoadedRef.current || draftPaused.current) return;
     const timeout = window.setTimeout(() => {
       setDraftStatus("saving");
-      const draft: RetouchDraft = { version: 1, sourceCrop: sourceCrop ?? undefined, operations, adjustments, composition, stages };
+      const draft: RetouchDraft = { version: legacyWorkspace ? 1 : 2, sourceCrop: sourceCrop ?? undefined, operations, adjustments, composition, stages };
       draftWrite.current = draftWrite.current.then(() => fetch(draftUrl, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ draft }) }))
         .then((response) => { if (!response.ok) throw new Error(); setDraftStatus("saved"); })
         .catch(() => setDraftStatus("error"));
     }, 900);
     draftTimer.current = timeout;
     return () => window.clearTimeout(timeout);
-  }, [adjustments, composition, draftReady, draftUrl, operations, sourceCrop, stages]);
+  }, [adjustments, composition, draftReady, draftUrl, operations, sourceCrop, stages, legacyWorkspace]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -477,7 +495,7 @@ export function ArtworkRetouchEditor({
   function applyPendingFill() { if (!pendingFill) return; setOperations((current) => [...current, pendingFill]); setRedoStack([]); setPendingFill(null); }
   function undo() { setPendingFill(null); setSelectedShapeIndex(null); setGroupSelection([]); setOperations((current) => { const last = current.at(-1); if (!last) return current; setRedoStack((redoEntries) => [...redoEntries, last]); return current.slice(0, -1); }); }
   function redo() { setPendingFill(null); setSelectedShapeIndex(null); setGroupSelection([]); setRedoStack((current) => { const last = current.at(-1); if (!last) return current; setOperations((entries) => [...entries, last]); return current.slice(0, -1); }); }
-  function reset() { setStages([]); setNotice(""); setOperations([]); setRedoStack([]); setPendingFill(null); setSelection(null); setSelectedShapeIndex(null); setGroupSelection([]); setShapeCreationArmed(true); setAdjustments(DEFAULT_RETOUCH_ADJUSTMENTS); setComposition(DEFAULT_RETOUCH_COMPOSITION); setError(""); }
+  function reset() { setLegacyWorkspace(false); setStages([]); setNotice(""); setOperations([]); setRedoStack([]); setPendingFill(null); setSelection(null); setSelectedShapeIndex(null); setGroupSelection([]); setShapeCreationArmed(true); setAdjustments(DEFAULT_RETOUCH_ADJUSTMENTS); setComposition({ ...DEFAULT_RETOUCH_COMPOSITION, backgroundColor: sourceCrop?.backgroundColor ?? null }); setError(""); }
 
   function setShapeControls(shape: RetouchShape) { setShapeType(shape.shapeType); setColor(shape.color); setBrushWidth(shape.width); }
   function updateSelectedShape(patch: Partial<Pick<RetouchShape, "shapeType" | "color" | "width" | "bounds">>) {
@@ -574,9 +592,14 @@ export function ArtworkRetouchEditor({
       const output = document.createElement("canvas"); output.width = adjusted.width; output.height = adjusted.height;
       const context = output.getContext("2d"); if (!context) throw new Error("O navegador não conseguiu preparar a imagem.");
       context.drawImage(adjusted, 0, 0); context.drawImage(editLayer, 0, 0);
+      const framing = workspace?.frameWidth && workspace.frameHeight ? {
+        scale: Math.min(output.width / workspace.frameWidth, output.height / workspace.frameHeight),
+        offsetX: 0, offsetY: 0, rotationDegrees: 0,
+      } : undefined;
+      if (framing && framing.scale > 5) throw new Error("A área externa ficou muito grande para manter o enquadramento. Reduza o zoom inicial ou o deslocamento antes de retocar.");
       const blob = await exportWebp(output);
       if (blob.size > MAX_UPLOAD_BYTES) throw new Error("A versão editada excedeu 3 MB. Reduza a imagem original antes de tentar novamente.");
-      await onSave({ fileName: createRetouchedArtworkFileName(fileName, Date.now()), mimeType: "image/webp", fileSize: blob.size, dataUrl: await blobToDataUrl(blob) });
+      await onSave({ fileName: createRetouchedArtworkFileName(fileName, Date.now()), mimeType: "image/webp", fileSize: blob.size, dataUrl: await blobToDataUrl(blob), ...(framing ? { framing } : {}) });
       await clearDraft().catch(() => undefined);
       return true;
     } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "Não foi possível salvar o retoque."); return false; }
@@ -600,14 +623,7 @@ export function ArtworkRetouchEditor({
 
   const guides = useMemo(() => {
     if (!workspace || !geometry) return null;
-    const layout = createPrintGuideLayout({
-      geometry,
-      margins: { bleedMm, safeMarginMm },
-      viewportWidth: workspace.width,
-      viewportHeight: workspace.height,
-      paddingRatio: 0
-    });
-    return layout;
+    return retouchGuideLayout(workspace, geometry, bleedMm, safeMarginMm);
   }, [bleedMm, geometry, safeMarginMm, workspace]);
   const foregroundBounds = useMemo(() => workspace ? calculateCenteredLayerBounds({
     canvasWidth: workspace.width,
@@ -671,7 +687,7 @@ export function ArtworkRetouchEditor({
     {cursor ? <span className="pointer-events-none fixed z-[100] rounded-full border border-white shadow-[0_0_0_1px_rgba(0,0,0,.75)]" style={{ left: cursor.x, top: cursor.y, width: cursor.size, height: cursor.size, transform: "translate(-50%,-50%)", background: tool === "brush" ? `${color}33` : "transparent" }} /> : null}
     <div data-editor-expanded={expanded} className={`grid w-full min-w-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden border border-zinc-700 bg-zinc-950 shadow-2xl ${expanded ? "h-dvh max-w-none" : "h-dvh max-w-7xl sm:h-[96dvh] sm:rounded-lg"}`}>
       <header className="flex min-w-0 flex-wrap items-start justify-between gap-2 border-b border-zinc-800 px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
-        <div className="min-w-0 flex-1"><h2 className="text-base font-semibold text-white">Retocar imagem</h2><p className="mt-0.5 max-w-full truncate text-xs text-zinc-500">{artworkName} · original preservado · molde completo até o corte efetivo</p>{navigation}</div>
+        <div className="min-w-0 flex-1"><h2 className="text-base font-semibold text-white">Retocar imagem</h2><p className="mt-0.5 max-w-full truncate text-xs text-zinc-500">{artworkName} · original preservado · guias delimitam a área de impressão</p>{legacyWorkspace ? <p className="mt-1 text-xs text-amber-200">Rascunho anterior preservado. Use Restaurar original para descartar estes retoques e recuperar a imagem completa.</p> : null}{navigation}</div>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3"><DraftStatus status={draftStatus} />
           <button aria-label={expanded ? "Restaurar tamanho do editor" : "Expandir editor"} aria-pressed={expanded} className="focus-ring grid h-9 w-9 place-items-center rounded-md border border-zinc-700 text-zinc-300 hover:bg-zinc-800" title={expanded ? "Restaurar tamanho do editor (Esc)" : "Expandir editor para toda a tela"} type="button" onClick={() => setExpanded(current => !current)}>{expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>
           <button aria-label="Fechar editor" className="focus-ring grid h-9 w-9 place-items-center rounded-md border border-transparent text-zinc-400 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-white" disabled={saving} title="Fechar editor" type="button" onClick={() => exit.request(onClose)}><X size={18} /></button>
@@ -755,7 +771,7 @@ export function ArtworkRetouchEditor({
             <div className="grid grid-cols-2 gap-2"><ActionButton disabled={!operations.length} icon={<Undo2 size={15} />} label="Desfazer" title="Desfazer última alteração (Ctrl+Z)" onClick={undo} /><ActionButton disabled={!redoStack.length} icon={<Redo2 size={15} />} label="Refazer" title="Refazer alteração (Ctrl+Shift+Z)" onClick={redo} /></div>
             <button className="focus-ring inline-flex h-10 items-center justify-center gap-2 rounded-md border border-zinc-700 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:bg-zinc-900" type="button" onClick={() => setComparison((current) => current === null ? 50 : null)}>{comparison === null ? <Eye size={15} /> : <EyeOff size={15} />} {comparison === null ? "Comparar com original" : "Encerrar comparação"}</button>
             {comparison !== null ? <label><span className="mb-1 flex justify-between text-[11px] text-zinc-400"><span>Original</span><span>Editada</span></span><input className="w-full accent-cyan-400" max="100" min="0" type="range" value={comparison} onChange={(event) => setComparison(Number(event.target.value))} /></label> : null}
-            <button className="focus-ring inline-flex h-10 items-center justify-center gap-2 rounded-md border border-red-950/80 text-xs font-medium text-red-300 transition hover:border-red-900 hover:bg-red-950/35 disabled:cursor-not-allowed disabled:opacity-35" disabled={!hasChanges} title="Descartar todos os retoques desta sessão" type="button" onClick={reset}><RotateCcw size={15} /> Restaurar original</button>
+            <button className="focus-ring inline-flex h-10 items-center justify-center gap-2 rounded-md border border-red-950/80 text-xs font-medium text-red-300 transition hover:border-red-900 hover:bg-red-950/35 disabled:cursor-not-allowed disabled:opacity-35" disabled={!hasChanges && !legacyWorkspace} title="Descartar os retoques desta sessão e recuperar a imagem original completa" type="button" onClick={reset}><RotateCcw size={15} /> Restaurar original</button>
           </div>
         </aside>
         <main className="relative order-1 grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] bg-zinc-900 lg:order-2">
@@ -820,7 +836,7 @@ function GuideMeasurement({ color, label, measure, detail }: { color: "amber" | 
   return <div className="flex min-w-[180px] items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900/55 px-2.5 py-2 sm:min-w-0"><span className={`h-7 shrink-0 border-l-2 ${styles}`} /><span className="min-w-0"><span className="block text-[10px] uppercase text-zinc-500">{label}</span><strong className={`block text-xs tabular-nums ${styles.split(" ")[1]}`}>{measure} mm</strong><span className="block truncate text-[10px] text-zinc-600">{detail}</span></span></div>;
 }
 function RetouchGuidePath({ color, d, dash, haloWidth, transform, width }: { color: string; d: string; dash: string; haloWidth: number; transform: string; width: number }) {
-  return <g transform={transform}><path d={d} fill="none" stroke="rgba(0,0,0,.88)" strokeWidth={haloWidth} /><path d={d} fill="none" stroke={color} strokeDasharray={dash} strokeLinecap="round" strokeWidth={width} /></g>;
+  return <g transform={transform}><path d={d} fill="none" stroke="rgba(0,0,0,.88)" strokeWidth={haloWidth / 2} vectorEffect="non-scaling-stroke" /><path d={d} fill="none" stroke={color} strokeDasharray={dash} strokeLinecap="round" strokeWidth={width / 2} vectorEffect="non-scaling-stroke" /></g>;
 }
 function DraftStatus({ status }: { status: "loading" | "saved" | "saving" | "error" | "idle" }) { if (status === "idle") return null; return <span className={`text-[11px] ${status === "error" ? "text-red-300" : "text-zinc-500"}`}>{status === "loading" ? "Carregando rascunho..." : status === "saving" ? "Salvando rascunho..." : status === "saved" ? "Rascunho salvo" : "Falha no autosave"}</span>; }
 
@@ -899,7 +915,7 @@ function buildAdjustedSource(source: ImageBitmap | HTMLCanvasElement, workspace:
   const foreground = calculateCenteredLayerBounds({ ...placement, scalePercent: composition.foregroundScalePercent });
   if (composition.backgroundColor) { context.fillStyle = composition.backgroundColor; context.fillRect(0, 0, workspace.width, workspace.height); }
   if (composition.backgroundEnabled) {
-    const expansionPx = geometry ? createPrintGuideLayout({ geometry, margins: { bleedMm, safeMarginMm }, viewportWidth: workspace.width, viewportHeight: workspace.height, paddingRatio: 0 }).unitsPerMm * composition.backgroundExpansionMm : millimetersToWorkspacePixels(workspace, geometry, composition.backgroundExpansionMm);
+    const expansionPx = geometry ? retouchGuideLayout(workspace, geometry, bleedMm, safeMarginMm).unitsPerMm * composition.backgroundExpansionMm : millimetersToWorkspacePixels(workspace, geometry, composition.backgroundExpansionMm);
     if (composition.backgroundMode === "extend") {
       context.filter = colorFilter;
       drawEdgeContinuation(context, source, foreground, expansionPx);
@@ -933,8 +949,15 @@ function drawEdgeContinuation(context: CanvasRenderingContext2D, source: CanvasI
   context.drawImage(sample, bounds.x - padding / ratio, bounds.y - padding / ratio, result.width / ratio, result.height / ratio);
 }
 
-function clipAtProductCut(canvas: HTMLCanvasElement, geometry: PrintGeometry, bleedMm: number, safeMarginMm: number) {
-  const { cut } = createPrintGuideLayout({ geometry, margins: { bleedMm, safeMarginMm }, viewportWidth: canvas.width, viewportHeight: canvas.height, paddingRatio: 0 });
+function retouchGuideLayout(workspace: Workspace, geometry: PrintGeometry, bleedMm: number, safeMarginMm: number) {
+  const width = workspace.frameWidth ?? workspace.width, height = workspace.frameHeight ?? workspace.height;
+  const layout = createPrintGuideLayout({ geometry, margins: { bleedMm, safeMarginMm }, viewportWidth: width, viewportHeight: height, paddingRatio: 0 });
+  const shifted = (shape: typeof layout.cut) => ({ ...shape, x: shape.x + (workspace.width - width) / 2, y: shape.y + (workspace.height - height) / 2 });
+  return { ...layout, outer: shifted(layout.outer), cut: shifted(layout.cut), bleed: shifted(layout.bleed), safe: shifted(layout.safe) };
+}
+
+function clipAtProductCut(canvas: HTMLCanvasElement, geometry: PrintGeometry, bleedMm: number, safeMarginMm: number, workspace: Workspace) {
+  const { cut } = retouchGuideLayout(workspace, geometry, bleedMm, safeMarginMm);
   const mask = document.createElement("canvas"); mask.width = canvas.width; mask.height = canvas.height;
   const maskContext = mask.getContext("2d"), context = canvas.getContext("2d");
   if (!maskContext || !context) return;

@@ -6,16 +6,17 @@ import { ArtworkCropEditor } from "@/components/quotes/ArtworkCropEditor";
 import type { ArtworkStudioAsset, ArtworkPreviewCallbacks } from "@/components/quotes/artwork-studio-types";
 import type { ArtworkRetouchEditor } from "@/components/quotes/ArtworkRetouchEditor";
 import { inspectArtworkCoverage } from "@/components/quotes/artwork-coverage";
+const retouchResult = vi.hoisted(() => ({ framing: undefined as { scale: number; offsetX: number; offsetY: number; rotationDegrees: number } | undefined }));
 vi.mock("@/components/quotes/artwork-coverage", () => ({ inspectArtworkCoverage: vi.fn(async () => ({ warning: false, uncoveredPercent: 0 })) }));
 
 vi.mock("next/dynamic", () => ({ default: (loader: () => unknown) => {
   if (loader.toString().includes("ArtworkCropEditor")) return function Crop(props: React.ComponentProps<typeof ArtworkCropEditor>) { return <ArtworkCropEditor {...props} />; };
   return function Retouch(props: React.ComponentProps<typeof ArtworkRetouchEditor>) { return <div data-testid="retouch" data-crop={JSON.stringify(props.initialCrop)}>{props.navigation}<p>Retoque em teste</p><button onClick={async () => {
-    await props.onSave({ fileName: "nova.webp", mimeType: "image/webp", fileSize: 3, dataUrl: "data:image/webp;base64,YWJj" });
+    await props.onSave({ fileName: "nova.webp", mimeType: "image/webp", fileSize: 3, dataUrl: "data:image/webp;base64,YWJj", ...(retouchResult.framing ? { framing: retouchResult.framing } : {}) });
     props.onContinue?.();
   }}>Salvar e enquadrar</button></div>; };
 } }));
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); retouchResult.framing = undefined; });
 const asset: ArtworkStudioAsset = {
   id: "original", name: "Arte 1", fileName: "original.png", sourceUrl: "/original.png",
   geometry: { shape: "circle", widthMm: 35, heightMm: 35, cornerStyle: "sharp", cornerRadiusMm: 0, rotationDegrees: 0, allowPrintRotation: true },
@@ -27,6 +28,22 @@ function callbacks() {
     onApprove: vi.fn().mockResolvedValue(undefined), onClose: vi.fn() };
 }
 describe("guided artwork workflow", () => {
+  it("preserves the retouched rectangular workspace framing without sending UI metadata to the upload API", async () => {
+    retouchResult.framing = { scale: 1.5, offsetX: 0, offsetY: 0, rotationDegrees: 0 };
+    const handlers = callbacks();
+    render(<ArtworkGuidedStudio initialAsset={asset} initialStep="retouch" {...handlers} />);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar e enquadrar" }));
+    await screen.findByText("Centralizar e enquadrar arte");
+    expect(screen.getByRole("slider", { name: /^Zoom/ })).toHaveValue("1.5");
+    expect(handlers.onRetouch).toHaveBeenCalledWith(asset, { fileName: "nova.webp", mimeType: "image/webp", fileSize: 3, dataUrl: "data:image/webp;base64,YWJj" });
+    expect(handlers.onPrepare).toHaveBeenCalledTimes(1);
+    expect(handlers.onPrepare).toHaveBeenCalledWith(expect.objectContaining({ id: "retouched", approved: false }), retouchResult.framing);
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Revisar e aprovar" }));
+    await screen.findByAltText("Arte final para aprovação");
+    expect(handlers.onPrepare).toHaveBeenCalledWith(expect.objectContaining({ id: "retouched", approved: false }), retouchResult.framing);
+  });
+
   it("shows only the finished-product preview and requires its successful render before approval", async () => {
     const handlers = callbacks(); let preview!: ArtworkPreviewCallbacks;
     render(<ArtworkGuidedStudio initialAsset={{ ...asset, preparedUrl: "/prepared.png" }} initialStep="review" {...handlers}

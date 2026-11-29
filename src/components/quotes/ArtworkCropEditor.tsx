@@ -5,7 +5,7 @@ import { LocateFixed, Loader2, Paintbrush, RotateCcw, X } from "lucide-react";
 import { useArtworkExitGuard } from "./useArtworkExitGuard";
 import { createPrintGuideLayout, type PrintGeometry } from "@/domain/artwork/geometry";
 import type { QuoteItemArtworkRow } from "@/repositories/quotes";
-import { artworkFramePlacement, type ArtworkFrame } from "@/domain/artwork/framing";
+import { artworkImagePlacement, artworkFrameExtent, type ArtworkFrame } from "@/domain/artwork/framing";
 import { drawArtworkFrame } from "./artwork-frame-canvas";
 import { sampledRgbToHex } from "@/domain/artwork/retouch";
 import { ArtworkBackgroundControls } from "./ArtworkBackgroundControls";
@@ -52,6 +52,19 @@ export function ArtworkCropEditor({
   const [sampling, setSampling] = useState(false);
   const captureGeneration = useRef(0);
   const sampleSource = useRef<{ url: string; image: HTMLImageElement } | null>(null);
+  const [sourceSize, setSourceSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    let active = true; setSourceSize(null); sampleSource.current = null;
+    const image = new Image(); image.crossOrigin = "anonymous";
+    image.onload = () => {
+      if (!active) return;
+      setSourceSize({ width: image.naturalWidth, height: image.naturalHeight });
+      sampleSource.current = { url: imageUrl, image };
+    };
+    image.onerror = () => { if (active) setError("Não foi possível carregar a imagem original."); };
+    image.src = imageUrl;
+    return () => { active = false; };
+  }, [imageUrl]);
   useEffect(() => () => { captureGeneration.current++; }, [imageUrl]);
   const backgroundPanel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -113,9 +126,12 @@ export function ArtworkCropEditor({
   const cutPath = guides.cut.path;
   const bleedPath = guides.bleed.path;
   const safePath = guides.safe.path;
-  const image = artworkFramePlacement(viewWidth, viewHeight, { scale, offsetX, offsetY, rotationDegrees: rotation });
+  const image = artworkImagePlacement(sourceSize?.width ?? viewWidth, sourceSize?.height ?? viewHeight, viewWidth, viewHeight, { scale, offsetX, offsetY, rotationDegrees: rotation });
+  const extent = artworkFrameExtent(sourceSize?.width ?? viewWidth, sourceSize?.height ?? viewHeight, viewWidth, viewHeight, {
+    scale: Number(artwork.crop_scale || 1), offsetX: Number(artwork.crop_offset_x || 0), offsetY: Number(artwork.crop_offset_y || 0), rotationDegrees: Number(artwork.rotation_degrees || 0),
+  });
   const previewRef = useRef<HTMLDivElement>(null);
-  const { fitted } = useArtworkViewport(previewRef, viewWidth, viewHeight);
+  const { fitted } = useArtworkViewport(previewRef, extent.width, extent.height);
   const oneDimension = geometry.shape === "circle" || geometry.shape === "square";
   const safeAbsolute = formatAbsoluteSize(guides.safeWidthMm, guides.safeHeightMm, oneDimension);
   const sangriaAbsolute = formatAbsoluteSize(guides.sangriaWidthMm, guides.sangriaHeightMm, oneDimension);
@@ -125,8 +141,8 @@ export function ArtworkCropEditor({
     if (!sampling || saving) return;
     const generation = ++captureGeneration.current;
     const bounds = event.currentTarget.getBoundingClientRect();
-    const x = Math.max(0, Math.min(viewWidth - 1, Math.floor((event.clientX - bounds.left) / bounds.width * viewWidth)));
-    const y = Math.max(0, Math.min(Math.round(viewHeight) - 1, Math.floor((event.clientY - bounds.top) / bounds.height * viewHeight)));
+    const x = extent.x + Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)) * extent.width;
+    const y = extent.y + Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) * extent.height;
     try {
       const loaded = sampleSource.current?.url === imageUrl ? sampleSource.current.image : await new Promise<HTMLImageElement>((resolve, reject) => {
         const source = new Image(); source.crossOrigin = "anonymous";
@@ -152,12 +168,9 @@ export function ArtworkCropEditor({
         <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-zinc-900 p-3 sm:p-5 lg:p-8">
           <div ref={previewRef} className="grid min-h-0 min-w-0 place-items-center">
           <div className="max-h-full max-w-full overflow-hidden bg-zinc-800 shadow-[0_0_0_5px_rgba(34,211,238,0.12)] sm:shadow-[0_0_0_8px_rgba(34,211,238,0.12)]" style={{ width: fitted.width, height: fitted.height }}>
-            <svg aria-label={artwork.artwork_name ?? artwork.file_name} className={`h-full w-full ${sampling ? "cursor-crosshair" : ""}`} viewBox={`0 0 ${viewWidth} ${viewHeight}`} onClick={event => void captureBackground(event)}>
-              <defs><clipPath id={`artwork-shape-${artwork.id}`}><path d={clipPath} /></clipPath></defs>
+            <svg aria-label={artwork.artwork_name ?? artwork.file_name} className={`h-full w-full ${sampling ? "cursor-crosshair" : ""}`} viewBox={`${extent.x} ${extent.y} ${extent.width} ${extent.height}`} onClick={event => void captureBackground(event)}>
               <path data-artwork-background d={clipPath} fill={backgroundColor ?? "white"} />
-              <g clipPath={`url(#artwork-shape-${artwork.id})`}>
-                <image height={image.height} href={imageUrl} preserveAspectRatio="xMidYMid slice" transform={`rotate(${rotation} ${viewWidth / 2} ${viewHeight / 2})`} width={image.width} x={image.x} y={image.y} />
-              </g>
+              {sourceSize ? <image height={image.height} href={imageUrl} preserveAspectRatio="none" transform={`rotate(${rotation} ${viewWidth / 2} ${viewHeight / 2})`} width={image.width} x={image.x} y={image.y} /> : null}
               <GuidePath d={cutPath} color="rgba(244,63,94,1)" dash="14 9" haloWidth={9} width={4.5} />
               <GuidePath d={bleedPath} color="rgba(251,191,36,1)" dash="12 7" haloWidth={8} width={4} />
               <GuidePath d={safePath} color="rgba(103,232,249,1)" dash="10 6" haloWidth={7} width={3.5} />
@@ -169,7 +182,7 @@ export function ArtworkCropEditor({
 
         <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
           <div className="flex items-start justify-between gap-4">
-            <div><h3 className="font-semibold text-white">Centralizar e enquadrar arte</h3><p className="mt-1 text-sm text-zinc-500">Posicione a composição usando as três guias de produção abaixo.</p></div>
+            <div><h3 className="font-semibold text-white">Centralizar e enquadrar arte</h3><p className="mt-1 text-sm text-zinc-500">Trabalhe com a imagem original completa. Somente a área delimitada pela linha de corte será preparada para impressão.</p></div>
             <button aria-label="Fechar enquadramento" disabled={saving} className="focus-ring rounded-md p-2 text-zinc-500 hover:bg-zinc-900 hover:text-white" type="button" onClick={() => exit.request(onClose)}><X size={18} /></button>
           </div>
           {navigation}
@@ -217,7 +230,7 @@ function GuideHelp({ color, title, children }: { color: "cyan" | "amber" | "rose
 }
 
 function GuidePath({ d, color, dash, haloWidth, width }: { d: string; color: string; dash: string; haloWidth: number; width: number }) {
-  return <><path d={d} fill="none" stroke="rgba(0,0,0,.88)" strokeWidth={haloWidth} /><path d={d} fill="none" stroke={color} strokeDasharray={dash} strokeLinecap="round" strokeWidth={width} /></>;
+  return <><path d={d} fill="none" stroke="rgba(0,0,0,.88)" strokeWidth={haloWidth / 2} vectorEffect="non-scaling-stroke" /><path d={d} fill="none" stroke={color} strokeDasharray={dash} strokeLinecap="round" strokeWidth={width / 2} vectorEffect="non-scaling-stroke" /></>;
 }
 
 function formatMm(value: number) { return `${Number(value.toFixed(2)).toLocaleString("pt-BR")} mm`; }

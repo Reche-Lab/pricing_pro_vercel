@@ -49,6 +49,8 @@ describe("artwork retouch", () => {
       adjustments: { brightness: 100, contrast: 100, saturation: 100, sharpness: 0 }
     };
     expect(retouchDraftSchema.safeParse(draft).success).toBe(true);
+    expect(retouchDraftSchema.safeParse({ ...draft, version: 2 }).success).toBe(true);
+    expect(retouchDraftSchema.safeParse({ ...draft, version: 3 }).success).toBe(false);
     expect(retouchDraftSchema.safeParse({ ...draft, adjustments: { ...draft.adjustments, sharpness: 999 } }).success).toBe(false);
     const sourceCrop = { scale: 0.8, offsetX: 0.3, offsetY: -0.2, rotationDegrees: 25 };
     expect(retouchDraftSchema.parse({ ...draft, sourceCrop }).sourceCrop).toEqual(sourceCrop);

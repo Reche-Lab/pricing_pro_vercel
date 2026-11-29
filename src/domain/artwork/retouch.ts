@@ -72,7 +72,7 @@ export type RetouchStage = {
   cut: boolean;
 };
 export type RetouchDraft = {
-  version: 1;
+  version: 1 | 2;
   sourceCrop?: ArtworkFrame;
   operations: RetouchOperation[];
   adjustments: RetouchAdjustments;

@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { artworkCoverage } from "@/domain/artwork/coverage";
 import { calculatePrintGuideDimensions, createShapeSvg, type PrintGeometry } from "@/domain/artwork/geometry";
+import { artworkImagePlacement } from "@/domain/artwork/framing";
 
 export type ArtworkProductionProfile = {
   pageWidthMm: number;
@@ -109,8 +110,14 @@ export async function prepareArtwork(input: {
   const offsetX = clamp(input.offsetX ?? 0, -1, 1);
   const offsetY = clamp(input.offsetY ?? 0, -1, 1);
   const rotationDegrees = clamp(input.rotationDegrees ?? 0, -180, 180);
-  const scaledWidthPx = Math.max(1, Math.ceil(outputWidthPx * scale));
-  const scaledHeightPx = Math.max(1, Math.ceil(outputHeightPx * scale));
+  const placement = artworkImagePlacement(metadata.width, metadata.height, outputWidthPx, outputHeightPx, { scale, offsetX, offsetY, rotationDegrees });
+  const scaledWidthPx = Math.max(1, Math.ceil(placement.width));
+  const scaledHeightPx = Math.max(1, Math.ceil(placement.height));
+  const angle = rotationDegrees * Math.PI / 180;
+  const rotatedWidth = Math.ceil(Math.abs(scaledWidthPx * Math.cos(angle)) + Math.abs(scaledHeightPx * Math.sin(angle)));
+  const rotatedHeight = Math.ceil(Math.abs(scaledWidthPx * Math.sin(angle)) + Math.abs(scaledHeightPx * Math.cos(angle)));
+  if (rotatedWidth * rotatedHeight > 30_000_000 || Math.max(rotatedWidth, rotatedHeight) > 20_000)
+    throw new Error("A imagem ampliada excede o limite seguro. Reduza o zoom ou as dimensões do arquivo original.");
 
   const pxPerMm = input.dpi / 25.4;
   const shapeMask = Buffer.from(createShapeSvg({
@@ -121,25 +128,22 @@ export async function prepareArtwork(input: {
     rotationDegrees: input.geometry.rotationDegrees,
     fill: "white"
   }));
-  const transformed = await image
-    .resize(scaledWidthPx, scaledHeightPx, { fit: "cover", position: "centre" })
+  let transformed = await image
+    .resize(scaledWidthPx, scaledHeightPx, { fit: "fill" })
     .png({ compressionLevel: 9 })
     .toBuffer();
-  let framed = await placeArtworkOnCanvas(
-    transformed,
-    outputWidthPx,
-    outputHeightPx,
-    scaledWidthPx,
-    scaledHeightPx,
-    offsetX,
-    offsetY,
-    true
-  );
-  // Match the browser: scale/place first, then rotate around the cut canvas center.
+  let transformedWidth = scaledWidthPx, transformedHeight = scaledHeightPx;
+  let translatedX = offsetX, translatedY = offsetY;
+  // Rotate the complete rectangle before clipping to the output window; its
+  // off-window pixels may become visible after rotation or displacement.
   if (rotationDegrees !== 0) {
-    const rotated = await sharp(framed).rotate(rotationDegrees, { background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
-    framed = await placeArtworkOnCanvas(rotated.data, outputWidthPx, outputHeightPx, rotated.info.width, rotated.info.height, 0, 0, true);
+    const rotated = await sharp(transformed).rotate(rotationDegrees, { background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
+    transformed = rotated.data; transformedWidth = rotated.info.width; transformedHeight = rotated.info.height;
+    const radians = rotationDegrees * Math.PI / 180;
+    translatedX = (offsetX * outputWidthPx * Math.cos(radians) - offsetY * outputHeightPx * Math.sin(radians)) / outputWidthPx;
+    translatedY = (offsetX * outputWidthPx * Math.sin(radians) + offsetY * outputHeightPx * Math.cos(radians)) / outputHeightPx;
   }
+  const framed = await placeArtworkOnCanvas(transformed, outputWidthPx, outputHeightPx, transformedWidth, transformedHeight, translatedX, translatedY, true);
   const inspectionWidth = Math.min(256, outputWidthPx), inspectionHeight = Math.max(1, Math.round(inspectionWidth * outputHeightPx / outputWidthPx));
   const alpha = await sharp(framed).resize(inspectionWidth, inspectionHeight).ensureAlpha().raw().toBuffer();
   const maskPixels = await sharp(shapeMask).resize(inspectionWidth, inspectionHeight).ensureAlpha().raw().toBuffer();
