@@ -212,11 +212,12 @@ describe("store assistant customer UX", () => {
     rerender(<StoreAssistantPanel {...p} buyerId={undefined}/>);
     expect(screen.queryByText("Seu histórico privado")).not.toBeInTheDocument(); expect(screen.getByText(/Sua conta mudou/)).toBeInTheDocument();
   });
-  it("requires login for restricted documents and hides the launcher when disabled", async () => {
+  it("requires login for restricted documents and keeps human help available when AI is disabled", async () => {
     const onLogin = vi.fn();
     const { unmount } = render(<StoreAssistantCards card={{ kind: "company", company: { legalName: "", document: "", address: "", bankName: "", agency: "", account: "", accountType: "", beneficiary: "", pixKey: "" }, documents: [{ id: ids.quote, label: "Espelho bancário", file_name: "espelho.pdf", file_size: 100, visibility: "identified", created_at: "2026-01-01" }] }} api="/api/store/test" base="/loja/test" identified={false} busy={false} confirmed={[]} onLogin={onLogin} onClose={vi.fn()} onQuote={vi.fn()} onConfirm={vi.fn()} onHandoff={vi.fn()}/>);
     expect(screen.queryByRole("link", { name: /Espelho/ })).not.toBeInTheDocument(); fireEvent.click(screen.getByRole("button", { name: /Identifique-se/ })); expect(onLogin).toHaveBeenCalled(); unmount();
     fetcher.mockResolvedValueOnce(Response.json({ enabled: false })); render(<StoreAssistantLauncher api="/api/store/test" base="/loja/test" settings={settings} onCartChanged={vi.fn()}/>);
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1)); expect(screen.queryByRole("button", { name: /Abrir assistente/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pedir ajuda à loja" })).toBeInTheDocument();
   });
 });

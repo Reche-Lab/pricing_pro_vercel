@@ -9,6 +9,7 @@ import {
   ClipboardList,
   CreditCard,
   Gauge,
+  MessagesSquare,
   Package,
   ScrollText,
   Settings,
@@ -42,7 +43,8 @@ const settingsItems = [
 export function SidebarNav({ isSuperAdmin = false }: { isSuperAdmin?: boolean }) {
   const pathname = usePathname();
   const [canAccessFinance, setCanAccessFinance] = useState(isSuperAdmin);
-  const [commerce, setCommerce] = useState({ read: false, configure: false });
+  const [commerce, setCommerce] = useState({ read: false, configure: false, support: false });
+  const [supportCount, setSupportCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -52,11 +54,23 @@ export function SidebarNav({ isSuperAdmin = false }: { isSuperAdmin?: boolean })
         if (!active || !payload?.profile) return;
         const profile = payload.profile as { role?: string; is_super_admin?: boolean };
         setCanAccessFinance(Boolean(profile.is_super_admin || profile.role === "owner" || profile.role === "admin"));
-        setCommerce({ read: Boolean(payload.commerce?.read), configure: Boolean(payload.commerce?.configure) });
+        setCommerce({ read: Boolean(payload.commerce?.read), configure: Boolean(payload.commerce?.configure), support: Boolean(payload.commerce?.support) });
       })
       .catch(() => null);
     return () => { active = false; };
   }, []);
+  useEffect(() => {
+    if (!commerce.support) return;
+    const controller = new AbortController(); let working = false;
+    async function update() {
+      if (document.hidden || working) return; working = true;
+      try { const response = await fetch("/api/commerce/admin/support?summary=1", { cache: "no-store", signal: controller.signal }); if (response.ok) { const data = await response.json(); if (!controller.signal.aborted) setSupportCount(Number(data.summary?.new) || 0); } } catch {} finally { working = false; }
+    }
+    void update(); const timer = window.setInterval(() => void update(), 60000);
+    const refresh = () => { void update(); };
+    window.addEventListener("commerce:support-updated", refresh); document.addEventListener("visibilitychange", refresh);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("commerce:support-updated", refresh); document.removeEventListener("visibilitychange", refresh); };
+  }, [commerce.support]);
 
   return (
     <nav className="flex gap-2 overflow-x-auto pb-1 text-sm [-webkit-overflow-scrolling:touch] lg:grid lg:gap-6 lg:overflow-visible lg:pb-0">
@@ -67,6 +81,7 @@ export function SidebarNav({ isSuperAdmin = false }: { isSuperAdmin?: boolean })
           </NavItem>
         ))}
         {commerce.read ? <NavItem active={isActive(pathname, "/commerce/orders")} href="/commerce/orders" icon={ClipboardList}>Pedidos da loja</NavItem> : null}
+        {commerce.support ? <NavItem active={isActive(pathname, "/commerce/support")} href="/commerce/support" icon={MessagesSquare}>Atendimento da loja{supportCount > 0 ? <span aria-label={supportCount === 1 ? "1 nova solicitação" : `${supportCount} novas solicitações`} className={`ml-2 inline-grid min-w-5 place-items-center rounded px-1.5 text-xs font-semibold ${isActive(pathname, "/commerce/support") ? "bg-zinc-950/15 text-zinc-950" : "bg-sky-400/15 text-sky-200"}`}>{supportCount > 99 ? "99+" : supportCount}</span> : null}</NavItem> : null}
         {isSuperAdmin ? (
           <NavItem active={isActive(pathname, "/superadmin")} href="/superadmin" icon={Sparkles}>
             Superadmin global

@@ -1,7 +1,7 @@
 "use client";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Bot, Copy, Loader2, MessageCircle, RotateCcw, Send, ShieldCheck, Trash2, X } from "lucide-react";
+import { Bot, Copy, LifeBuoy, Loader2, MessageCircle, RotateCcw, Send, ShieldCheck, Trash2, X } from "lucide-react";
 import type { AssistantMessage } from "@/domain/commerce/assistant";
 import { hasAssistantQuoteNavigation, safeAssistantReply } from "@/domain/commerce/assistant";
 import type { StoreSettings } from "@/domain/commerce/schemas";
@@ -17,9 +17,10 @@ import styles from "./assistant.module.css";
 import storeStyles from "./store.module.css";
 type Cart = Awaited<ReturnType<typeof cartView>>;
 const quick = ["Quero conhecer os produtos", "Como preparar minha arte?", "Preciso de um orçamento", "Preciso dos dados da empresa", "Quero consultar meus pedidos"];
-export function StoreAssistantPanel({ config, api, base, settings, buyerId, onCartChanged, onClose }: {
+export function StoreAssistantPanel({ config, api, base, settings, buyerId, onCartChanged, onClose, onSupport }: {
   config: AssistantPublicConfig; api: string; base: string; settings: StoreSettings; buyerId?: string;
   onCartChanged: () => Promise<void>; onClose: () => void;
+  onSupport?: (context: { conversationId?: string }) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null), scroll = useRef<HTMLDivElement>(null), heading = useId();
   const jumpToHistoryEnd = useRef(true);
@@ -113,10 +114,11 @@ export function StoreAssistantPanel({ config, api, base, settings, buyerId, onCa
     if (!identified) { setLoginPurpose("quote"); setView("login"); return; }
     await work(async () => { const cart = await request(`${api}/cart`); if (!cart.lines.length) throw new Error("Adicione e confirme os produtos da proposta antes de salvar o orçamento."); setQuoteCart(cart); setView("quote"); });
   }
-  async function handoff() { await work(async () => { const result = await request(`${api}/assistant`, "POST", { action: "handoff", conversationId }); setSummary(result.summary || "Cliente solicitou orientação pelo assistente da loja."); setNotice(result.message); }); }
+  async function handoff() { if (onSupport) { onSupport({ ...(conversationId ? { conversationId } : {}) }); return; } await work(async () => { const result = await request(`${api}/assistant`, "POST", { action: "handoff", conversationId }); setSummary(result.summary || "Cliente solicitou orientação pelo assistente da loja."); setNotice(result.message); }); }
   return <>
     <dialog ref={dialog} className={styles.dialog} aria-labelledby={heading} onCancel={e => { e.preventDefault(); onClose(); }}>
       <header className={styles.header}><span className={styles.headerAvatar} aria-hidden="true"><Bot size={24}/></span><div><h2 id={heading}>{config.name}</h2><small>Assistente virtual · inteligência artificial</small></div><button type="button" className={styles.icon} title="Fechar atendimento" aria-label="Fechar atendimento" onClick={onClose}><X size={20}/></button></header>
+      {onSupport ? <button className={styles.supportEntry} type="button" onClick={() => onSupport({ ...(conversationId ? { conversationId } : {}) })}><LifeBuoy size={17}/>Tive um problema com minha compra</button> : null}
       <div ref={scroll} className={styles.messages} role="region" tabIndex={0} aria-label="Mensagens do atendimento">
         {!restoring && !messages.length ? <StoreAssistantMessage speaker="assistant" text={config.welcome}/> : null}
         {restoring ? <p role="status" className={styles.progress}><Loader2 size={16}/>Retomando atendimento…</p> : restoreFailed ? <button type="button" className={styles.action} onClick={() => setResumeAttempt(value => value + 1)}><RotateCcw size={16}/>Tentar retomar conversa</button> : !conversationId ? <section className={styles.consent}><ShieldCheck size={24}/><h3>Você decide o próximo passo</h3><p>A IA ajuda com produtos e dúvidas. Nenhuma compra ou alteração no carrinho acontece sem sua confirmação.</p><p>O histórico deste atendimento fica na plataforma por até {config.retentionDays} dias. Não envie documentos pessoais, dados de cartão, senhas ou códigos nesta conversa.</p><Link href={`${base}/assistente-privacidade`} target="_blank">Como seus dados são utilizados</Link><button className={styles.primary} type="button" disabled={busy} onClick={() => void start()}>Entendi, iniciar atendimento</button></section> : <>

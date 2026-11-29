@@ -46,6 +46,7 @@ import styles from "./store.module.css";
 import { StoreHome, StoreProductCard } from "./StoreHome";
 import { StoreFooter } from "./StoreFooter";
 import { StoreAssistantLauncher } from "./StoreAssistantLauncher";
+import { StoreSupportButton } from "./StoreSupportButton";
 import studioStyles from "./studio.module.css";
 import { StoreCategoryNavigation } from "./StoreCategoryNavigation";
 import { storeBlogEnabled, type BlogCard } from "@/domain/commerce/blog";
@@ -632,11 +633,12 @@ function StorefrontContent({
         {view === "pedidos" ? (
           <BuyerSessionBoundary cart={cart} error={cartError} api={api} refresh={refresh} preview={preview}>{cart?.customer ? <StoreBuyerOrders key={`${api}:${cart.customer.id}`} api={api} base={base} buyerId={cart.customer.id} orderId={path[1]} instructions={cart.payments.manual_instructions ?? ""} products={products} onSessionExpired={refresh} cartRevision={cart.revision} onCartChanged={refresh}/> : null}</BuyerSessionBoundary>
         ) : null}
+        {!preview && ["carrinho", "checkout", "orcamento", "pedidos"].includes(view) ? <StoreSupportButton api={api} context={{ location: view === "carrinho" ? "cart" : view === "checkout" ? "checkout" : view === "orcamento" ? "quote" : "order", ...(view === "pedidos" && path[1] ? { orderId: path[1] } : {}) }}/> : null}
       </div>
       {view === "home" && editorial ? <div className={styles.wrap}>{editorial}</div> : null}
       <StoreFooter settings={settings} products={products} base={base} preview={preview} blogEnabled={blogEnabled} blogTitle={blogTitle} libraryEnabled={libraryEnabled} institutionalLinks={institutionalLinks} payments={cart?.payments} view={view}/>
       <StoreAnalyticsConsent/>
-      {!preview && !paused ? <StoreAssistantLauncher api={api} base={base} settings={settings} buyerId={cart?.customer?.id} onCartChanged={refresh}/> : null}
+      {!preview ? <StoreAssistantLauncher api={api} base={base} settings={settings} buyerId={cart?.customer?.id} onCartChanged={refresh} context={{ location: view === "home" ? "home" : view === "produto" ? "product" : view === "carrinho" ? "cart" : view === "checkout" ? "checkout" : view === "orcamento" ? "quote" : view === "pedidos" ? "order" : "other", ...(view === "pedidos" && path[1] ? { orderId: path[1] } : {}) }}/>: null}
     </main>
   );
 }

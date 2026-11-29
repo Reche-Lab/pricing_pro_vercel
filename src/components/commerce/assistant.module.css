@@ -8,6 +8,8 @@
 [data-theme="dark"] .dialog { --chat-canvas: #0f151d; --chat-assistant: #202b38; --chat-user: #25466a; --chat-user-ink: #f3f8ff; --chat-edge: #3c4d60; --chat-muted: #b5c5d6; --chat-shadow: 0 3px 9px #0002; }
 .dialog[open] { display: flex; flex-direction: column; }
 .dialog::backdrop { background: #0005; }
+.supportEntry { display: flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 14px; border-bottom: 1px solid var(--chat-edge); color: var(--ink); background: var(--soft); font-size: 12px; }
+.supportEntry:hover { color: var(--accent); }
 .header { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--chat-edge); flex-shrink: 0; box-shadow: 0 3px 12px #00000008; position: relative; z-index: 1; }
 .headerAvatar { width: 42px; height: 42px; display: grid; place-items: center; flex-shrink: 0; background: var(--accent); color: var(--accent-ink); border-radius: 8px; }
 .header > div { min-width: 0; flex: 1; }
