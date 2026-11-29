@@ -5,6 +5,8 @@ import { getIntegrationConnection, decryptIntegrationCredentials } from "@/repos
 import { estimatePackaging } from "@/repositories/packaging";
 import { getTenantShippingProfile } from "@/repositories/tenant-settings";
 import { melhorEnvioRequest } from "@/services/melhor-envio/melhor-envio";
+import { withManagedMelhorEnvio } from "@/services/melhor-envio/managed-connection";
+vi.mock("@/services/melhor-envio/managed-connection", () => ({ withManagedMelhorEnvio: vi.fn() }));
 vi.mock("@/repositories/integrations", () => ({ getIntegrationConnection: vi.fn(), decryptIntegrationCredentials: vi.fn() }));
 vi.mock("@/repositories/packaging", () => ({ estimatePackaging: vi.fn() }));
 vi.mock("@/repositories/tenant-settings", () => ({ getTenantShippingProfile: vi.fn() }));
@@ -17,6 +19,10 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getIntegrationConnection).mockResolvedValue({ status: "active", settings: { services: ["1", "2"] }, credentials_encrypted: "encrypted" } as never);
   vi.mocked(decryptIntegrationCredentials).mockReturnValue({ accessToken: "secret" });
+  vi.mocked(withManagedMelhorEnvio).mockImplementation(async (_tenant, operation) => {
+    if (!(decryptIntegrationCredentials({} as never) as { accessToken?: string }).accessToken) throw new Error("Reconecte o Melhor Envio.");
+    return operation({ services: ["1", "2"] }, { accessToken: "secret" });
+  });
   vi.mocked(getTenantShippingProfile).mockResolvedValue({ postal_code: "87654-321" } as never);
   vi.mocked(estimatePackaging).mockResolvedValue(packaging as never);
   vi.mocked(melhorEnvioRequest).mockResolvedValue([{ id: 1, name: "PAC", company: { name: "Correios" }, price: "20.00", custom_price: "18.50", delivery_time: 6, custom_delivery_time: 5 }, { id: 2, error: "Indisponível" }]);
@@ -24,7 +30,7 @@ beforeEach(() => {
 describe("preview tenant carrier quote", () => {
   it("uses the discounted authoritative merchandise value as insurance and preserves every cent across volumes", async () => {
     const connection = await getIntegrationConnection("user", "tenant", "melhor_envio");
-    const result = await carrierDelivery(connection, "87654321", "12345678", lines as never, [product] as never, async () => packaging as never, 4501);
+    const result = await carrierDelivery("tenant", connection, "87654321", "12345678", lines as never, [product] as never, async () => packaging as never, 4501);
     const body = vi.mocked(melhorEnvioRequest).mock.calls[0][0].body as { volumes: { insurance: number }[]; options: Record<string, unknown> };
     expect(body.volumes.map(volume => Math.round(volume.insurance * 100))).toEqual([2251, 2250]);
     expect(body.options).not.toHaveProperty("insurance_value");
@@ -32,7 +38,7 @@ describe("preview tenant carrier quote", () => {
   });
   it.each([-1, NaN, 12.5])("rejects invalid declared insurance cents %s before calling the carrier", async cents => {
     const connection = await getIntegrationConnection("user", "tenant", "melhor_envio");
-    await expect(carrierDelivery(connection, "87654321", "12345678", lines as never, [product] as never, async () => packaging as never, cents)).rejects.toThrow("valor dos produtos para calcular o frete");
+    await expect(carrierDelivery("tenant", connection, "87654321", "12345678", lines as never, [product] as never, async () => packaging as never, cents)).rejects.toThrow("valor dos produtos para calcular o frete");
     expect(melhorEnvioRequest).not.toHaveBeenCalled();
   });
   it("uses tenant context, combined quantities, dimensions, weight and the server-priced insurance", async () => {
@@ -70,7 +76,7 @@ describe("preview tenant carrier quote", () => {
     await expect(call()).rejects.toThrow("embalagem");
     vi.mocked(estimatePackaging).mockResolvedValue(packaging as never);
     vi.mocked(decryptIntegrationCredentials).mockReturnValue({});
-    await expect(call()).rejects.toThrow("Reconecte");
+    await expect(call()).rejects.toThrow("Não foi possível obter a cotação");
     vi.mocked(decryptIntegrationCredentials).mockReturnValue({ accessToken: "secret" });
     vi.mocked(melhorEnvioRequest).mockResolvedValue([{ id: 1, error: "Não atende" }]);
     await expect(call()).rejects.toThrow("serviços disponíveis");

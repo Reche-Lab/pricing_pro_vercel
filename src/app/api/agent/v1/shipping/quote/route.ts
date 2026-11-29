@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  decryptIntegrationCredentials,
   getIntegrationConnection,
   logIntegrationEvent
 } from "@/repositories/integrations";
@@ -12,7 +11,7 @@ import {
 } from "@/repositories/agent";
 import { getTenantShippingProfile } from "@/repositories/tenant-settings";
 import { quoteMelhorEnvioShipping } from "@/services/melhor-envio/melhor-envio";
-import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
+import { withManagedMelhorEnvio } from "@/services/melhor-envio/managed-connection";
 import { withAgentAuth } from "../../_shared";
 
 const itemSchema = z.object({
@@ -36,6 +35,7 @@ export async function POST(request: Request) {
     if (!tenant?.postal_code) {
       throw new AgentApiError("tenant_origin_postal_code_missing", "Cadastre o CEP de origem do tenant.", 409);
     }
+    const originPostalCode = tenant.postal_code;
 
     const connection = await getIntegrationConnection(context.actorUserId, context.tenantId, "melhor_envio");
     if (!connection || connection.status !== "active") {
@@ -59,18 +59,17 @@ export async function POST(request: Request) {
     });
     if (!packaging) throw new AgentApiError("packaging_not_found", "Nenhuma embalagem compatível encontrada.", 409);
 
-    const credentials = decryptIntegrationCredentials<MelhorEnvioCredentials>(connection);
-    const result = await quoteMelhorEnvioShipping(
+    const result = await withManagedMelhorEnvio(context.tenantId, (settings, credentials) => quoteMelhorEnvioShipping(
       {
-        originPostalCode: tenant.postal_code,
+        originPostalCode,
         destinationPostalCode: body.customerPostalCode,
         declaredValue: body.insuranceValue ?? 0,
         insuranceValue: body.insuranceValue ?? 0,
         packaging
       },
-      connection.settings as MelhorEnvioSettings,
+      settings,
       credentials
-    );
+    ));
     const options = extractOptions(result);
     const sorted = [...options].sort((a, b) =>
       body.strategy === "fastest"

@@ -1,51 +1,21 @@
-import { NextResponse } from "next/server";
-import { getCurrentSession } from "@/lib/auth/session";
-import {
-  decryptIntegrationCredentials,
-  getIntegrationConnection,
-  logIntegrationEvent,
-  updateIntegrationCredentials
-} from "@/repositories/integrations";
-import { refreshMelhorEnvioToken } from "@/services/melhor-envio/melhor-envio";
-import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
-
-export async function POST() {
-  const session = await getCurrentSession();
-  if (!session) return NextResponse.json({ ok: false }, { status: 401 });
-
-  const connection = await getIntegrationConnection(session.userId, session.tenantId, "melhor_envio");
-  if (!connection) {
-    return NextResponse.json({ ok: false, error: "Melhor Envio integration is not configured." }, { status: 409 });
-  }
-
+import { requireCarrierIntegrationAccess } from "@/services/melhor-envio/access";
+import { loadMonitoredConnection, invalidateCarrierHealth } from "@/repositories/melhor-envio-health";
+import { renewManagedCarrierToken, checkCarrierHealth } from "@/services/melhor-envio/managed-connection";
+import { checkCommerceOrigin, commerceFailure, commerceJson } from "@/services/commerce/http";
+import { melhorEnvioErrorPayload } from "@/services/melhor-envio/errors";
+import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
+export async function POST(request: Request) {
   try {
-    const credentials = decryptIntegrationCredentials<MelhorEnvioCredentials>(connection);
-    const token = await refreshMelhorEnvioToken(connection.settings as MelhorEnvioSettings, credentials);
-    await updateIntegrationCredentials(session.userId, session.tenantId, {
-      provider: "melhor_envio",
-      credentials: {
-        ...credentials,
-        accessToken: token.access_token,
-        refreshToken: token.refresh_token ?? credentials.refreshToken
-      },
-      status: "active"
-    });
-    await logIntegrationEvent(session.userId, session.tenantId, {
-      provider: "melhor_envio",
-      operation: "oauth.refresh_token",
-      status: "success"
-    });
-    return NextResponse.json({ ok: true, token });
+    checkCommerceOrigin(request);
+    const { session } = await requireCarrierIntegrationAccess(true), connection = await loadMonitoredConnection(session.tenantId);
+    if (!connection || connection.status === "disabled") return commerceJson({ ok: false, error: "Habilite a integração Melhor Envio antes de renovar." }, 409);
+    const renewed = await renewManagedCarrierToken(session.tenantId, connection, true);
+    await invalidateCarrierHealth(session.tenantId, renewed.connection.credentials_encrypted);
+    await checkCarrierHealth(session.tenantId, true);
+    // Credentials never leave the server, including in administrative responses.
+    return commerceJson({ ok: true });
   } catch (error) {
-    await logIntegrationEvent(session.userId, session.tenantId, {
-      provider: "melhor_envio",
-      operation: "oauth.refresh_token",
-      status: "error",
-      message: error instanceof Error ? error.message : "Unknown Melhor Envio error"
-    });
-    return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : "Unknown Melhor Envio error" },
-      { status: 502 }
-    );
+    if (error instanceof MelhorEnvioRequestError) return commerceJson(melhorEnvioErrorPayload(error), 502);
+    return commerceFailure(error, "melhor_envio.token.refresh");
   }
 }

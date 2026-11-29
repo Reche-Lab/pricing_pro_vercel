@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import {
-  decryptIntegrationCredentials,
   getIntegrationConnection,
   logIntegrationEvent
 } from "@/repositories/integrations";
 import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
 import { melhorEnvioErrorPayload } from "@/services/melhor-envio/errors";
+import { withManagedMelhorEnvio } from "@/services/melhor-envio/managed-connection";
 
 type MelhorEnvioOperation = (
   payload: unknown,
@@ -34,8 +34,7 @@ export async function performMelhorEnvioOperation(
   }
 
   try {
-    const credentials = decryptIntegrationCredentials<MelhorEnvioCredentials>(connection);
-    const result = await operation(payload, connection.settings as MelhorEnvioSettings, credentials);
+    const result = await withManagedMelhorEnvio(session.tenantId, (settings, credentials) => operation(payload, settings, credentials));
     await logIntegrationEvent(session.userId, session.tenantId, {
       provider: "melhor_envio",
       operation: operationName,

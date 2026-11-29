@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, KeyRound, LinkIcon, Save } from "lucide-react";
+import { MelhorEnvioHealthPreferences } from "@/components/shipping/MelhorEnvioHealthBanner";
+import { MELHOR_ENVIO_HEALTH_EVENT } from "@/lib/melhor-envio/browser-request";
 
 type IntegrationState = {
   configured: boolean;
   connected: boolean;
+  authorized?: boolean;
   status: string;
   redirectUri: string;
   environment: "sandbox" | "production";
@@ -62,6 +65,7 @@ export function MelhorEnvioIntegrationPanel({
     }
 
     setMessage({ type: "success", text: "Credenciais salvas. Agora autorize o aplicativo." });
+    window.dispatchEvent(new Event(MELHOR_ENVIO_HEALTH_EVENT));
     await loadIntegration();
   }
 
@@ -93,6 +97,7 @@ export function MelhorEnvioIntegrationPanel({
     }
 
     setMessage({ type: "success", text: "Token renovado e salvo." });
+    window.dispatchEvent(new Event(MELHOR_ENVIO_HEALTH_EVENT));
     await loadIntegration();
   }
 
@@ -112,7 +117,6 @@ export function MelhorEnvioIntegrationPanel({
           </div>
           <p className="mt-1 text-sm text-zinc-500">OAuth por tenant, sem token manual no servidor.</p>
         </div>
-        <StatusBadge integration={integration} />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
@@ -172,7 +176,7 @@ export function MelhorEnvioIntegrationPanel({
             </button>
             <button
               className="focus-ring inline-flex items-center gap-2 rounded-md border border-zinc-700 px-4 py-2 text-sm font-medium text-zinc-300 hover:bg-zinc-950/60 disabled:opacity-60"
-              disabled={!integration?.connected || loading === "refresh"}
+              disabled={!integration?.authorized || loading === "refresh"}
               onClick={refreshToken}
               type="button"
             >
@@ -190,7 +194,7 @@ export function MelhorEnvioIntegrationPanel({
               Credenciais do aplicativo salvas
             </li>
             <li className="flex gap-2">
-              <CheckCircle2 className={integration?.connected ? "text-emerald-600" : "text-zinc-300"} size={16} />
+              <CheckCircle2 className={integration?.authorized ? "text-emerald-600" : "text-zinc-300"} size={16} />
               Tenant autorizado com token salvo
             </li>
           </ul>
@@ -200,22 +204,13 @@ export function MelhorEnvioIntegrationPanel({
         </div>
       </div>
 
+      <MelhorEnvioHealthPreferences/>
+
       {message ? (
         <p className={`mt-4 rounded-md px-3 py-2 text-sm ${messageClassName(message.type)}`}>{message.text}</p>
       ) : null}
     </section>
   );
-}
-
-function StatusBadge({ integration }: { integration: IntegrationState | null }) {
-  if (!integration) return <span className="rounded-full bg-zinc-800 px-3 py-1 text-xs text-zinc-400">Carregando</span>;
-  if (integration.connected) {
-    return <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-xs text-emerald-300">Conectado</span>;
-  }
-  if (integration.configured) {
-    return <span className="rounded-full bg-amber-400/10 px-3 py-1 text-xs text-amber-300">Aguardando autorizacao</span>;
-  }
-  return <span className="rounded-full bg-zinc-800 px-3 py-1 text-xs text-zinc-400">Nao configurado</span>;
 }
 
 function Input({

@@ -12,12 +12,13 @@ const connection = { id: "connection", provider: "melhor_envio", status: "active
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(getPool).mockReturnValue({ query } as never); query.mockResolvedValue({ rows: [connection] }); });
 describe("public carrier tenant boundary", () => {
   it("requires a published opted-in store and scopes both integration and packaging to its tenant", async () => {
-    vi.mocked(carrierDelivery).mockImplementation(async (_connection, _origin, _destination, _lines, _products, packagingFor) => { await packagingFor([{ productVariantId: "variant", quantity: 5 }]); return { options: [] }; });
+    vi.mocked(carrierDelivery).mockImplementation(async (_tenant, _connection, _origin, _destination, _lines, _products, packagingFor) => { await packagingFor([{ productVariantId: "variant", quantity: 5 }]); return { options: [] }; });
     expect(await publicCarrierDelivery("tenant-a", "04026090", [], [], 1800)).toEqual({ options: [] });
     expect(query).toHaveBeenCalledWith(expect.stringContaining("s.tenant_id=$1 and s.enabled and s.status='published'"), ["tenant-a"]);
     expect(query.mock.calls[0][0]).toContain("s.settings->>'carrierEnabled'='true'");
     expect(estimatePackagingWithClient).toHaveBeenCalledWith(expect.anything(), "tenant-a", { items: [{ productVariantId: "variant", quantity: 5 }] });
-    expect(vi.mocked(carrierDelivery).mock.calls[0][6]).toBe(1800);
+    expect(vi.mocked(carrierDelivery).mock.calls[0][0]).toBe("tenant-a");
+    expect(vi.mocked(carrierDelivery).mock.calls[0][7]).toBe(1800);
   });
   it("does not use a disabled/unpublished/unconfigured tenant as an arbitrary integration proxy", async () => {
     query.mockResolvedValue({ rows: [] });

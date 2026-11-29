@@ -20,7 +20,7 @@ export async function publicCarrierDelivery(tenantId: string, postalCode: string
   if (!isProductionCommerceCarrier(connection.settings))
     throw new CommerceError("O frete automático ainda não foi configurado para produção. Contate a loja.", 409);
   try {
-    return await carrierDelivery(connection, connection.postal_code ?? "", postalCode, lines, products,
+    return await carrierDelivery(tenantId, connection, connection.postal_code ?? "", postalCode, lines, products,
       items => estimatePackagingWithClient(getPool(), tenantId, { items }), declaredValueCents);
   } catch (error) {
     console.warn("Commerce carrier unavailable.", { tenantId, status: error instanceof CommerceError ? error.status : 500 });

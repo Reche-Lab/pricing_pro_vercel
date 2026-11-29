@@ -2,7 +2,6 @@ import { z } from "zod";
 import { buildQuoteWhatsAppText } from "@/domain/whatsapp/quote";
 import { getServerEnv } from "@/lib/env/server";
 import {
-  decryptIntegrationCredentials,
   getIntegrationConnection,
   logIntegrationEvent
 } from "@/repositories/integrations";
@@ -17,7 +16,7 @@ import {
 } from "@/repositories/agent";
 import { getTenantShippingProfile } from "@/repositories/tenant-settings";
 import { quoteMelhorEnvioShipping } from "@/services/melhor-envio/melhor-envio";
-import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
+import { withManagedMelhorEnvio } from "@/services/melhor-envio/managed-connection";
 import { withAgentAuth } from "../../_shared";
 
 const customerSchema = z.object({
@@ -208,23 +207,24 @@ async function calculateShipping(
   }
   const tenant = await getTenantShippingProfile(context.actorUserId, context.tenantId);
   if (!tenant?.postal_code) throw new AgentApiError("tenant_origin_postal_code_missing", "Cadastre o CEP de origem do tenant.", 409);
+  const originPostalCode = tenant.postal_code;
   const connection = await getIntegrationConnection(context.actorUserId, context.tenantId, "melhor_envio");
   if (!connection || connection.status !== "active") {
     throw new AgentApiError("shipping_provider_not_configured", "Melhor Envio não está configurado para este tenant.", 409);
   }
   const packaging = await estimatePackaging(context.actorUserId, context.tenantId, { items });
   if (!packaging) throw new AgentApiError("packaging_not_found", "Nenhuma embalagem compatível encontrada.", 409);
-  const result = await quoteMelhorEnvioShipping(
+  const result = await withManagedMelhorEnvio(context.tenantId, (settings, credentials) => quoteMelhorEnvioShipping(
     {
-      originPostalCode: tenant.postal_code,
+      originPostalCode,
       destinationPostalCode: customerPostalCode,
       declaredValue: 0,
       insuranceValue: 0,
       packaging
     },
-    connection.settings as MelhorEnvioSettings,
-    decryptIntegrationCredentials<MelhorEnvioCredentials>(connection)
-  );
+    settings,
+    credentials
+  ));
   const options = extractOptions(result);
   const selected = input.serviceCode
     ? options.find((option) => option.serviceCode === input.serviceCode)

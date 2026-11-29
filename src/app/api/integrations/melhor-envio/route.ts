@@ -8,6 +8,9 @@ import {
   upsertIntegrationConnection
 } from "@/repositories/integrations";
 import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
+import { carrierIntegrationProfile } from "@/services/melhor-envio/access";
+import { readCarrierHealth, invalidateCarrierHealth } from "@/repositories/melhor-envio-health";
+import { checkCommerceOrigin, commerceFailure } from "@/services/commerce/http";
 
 const melhorEnvioSchema = z.object({
   environment: z.enum(["sandbox", "production"]).default("sandbox"),
@@ -20,6 +23,8 @@ const melhorEnvioSchema = z.object({
 export async function GET() {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ ok: false }, { status: 401 });
+  try { await carrierIntegrationProfile(session.userId, session.tenantId); }
+  catch (error) { return commerceFailure(error, "melhor_envio.settings.read"); }
 
   const connection = await getIntegrationConnection(session.userId, session.tenantId, "melhor_envio");
   if (!connection) {
@@ -43,11 +48,14 @@ export async function GET() {
   }
 
   const settings = connection.settings as MelhorEnvioSettings;
+  const health = await readCarrierHealth(session.tenantId, false);
   return NextResponse.json({
     ok: true,
     integration: {
       configured: Boolean(credentials.clientId && credentials.clientSecret),
-      connected: Boolean(credentials.accessToken),
+      authorized: Boolean(credentials.accessToken),
+      connected: health.enabled && health.state === "connected",
+      healthState: health.state,
       status: connection.status,
       redirectUri: settings.redirect_uri || defaultRedirectUri(),
       environment: settings.api_base_url?.includes("sandbox") ? "sandbox" : "production",
@@ -59,6 +67,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ ok: false }, { status: 401 });
+  try { checkCommerceOrigin(request); await carrierIntegrationProfile(session.userId, session.tenantId, true); }
+  catch (error) { return commerceFailure(error, "melhor_envio.settings.access"); }
 
   const body = await request.json().catch(() => null);
   const parsed = melhorEnvioSchema.safeParse(body);
@@ -77,17 +87,19 @@ export async function POST(request: Request) {
     }
   }
 
-  await upsertIntegrationConnection(session.userId, session.tenantId, {
+  const sameApplication = previousCredentials.clientId === parsed.data.clientId && previousCredentials.clientSecret === parsed.data.clientSecret
+    && (previous?.settings.environment ?? (String(previous?.settings.api_base_url).includes("sandbox") ? "sandbox" : "production")) === parsed.data.environment;
+  const saved = await upsertIntegrationConnection(session.userId, session.tenantId, {
     provider: "melhor_envio",
     status: "active",
     settings,
     credentials: {
-      accessToken: previousCredentials.accessToken,
-      refreshToken: previousCredentials.refreshToken,
+      ...(sameApplication ? previousCredentials : {}),
       clientId: parsed.data.clientId,
       clientSecret: parsed.data.clientSecret
     }
   });
+  await invalidateCarrierHealth(session.tenantId, saved.credentials_encrypted);
 
   return NextResponse.json({ ok: true, redirectUri: settings.redirect_uri });
 }

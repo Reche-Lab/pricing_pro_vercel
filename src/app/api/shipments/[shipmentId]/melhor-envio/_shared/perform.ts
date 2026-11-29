@@ -3,7 +3,6 @@ import { melhorEnvioErrorPayload } from "@/services/melhor-envio/errors";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth/session";
 import {
-  decryptIntegrationCredentials,
   getIntegrationConnection,
   logIntegrationEvent
 } from "@/repositories/integrations";
@@ -16,6 +15,7 @@ import {
   type MelhorEnvioOrder
 } from "@/services/melhor-envio/melhor-envio";
 import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
+import { withManagedMelhorEnvio } from "@/services/melhor-envio/managed-connection";
 
 type MelhorEnvioOperation = (
   payload: unknown,
@@ -62,12 +62,10 @@ export async function performShipmentMelhorEnvioOperation(
   }
 
   try {
-    const credentials = decryptIntegrationCredentials<MelhorEnvioCredentials>(connection);
-    const settings = connection.settings as MelhorEnvioSettings;
     const identifier = shipment.provider_shipment_id ?? shipment.provider_order_id;
     const reconciledBefore = operationName === "shipment.cart.add" || !identifier
       ? null
-      : await safelyFindOrder(identifier, settings, credentials, operationName, shipmentId);
+      : await safelyFindOrder(identifier, session.tenantId, operationName, shipmentId);
 
     if (reconciledBefore) {
       const recoveredStatus = laterStatus(shipment.status, melhorEnvioOrderFlowStatus(reconciledBefore));
@@ -121,9 +119,9 @@ export async function performShipmentMelhorEnvioOperation(
       payload: sanitizeMelhorEnvioLogValue(effectivePayload)
     });
 
-    const result = await operation(effectivePayload, settings, credentials);
+    const result = await withManagedMelhorEnvio(session.tenantId, (settings, credentials) => operation(effectivePayload, settings, credentials));
     const reconciledAfter = nextStatus === "paid" && identifier
-      ? await safelyFindOrder(identifier, settings, credentials, operationName, shipmentId)
+      ? await safelyFindOrder(identifier, session.tenantId, operationName, shipmentId)
       : null;
     const extracted = extractShipmentFields(result, reconciledAfter ?? reconciledBefore);
     const persistedResponse = reconciledAfter
@@ -235,14 +233,14 @@ function extractShipmentFields(result: unknown, order?: MelhorEnvioOrder | null)
 
 async function safelyFindOrder(
   identifier: string,
-  settings: MelhorEnvioSettings,
-  credentials: MelhorEnvioCredentials,
+  tenantId: string,
   operation: string,
   shipmentId: string
 ) {
   try {
-    return await findMelhorEnvioOrder(identifier, settings, credentials);
+    return await withManagedMelhorEnvio(tenantId, (settings, credentials) => findMelhorEnvioOrder(identifier, settings, credentials));
   } catch (error) {
+    if (error instanceof MelhorEnvioRequestError && [401, 403].includes(error.status)) throw error;
     console.warn("Melhor Envio order reconciliation was not completed.", {
       operation,
       shipmentId,

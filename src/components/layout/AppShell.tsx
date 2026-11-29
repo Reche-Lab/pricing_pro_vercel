@@ -4,6 +4,7 @@ import { BillingStatusBanner } from "@/components/billing/BillingStatusBanner";
 import { SidebarNav } from "@/components/layout/SidebarNav";
 import { CommerceOrderAlerts } from "@/components/commerce/CommerceOrderAlerts";
 import { PlatformSignature } from "@/components/branding/PlatformSignature";
+import { MelhorEnvioHealthBanner } from "@/components/shipping/MelhorEnvioHealthBanner";
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -75,6 +76,7 @@ export function AppShell({ children, isSuperAdmin = false, title, subtitle, tena
         </header>
         <div className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-4 sm:py-6 lg:px-8">
           <BillingStatusBanner />
+          <MelhorEnvioHealthBanner key={tenantName ?? "carrier-health"}/>
           {children}
         </div>
         <footer role="contentinfo" aria-label="Rodapé da plataforma" className="border-t border-zinc-800 px-4 py-3 lg:px-8"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2"><span className="text-xs text-zinc-500">Pricing Pro</span><PlatformSignature appearance="dark"/></div></footer>

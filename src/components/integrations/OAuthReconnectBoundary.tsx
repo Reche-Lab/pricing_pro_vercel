@@ -39,7 +39,9 @@ export function OAuthReconnectBoundary({ children, name, label, reconnectEvent, 
   const close = useCallback(() => { stop(); setBusy(false); setOpen(false); }, [stop]);
 
   useEffect(() => {
-    const show = () => {
+    const show = (event: Event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
       if (!connecting.current) setMessage("");
       setConnected(false); setOpen(true);
     };

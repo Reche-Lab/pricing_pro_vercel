@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth/session";
 import {
-  decryptIntegrationCredentials,
   getIntegrationConnection,
   logIntegrationEvent
 } from "@/repositories/integrations";
@@ -11,7 +10,7 @@ import { getQuoteDetail } from "@/repositories/quotes";
 import { createShipmentDraft } from "@/repositories/shipments";
 import { getTenantShippingProfile } from "@/repositories/tenant-settings";
 import { quoteMelhorEnvioShipping } from "@/services/melhor-envio/melhor-envio";
-import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
+import { withManagedMelhorEnvio } from "@/services/melhor-envio/managed-connection";
 import { melhorEnvioErrorPayload } from "@/services/melhor-envio/errors";
 
 const quoteRequestSchema = z.object({
@@ -75,8 +74,7 @@ export async function POST(request: Request, context: { params: Promise<{ quoteI
     });
     if (!packaging) return NextResponse.json({ ok: false, error: "No compatible packaging found." }, { status: 404 });
 
-    const credentials = decryptIntegrationCredentials<MelhorEnvioCredentials>(connection);
-    const quoteResult = await quoteMelhorEnvioShipping(
+    const quoteResult = await withManagedMelhorEnvio(session.tenantId, (settings, credentials) => quoteMelhorEnvioShipping(
       {
         originPostalCode,
         destinationPostalCode,
@@ -84,9 +82,9 @@ export async function POST(request: Request, context: { params: Promise<{ quoteI
         insuranceValue: parsed.data.insuranceValue ?? Number(detail.quote.grand_total),
         packaging
       },
-      connection.settings as MelhorEnvioSettings,
+      settings,
       credentials
-    );
+    ));
     const options = extractQuoteOptions(quoteResult);
     const selected = parsed.data.selectedServiceCode
       ? options.find((option) => option.code === parsed.data.selectedServiceCode)

@@ -2,14 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth/session";
 import {
-  decryptIntegrationCredentials,
   getIntegrationConnection,
   logIntegrationEvent
 } from "@/repositories/integrations";
 import { estimatePackaging } from "@/repositories/packaging";
 import { createShipmentDraft } from "@/repositories/shipments";
 import { quoteMelhorEnvioShipping } from "@/services/melhor-envio/melhor-envio";
-import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
+import { withManagedMelhorEnvio } from "@/services/melhor-envio/managed-connection";
 import { melhorEnvioErrorPayload } from "@/services/melhor-envio/errors";
 
 const shippingItemSchema = z.object({
@@ -57,15 +56,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "No compatible packaging found." }, { status: 404 });
     }
 
-    const credentials = decryptIntegrationCredentials<MelhorEnvioCredentials>(connection);
-    const result = await quoteMelhorEnvioShipping(
+    const result = await withManagedMelhorEnvio(session.tenantId, (settings, credentials) => quoteMelhorEnvioShipping(
       {
         ...parsed.data,
         packaging
       },
-      connection.settings as MelhorEnvioSettings,
+      settings,
       credentials
-    );
+    ));
 
     await logIntegrationEvent(session.userId, session.tenantId, {
       provider: "melhor_envio",

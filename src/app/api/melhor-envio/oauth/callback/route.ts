@@ -9,6 +9,9 @@ import {
 import { exchangeMelhorEnvioAuthorizationCode } from "@/services/melhor-envio/melhor-envio";
 import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
 import { melhorEnvioOAuthReturnPath } from "@/lib/melhor-envio/oauth-return";
+import { carrierIntegrationProfile } from "@/services/melhor-envio/access";
+import { canonicalMelhorEnvioSettings, credentialsFromToken } from "@/services/melhor-envio/token-lifecycle";
+import { invalidateCarrierHealth } from "@/repositories/melhor-envio-health";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -26,20 +29,18 @@ export async function GET(request: Request) {
   if (!connection) return redirectWithStatus(request, "error", "integration_not_configured", oauthState.redirect_path);
 
   try {
+    await carrierIntegrationProfile(oauthState.user_id, oauthState.tenant_id, true);
     const currentCredentials = decryptIntegrationCredentials<MelhorEnvioCredentials>(connection);
-    const settings = connection.settings as MelhorEnvioSettings;
+    const settings = canonicalMelhorEnvioSettings(connection.settings as MelhorEnvioSettings);
     const token = await exchangeMelhorEnvioAuthorizationCode(code, settings, currentCredentials);
-    const nextCredentials: MelhorEnvioCredentials = {
-      ...currentCredentials,
-      accessToken: token.access_token,
-      refreshToken: token.refresh_token ?? currentCredentials.refreshToken
-    };
+    const nextCredentials = credentialsFromToken(currentCredentials, token);
 
-    await updateIntegrationCredentials(oauthState.user_id, oauthState.tenant_id, {
+    const saved = await updateIntegrationCredentials(oauthState.user_id, oauthState.tenant_id, {
       provider: "melhor_envio",
       credentials: nextCredentials,
       status: "active"
     });
+    await invalidateCarrierHealth(oauthState.tenant_id, saved.credentials_encrypted);
     await logIntegrationEvent(oauthState.user_id, oauthState.tenant_id, {
       provider: "melhor_envio",
       operation: "oauth.authorization_code",

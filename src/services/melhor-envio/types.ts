@@ -14,6 +14,8 @@ export type MelhorEnvioCredentials = {
   refreshToken?: string;
   clientId?: string;
   clientSecret?: string;
+  accessTokenExpiresAt?: string;
+  refreshTokenExpiresAt?: string;
 };
 
 export type MelhorEnvioQuoteInput = {

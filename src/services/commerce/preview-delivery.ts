@@ -1,34 +1,31 @@
 import { calculateCart, CommerceError } from "@/domain/commerce/commerce";
 import type { CartLine } from "@/domain/commerce/schemas";
 import type { CommerceProduct } from "@/repositories/commerce";
-import { decryptIntegrationCredentials, getIntegrationConnection } from "@/repositories/integrations";
+import { getIntegrationConnection } from "@/repositories/integrations";
 import { estimatePackaging } from "@/repositories/packaging";
 import { getTenantShippingProfile } from "@/repositories/tenant-settings";
 import { melhorEnvioRequest, MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
-import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/melhor-envio/types";
+import type { MelhorEnvioSettings } from "@/services/melhor-envio/types";
 import type { IntegrationConnectionRow } from "@/repositories/integrations";
 import type { SelectedPackage } from "@/domain/shipping/types";
 import type { StoreShippingOption } from "@/domain/commerce/shipping-options";
+import { withManagedMelhorEnvio } from "@/services/melhor-envio/managed-connection";
 
 // Only invoked after admin preview authorization; never impersonate an owner for public buyers.
 export async function previewCarrierDelivery(userId: string, tenantId: string, postalCode: string, lines: CartLine[], products: CommerceProduct[]) {
   const connection = await getIntegrationConnection(userId, tenantId, "melhor_envio");
   const tenant = await getTenantShippingProfile(userId, tenantId);
-  return carrierDelivery(connection, tenant?.postal_code ?? "", postalCode, lines, products,
+  return carrierDelivery(tenantId, connection, tenant?.postal_code ?? "", postalCode, lines, products,
     items => estimatePackaging(userId, tenantId, { items }));
 }
 
-export async function carrierDelivery(connection: IntegrationConnectionRow | null, originPostalCode: string, postalCode: string,
+export async function carrierDelivery(tenantId: string, connection: IntegrationConnectionRow | null, originPostalCode: string, postalCode: string,
   lines: CartLine[], products: CommerceProduct[], packagingFor: (items: { productVariantId: string; quantity: number }[]) => Promise<SelectedPackage | null>, declaredValueCents?: number): Promise<{ options: StoreShippingOption[] } | null> {
   if (!connection || connection.status === "disabled") return null;
   if (connection.status !== "active") throw new CommerceError("Reconecte o Melhor Envio em Configurações > Melhor Envio.", 409);
   const origin = originPostalCode.replace(/\D/g, "");
   if (!/^\d{8}$/.test(origin) || origin === "00000000")
     throw new CommerceError("Cadastre o CEP de origem em Configurações > Geral > Dados do tenant e remetente.", 409);
-  let credentials: MelhorEnvioCredentials;
-  try { credentials = decryptIntegrationCredentials<MelhorEnvioCredentials>(connection); }
-  catch { throw new CommerceError("Reconecte o Melhor Envio: as credenciais não estão disponíveis.", 409); }
-  if (!credentials.accessToken) throw new CommerceError("Reconecte o Melhor Envio antes de consultar o frete.", 409);
 
   const priced = calculateCart(lines, products);
   const insuranceCents = declaredValueCents ?? priced.totalCents;
@@ -63,11 +60,11 @@ export async function carrierDelivery(connection: IntegrationConnectionRow | nul
   }));
   let response: unknown;
   try {
-    response = await melhorEnvioRequest({ method: "POST", path: "/me/shipment/calculate", settings, credentials,
+    response = await withManagedMelhorEnvio(tenantId, (activeSettings, credentials) => melhorEnvioRequest({ method: "POST", path: "/me/shipment/calculate", settings: activeSettings, credentials,
       signal: AbortSignal.timeout(15000),
       body: { from: { postal_code: origin }, to: { postal_code: postalCode }, volumes,
         options: { receipt: false, own_hand: false }, services: settings.services?.length ? settings.services.join(",") : undefined },
-    });
+    }));
   } catch (error) {
     if (error instanceof MelhorEnvioRequestError && [401, 403].includes(error.status))
       throw new CommerceError("O Melhor Envio recusou o acesso. Revise a conexão e a permissão de cotação em Configurações > Melhor Envio.", 409);

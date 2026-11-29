@@ -93,14 +93,15 @@ export async function sendLegalTermsAcceptanceEmail(input: LegalTermsAcceptanceE
     }) });
 }
 
-export async function sendEmail(input: { to: string; subject: string; html: string; text: string; messageId?: string }): Promise<InviteEmailResult> {
+export async function sendEmail(input: { to: string; subject: string; html: string; text: string; messageId?: string }, options?: { timeoutMs: number }): Promise<InviteEmailResult> {
   const env = getServerEnv();
   if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) {
     return { sent: false, provider: "none", message: "SMTP not configured. Invite link was generated for manual sending." };
   }
   const transporter = nodemailer.createTransport({
     host: env.SMTP_HOST, port: env.SMTP_PORT, secure: env.SMTP_SECURE === "true",
-    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }
+    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+    ...(options ? { connectionTimeout: options.timeoutMs, greetingTimeout: options.timeoutMs, socketTimeout: options.timeoutMs } : {})
   });
   try {
     await transporter.sendMail({

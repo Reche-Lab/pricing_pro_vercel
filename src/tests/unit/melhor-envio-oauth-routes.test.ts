@@ -6,6 +6,10 @@ import { GET as callback } from "@/app/api/melhor-envio/oauth/callback/route";
 import { getCurrentSession } from "@/lib/auth/session";
 import { createOAuthState, consumeOAuthState, getIntegrationConnection, updateIntegrationCredentials } from "@/repositories/integrations";
 import { quoteMelhorEnvioShipping, exchangeMelhorEnvioAuthorizationCode, MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
+import { carrierIntegrationProfile } from "@/services/melhor-envio/access";
+vi.mock("@/services/melhor-envio/access", () => ({ carrierIntegrationProfile: vi.fn(async () => ({ canManage: true })) }));
+vi.mock("@/repositories/melhor-envio-health", () => ({ invalidateCarrierHealth: vi.fn() }));
+vi.mock("@/services/melhor-envio/managed-connection", () => ({ withManagedMelhorEnvio: async (_tenant: string, operation: (settings: object, credentials: object) => Promise<unknown>) => operation({}, {}) }));
 
 vi.mock("@/lib/auth/session", () => ({ getCurrentSession: vi.fn() }));
 vi.mock("@/repositories/integrations", () => ({ getIntegrationConnection: vi.fn(), decryptIntegrationCredentials: () => ({ clientId: "client", clientSecret: "secret" }), logIntegrationEvent: vi.fn(), createOAuthState: vi.fn(), consumeOAuthState: vi.fn(), updateIntegrationCredentials: vi.fn() }));
@@ -23,6 +27,7 @@ beforeEach(() => {
   vi.mocked(quoteMelhorEnvioShipping).mockRejectedValue(new MelhorEnvioRequestError("Unauthenticated.", 401, { message: "Unauthenticated." }));
   vi.mocked(consumeOAuthState).mockResolvedValue({ user_id: "user", tenant_id: "tenant", redirect_path: path } as never);
   vi.mocked(exchangeMelhorEnvioAuthorizationCode).mockResolvedValue({ access_token: "new-token", refresh_token: "new-refresh" });
+  vi.mocked(updateIntegrationCredentials).mockResolvedValue({ credentials_encrypted: "new-encrypted" } as never);
 });
 afterEach(() => { vi.clearAllMocks(); });
 describe("Melhor Envio quote and OAuth response contracts", () => {
@@ -57,5 +62,21 @@ describe("Melhor Envio quote and OAuth response contracts", () => {
     expect(response.headers.get("location")).toContain(`${path}&melhor_envio=error`);
     expect(exchangeMelhorEnvioAuthorizationCode).not.toHaveBeenCalled();
     expect(updateIntegrationCredentials).not.toHaveBeenCalled();
+  });
+  it("refuses authorization by an unauthorized team member", async () => {
+    vi.mocked(carrierIntegrationProfile).mockRejectedValueOnce(Object.assign(new Error("Sem permissão"), { status: 403 }));
+    await authUrl(new Request("https://app.test/api/melhor-envio/auth-url"));
+    expect(createOAuthState).not.toHaveBeenCalled();
+  });
+  it("does not persist authorization if the administrator lost access during OAuth", async () => {
+    vi.mocked(carrierIntegrationProfile).mockRejectedValueOnce(new Error("Sem permissão"));
+    const response = await callback(new Request("https://app.test/api/melhor-envio/oauth/callback?state=state&code=code"));
+    expect(response.headers.get("location")).toContain("melhor_envio=error");
+    expect(exchangeMelhorEnvioAuthorizationCode).not.toHaveBeenCalled(); expect(updateIntegrationCredentials).not.toHaveBeenCalled();
+  });
+  it("persists the lifetime supplied by OAuth for proactive renewal", async () => {
+    vi.mocked(exchangeMelhorEnvioAuthorizationCode).mockResolvedValueOnce({ access_token: "new", refresh_token: "refresh", expires_in: 2592000 });
+    await callback(new Request("https://app.test/api/melhor-envio/oauth/callback?state=state&code=code"));
+    expect(updateIntegrationCredentials).toHaveBeenCalledWith("user", "tenant", expect.objectContaining({ credentials: expect.objectContaining({ accessTokenExpiresAt: expect.any(String), refreshTokenExpiresAt: expect.any(String) }) }));
   });
 });
