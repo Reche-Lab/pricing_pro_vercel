@@ -23,23 +23,23 @@ const assets = new Map(bundle.outputFiles.map(file => [`/${file.path.split("/").
 const product = { id: "20000000-0000-4000-8000-000000000002", name: "Chaveiro", geometry: { shape: "circle", widthMm: 35, heightMm: 35, cornerStyle: "sharp", cornerRadiusMm: 0, rotationDegrees: 0, allowPrintRotation: true }, margins: { bleedMm: 2, safeMarginMm: 2 }, artworkOptions: { doubleSided: true } };
 const images = []; for (const background of ["#087f8c", "#f6a622"]) images.push(await sharp({ create: { width: 300, height: 300, channels: 4, background } }).png().toBuffer());
 const address = { name: "Cliente teste", document: "52998224725", phone: "11999990000", postalCode: "01001000", street: "Praça da Sé", number: "100", complement: "", district: "Sé", city: "São Paulo", state: "SP", attention: "Recepção" };
-let released = false, published = false, adjustment = null, calls = [];
+let released = false, published = false, adjustment = null, calls = [], editorMessage = null;
 const deliveryState = () => ({ available: !adjustment, blockedReason: null, address, adjustment });
 const options = [{ id: "melhor_envio:2", name: "Correios - SEDEX", priceCents: 2200, transitDays: 2 }, { id: "melhor_envio:1", name: "Correios - PAC", priceCents: 1500, transitDays: 6 }];
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
-  if (url.pathname === "/reset") { released = published = false; adjustment = null; calls = []; return res.end("ok"); }
+  if (url.pathname === "/reset") { released = published = false; adjustment = null; calls = []; editorMessage = null; return res.end("ok"); }
   if (url.pathname.startsWith("/admin/proofs")) {
     if (url.searchParams.has("asset")) { res.setHeader("content-type", "image/png"); return res.end(images[url.searchParams.get("side") === "back" ? 1 : 0]); }
     res.setHeader("content-type", "application/json");
     if (req.method === "POST") {
       let raw = ""; for await (const part of req) raw += part; const input = JSON.parse(raw); calls.push(input);
       if (input.action === "authorize_production") { assert.ok(input.note.length >= 10); released = published = true; }
-      else { assert.equal(input.action, "share_review"); published = true; }
+      else { assert.equal(input.action, "share_review"); published = true; editorMessage = input.editorMessage ?? null; }
       return res.end(JSON.stringify({ ok: true }));
     }
     const preview = url.pathname.endsWith("customer-preview");
-    return res.end(JSON.stringify({ editable: !preview && !released, canRelease: !preview && !released,
+    return res.end(JSON.stringify({ editable: !preview && !released, canRelease: !preview && !released, editorMessage,
       proofs: ["front", "back"].map(side => ({ lineId: orderId, side, product, revision: 1, artworkName: "Campanha", quantity: 3, prepared: !preview || published, reviewedAt: new Date().toISOString(), approvedAt: null, productionAuthorizedAt: released ? new Date().toISOString() : null, crop: null })),
       ...(!preview ? { review: { total: 2, reviewed: 2, approved: 0, released: released ? 2 : 0, ready: !released, reviewUrl: `${base}/pedidos/${orderId}?artes=aprovar#artes-do-pedido` } } : {}) }));
   }
@@ -70,8 +70,20 @@ try {
     await page.getByRole("button", { name: "Copiar link de aprovação", exact: true }).click();
     await page.getByRole("status").filter({ hasText: /Link copiado|link está no campo/ }).waitFor();
     assert.equal(calls[0].action, "share_review"); assert.ok(!calls.some(input => input.action === "request_review"));
+    await page.getByRole("button", { name: "Solicitar aprovação de todas as artes", exact: true }).click();
+    const invitation = page.getByRole("dialog", { name: "Solicitar aprovação das artes" });
+    const publicMessage = "Centralizamos a marca e completamos o fundo.\nConfira as duas faces antes de aprovar.";
+    await invitation.getByLabel(/Mensagem do editor para o cliente/).fill(publicMessage);
+    assert.equal(await invitation.getByLabel(/Mensagem do editor para o cliente/).getAttribute("maxlength"), "1500");
+    assert.equal(await invitation.evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
+    await page.screenshot({ path: `/tmp/commerce-editor-message-${width}.png` });
+    await invitation.getByRole("button", { name: "Salvar mensagem e copiar link sem e-mail", exact: true }).click();
+    await invitation.waitFor({ state: "detached" });
+    assert.equal(editorMessage, publicMessage); assert.ok(!calls.some(input => input.action === "request_review"));
     await page.getByRole("button", { name: "Ver como o cliente", exact: true }).click();
     const preview = page.getByRole("dialog", { name: "Visão de aprovação do cliente" }); await preview.waitFor();
+    await preview.getByRole("complementary", { name: "Mensagem da equipe sobre as artes", exact: true }).waitFor();
+    assert.ok((await preview.textContent()).includes(publicMessage));
     await preview.getByRole("button", { name: "Visualizar prova", exact: true }).first().click();
     await page.waitForFunction(() => [...document.querySelectorAll('[role="dialog"] canvas')].length === 2 && [...document.querySelectorAll('[role="dialog"] canvas')].every(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0)));
     assert.equal(await preview.getByRole("button", { name: "Revisar e aprovar esta versão", exact: true }).count(), 0);

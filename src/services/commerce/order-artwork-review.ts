@@ -11,6 +11,7 @@ export const artworkReviewRequestSchema = z.object({
   action: z.enum(["request_review", "share_review", "authorize_production"]),
   proofs: z.array(z.object({ lineId: z.string().uuid(), side: z.enum(["front", "back"]), revision: z.number().int().positive() }).strict()).min(1).max(80),
   note: z.string().trim().min(10).max(500).optional(),
+  editorMessage: z.string().trim().max(1500).optional(),
 }).strict();
 type Manifest = z.infer<typeof artworkReviewRequestSchema>["proofs"];
 export type ReviewProof = {
@@ -65,7 +66,18 @@ export async function readArtworkReview(order: CommerceOrder, rows: ReviewProof[
     notification: result?.status ? { status: result.status, sentAt: result.sent_at?.toISOString() ?? null, requestedAt: result.created_at.toISOString() } : null };
 }
 
-export async function requestArtworkReview(order: CommerceOrder, actorId: string, manifest: Manifest, action: "request_review" | "share_review" | "authorize_production" = "request_review", note?: string) {
+export async function readArtworkEditorMessage(order: CommerceOrder, rows: ReviewProof[]) {
+  const batch = artworkReviewBatch(order, rows);
+  const event = (await getPool().query(`select metadata->>'editorMessage' as message from commerce_order_events
+    where tenant_id=$1 and order_id=$2 and type in ('artwork.review_requested','artwork.review_link_shared')
+      and metadata ? 'editorMessage' and metadata->'proofs'=$3::jsonb
+    order by created_at desc,id desc limit 1`, [order.tenant_id, order.id, JSON.stringify(batch.manifest)])).rows[0];
+  const message = artworkReviewRequestSchema.shape.editorMessage.safeParse(event?.message ?? undefined);
+  return message.success ? message.data || null : null;
+}
+
+export async function requestArtworkReview(order: CommerceOrder, actorId: string, manifest: Manifest, action: "request_review" | "share_review" | "authorize_production" = "request_review", note?: string, editorMessage?: string) {
+  const message = artworkReviewRequestSchema.shape.editorMessage.parse(editorMessage) || null;
   const result = await commerceTransaction(async client => {
     const locked = (await client.query<CommerceOrder>("select * from commerce_orders where tenant_id=$1 and id=$2 for update", [order.tenant_id, order.id])).rows[0];
     if (!locked) throw new CommerceError("Pedido não encontrado.", 404);
@@ -90,7 +102,7 @@ export async function requestArtworkReview(order: CommerceOrder, actorId: string
     if (action === "share_review") {
       if (!batch.total || batch.reviewed !== batch.total) throw new CommerceError("Conclua a revisão de todas as artes antes de compartilhar o link de aprovação.", 409);
       await client.query("update commerce_artwork_proofs set published_at=coalesce(published_at,now()),updated_at=now() where tenant_id=$1 and order_id=$2", [order.tenant_id, order.id]);
-      await client.query("insert into commerce_order_events(tenant_id,order_id,type,metadata) values($1,$2,'artwork.review_link_shared',$3)", [order.tenant_id, order.id, JSON.stringify({ actorId, proofs: batch.manifest })]);
+      await client.query("insert into commerce_order_events(tenant_id,order_id,type,metadata) values($1,$2,'artwork.review_link_shared',$3)", [order.tenant_id, order.id, JSON.stringify({ actorId, proofs: batch.manifest, editorMessage: message })]);
       return { alreadyRequested: false, status: "shared" };
     }
     if (!batch.ready) throw new CommerceError(batch.approved === batch.total && batch.total ? "O cliente já aprovou todas as artes." : "Revise e conclua todas as artes, incluindo frente e verso, antes de solicitar a aprovação do cliente.", 409);
@@ -99,11 +111,11 @@ export async function requestArtworkReview(order: CommerceOrder, actorId: string
     const existing = (await client.query<ReviewNotification>("select status,sent_at,created_at from commerce_order_notifications where tenant_id=$1 and order_id=$2 and event_key=$3 for update", [order.tenant_id, order.id, batch.key])).rows[0];
     if (existing && ["pending", "sending", "sent"].includes(existing.status)) return { alreadyRequested: true, status: existing.status };
     await client.query("update commerce_artwork_proofs set reviewed_at=coalesce(reviewed_at,approved_at),published_at=coalesce(published_at,now()),updated_at=now() where tenant_id=$1 and order_id=$2", [order.tenant_id, order.id]);
+    const event = (await client.query("insert into commerce_order_events(tenant_id,order_id,type,metadata) values($1,$2,'artwork.review_requested',$3) returning id", [order.tenant_id, order.id, JSON.stringify({ actorId, proofs: batch.manifest, batchKey: batch.key.split(":")[1], editorMessage: message })])).rows[0];
     if (existing) {
       await client.query(`update commerce_order_notifications set status='pending',attempts=0,next_attempt_at=now(),
-        claim_token=null,claim_expires_at=null,sent_at=null,last_error_code=null,updated_at=now() where tenant_id=$1 and order_id=$2 and event_key=$3`, [order.tenant_id, order.id, batch.key]);
+        source_event_id=$4::uuid,claim_token=null,claim_expires_at=null,sent_at=null,last_error_code=null,updated_at=now() where tenant_id=$1 and order_id=$2 and event_key=$3`, [order.tenant_id, order.id, batch.key, event.id]);
     } else {
-      await client.query("insert into commerce_order_events(tenant_id,order_id,type,metadata) values($1,$2,'artwork.review_requested',$3)", [order.tenant_id, order.id, JSON.stringify({ actorId, proofs: batch.manifest, batchKey: batch.key.split(":")[1] })]);
       const queued = await client.query("select id from commerce_order_notifications where tenant_id=$1 and order_id=$2 and event_key=$3", [order.tenant_id, order.id, batch.key]);
       if (!queued.rowCount) throw new CommerceError("Não foi possível registrar o convite na fila de e-mails. Verifique as migrations da plataforma antes de tentar novamente.", 503);
     }

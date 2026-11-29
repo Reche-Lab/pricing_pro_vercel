@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getPool } from "@/lib/db/client";
 import { authorizedCommerceOrder, assertCommerceProofsReady, mutateCommerceProof, readCommerceProofs } from "@/services/commerce/order-artworks";
-import { requestArtworkReview, readArtworkReview } from "@/services/commerce/order-artwork-review";
+import { requestArtworkReview, readArtworkReview, readArtworkEditorMessage } from "@/services/commerce/order-artwork-review";
 import { geometryHash, buyerOrders } from "@/repositories/commerce";
 import { getOrderWorkspaceItem } from "@/repositories/commerce-orders";
 import { orderProductionState } from "@/domain/commerce/order-workflow";
@@ -14,7 +14,10 @@ import { getAdditionalDelivery } from "@/repositories/commerce-additional-delive
 import { getOrderShipment } from "@/repositories/commerce-shipping";
 import { testCommerceBilling } from "../fixtures/commerce-checkout";
 import { discoverySource } from "../fixtures/commerce-discovery";
+import { sendStoreEmail } from "@/services/email/store-email";
+import { processCommerceOrderNotifications } from "@/services/commerce/order-notifications";
 vi.mock("@/services/commerce/shipping-client", () => ({ commerceShippingRequest: vi.fn(), commerceShippingConnection: vi.fn() }));
+vi.mock("@/services/email/store-email", () => ({ sendStoreEmail: vi.fn() }));
 vi.mock("@/repositories/packaging", () => ({ estimatePackagingWithClient: vi.fn(async () => ({ boxesNeeded: 1, box: { widthCm: 15, heightCm: 8, lengthCm: 20 }, grossWeightPerBoxKg: .5 })) }));
 const url = process.env.COMMERCE_TEST_DATABASE_URL;
 describe.skipIf(!url)("internal artwork release and additional delivery in PostgreSQL", () => {
@@ -25,7 +28,7 @@ describe.skipIf(!url)("internal artwork release and additional delivery in Postg
     actor = (await getPool().query("insert into app_users(email,name,password_hash,status) values($1,'Equipe teste','fake','active') returning id", [`release-${randomUUID()}@example.test`])).rows[0].id;
   });
   afterAll(async () => { await getPool().end(); globalThis.__pricingPool = undefined; vi.unstubAllEnvs(); });
-  beforeEach(() => { vi.mocked(commerceShippingRequest).mockReset(); });
+  beforeEach(() => { vi.mocked(commerceShippingRequest).mockReset(); vi.mocked(sendStoreEmail).mockReset().mockResolvedValue({ sent: true, provider: "smtp", message: "mock SMTP" }); });
   async function fixture(personalized = true) {
     const pool = getPool(), slug = `delivery-${randomUUID()}`;
     const tenantId = (await pool.query(`insert into tenants(name,slug,company_phone,company_document,postal_code,address_line,address_number,district,city,state)
@@ -56,13 +59,44 @@ describe.skipIf(!url)("internal artwork release and additional delivery in Postg
     const f = await fixture();
     const before = await (await readCommerceProofs(new Request("https://platform.example.test/proofs"), f.order, false, false)).json();
     expect(before.editable).toBe(false); expect(before.proofs.every((p: { prepared: boolean }) => !p.prepared)).toBe(true);
-    await requestArtworkReview(f.order, actor, f.proofs, "share_review");
+    await requestArtworkReview(f.order, actor, f.proofs, "share_review", undefined, "Revisamos as duas faces. Confira antes de aprovar.");
     const rows = (await getPool().query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId])).rows;
     expect(rows.every(p => p.published_at)).toBe(true);
     expect((await readArtworkReview(f.order, rows)).reviewUrl).toBe(`https://platform.example.test/loja/${f.slug}/pedidos/${f.orderId}?artes=aprovar#artes-do-pedido`);
     expect((await getPool().query("select * from commerce_order_notifications where tenant_id=$1 and order_id=$2 and event_type='artwork.review_requested'", [f.tenantId, f.orderId])).rowCount).toBe(0);
     const preview = await (await readCommerceProofs(new Request("https://platform.example.test/proofs"), f.order, false, false)).json();
     expect(preview.editable).toBe(false); expect(preview.proofs.every((p: { prepared: boolean }) => p.prepared)).toBe(true);
+    expect(preview.editorMessage).toBe("Revisamos as duas faces. Confira antes de aprovar.");
+  });
+  it("persists the editor message for the published version without exposing internal notes or crossing tenants", async () => {
+    const f = await fixture(), message = "Centralizamos sua marca.\nConfira o verso antes de aprovar.";
+    await requestArtworkReview(f.order, actor, f.proofs, "request_review", undefined, message);
+    const view = await (await readCommerceProofs(new Request("https://platform.example.test/proofs"), f.order, false, false)).json();
+    expect(view.editorMessage).toBe(message); expect(JSON.stringify(view)).not.toContain(note);
+    await processCommerceOrderNotifications(f.tenantId, 5, f.orderId);
+    const invitation = vi.mocked(sendStoreEmail).mock.calls.find(([, mail]) => mail.subject.includes("Suas artes estão prontas para aprovação"));
+    expect(invitation?.[1].text).toContain(message);
+    expect(invitation?.[1].text).toContain("Mensagem da equipe sobre as artes");
+    expect(vi.mocked(sendStoreEmail).mock.calls.filter(([, mail]) => !mail.subject.includes("Suas artes estão prontas para aprovação")).every(([, mail]) => !mail.text.includes(message))).toBe(true);
+    const rows = (await getPool().query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId])).rows;
+    expect(await readArtworkEditorMessage({ ...f.order, tenant_id: randomUUID() }, rows)).toBeNull();
+    await getPool().query("update commerce_artwork_proofs set revision=revision+1,published_at=null where tenant_id=$1 and order_id=$2 and side='back'", [f.tenantId, f.orderId]);
+    const revised = await (await readCommerceProofs(new Request("https://platform.example.test/proofs"), f.order, false, false)).json();
+    expect(revised.editorMessage).toBeNull();
+  });
+  it("keeps queued messages immutable and preserves the original event when retrying a failed invitation", async () => {
+    const f = await fixture();
+    await requestArtworkReview(f.order, actor, f.proofs, "request_review", undefined, "Primeira mensagem para o cliente.");
+    const firstEvent = (await getPool().query("select source_event_id from commerce_order_notifications where tenant_id=$1 and order_id=$2 and event_type='artwork.review_requested'", [f.tenantId, f.orderId])).rows[0].source_event_id;
+    await requestArtworkReview(f.order, actor, f.proofs, "request_review", undefined, "Não deve substituir enquanto estiver na fila.");
+    const rows = (await getPool().query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId])).rows;
+    expect(await readArtworkEditorMessage(f.order, rows)).toBe("Primeira mensagem para o cliente.");
+    await getPool().query("update commerce_order_notifications set status='failed' where tenant_id=$1 and order_id=$2 and event_type='artwork.review_requested'", [f.tenantId, f.orderId]);
+    await requestArtworkReview(f.order, actor, f.proofs, "request_review", undefined, "Segunda mensagem, após corrigir o envio.");
+    expect(await readArtworkEditorMessage(f.order, rows)).toBe("Segunda mensagem, após corrigir o envio.");
+    const notifications = (await getPool().query("select status,source_event_id from commerce_order_notifications where tenant_id=$1 and order_id=$2 and event_type='artwork.review_requested'", [f.tenantId, f.orderId])).rows;
+    expect(notifications).toHaveLength(1); expect(notifications[0].status).toBe("pending"); expect(notifications[0].source_event_id).not.toBe(firstEvent);
+    expect((await getPool().query("select metadata->>'editorMessage' as message from commerce_order_events where tenant_id=$1 and id=$2", [f.tenantId, firstEvent])).rows[0].message).toBe("Primeira mensagem para o cliente.");
   });
   it("requires management permission, current versions, payment and internal review before bypassing customer approval", async () => {
     const f = await fixture();

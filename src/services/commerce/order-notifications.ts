@@ -21,6 +21,7 @@ type DeliveryState = {
   logo_url?: string | null; accent?: string | null; contact_email?: string | null; contact_phone?: string | null;
   pickup_address?: string | null; created_at?: string; subtotal_cents?: number; shipping_cents?: number; total_cents?: number;
   order_items?: unknown; delivery_address?: unknown; production?: unknown; artwork_discount_cents?: number | null;
+  editor_message?: string | null;
 };
 const copy: Record<string, [string, string]> = {
   "order.created": ["Pedido recebido", "Recebemos seu pedido. Acompanhe os detalhes e as próximas etapas na sua conta."],
@@ -142,6 +143,7 @@ async function deliveryState(job: Notification) {
     o.created_at::text,o.subtotal_cents,o.shipping_cents,o.total_cents,o.snapshot->'items' as order_items,
     coalesce(ad.address,o.snapshot->'address') as delivery_address,case when ad.order_id is null then o.snapshot->'production' else null end as production,o.snapshot->'artworkDiscountCents' as artwork_discount_cents,
     c.name as customer_name,c.email::text as customer_email,
+    (select e.metadata->>'editorMessage' from commerce_order_events e where e.tenant_id=o.tenant_id and e.order_id=o.id and e.id=n.source_event_id and e.type='artwork.review_requested') as editor_message,
     sh.status as shipment_status,coalesce(sh.service_name,o.snapshot->'shippingOption'->>'name') as service_name,sh.tracking_code,sh.tracking_url,
     coalesce((select jsonb_agg(jsonb_build_object('code',sp.tracking_code,'url',sp.tracking_url) order by sp.parcel_index)
       from commerce_order_shipment_parcels sp where sp.tenant_id=o.tenant_id and sp.shipment_id=sh.id),'[]'::jsonb) as tracking_parcels,
@@ -202,11 +204,12 @@ async function deliver(job: Notification) {
   const greeting = `Olá, ${state.customer_name}.`;
   const actionLabel = job.event_type === "artwork.review_requested" ? "Conferir e aprovar minhas artes" : "Acompanhar pedido";
   const summary = orderSummary(state, orderCode);
+  const editorMessage = job.event_type === "artwork.review_requested" ? z.string().trim().max(1500).safeParse(state.editor_message) : null;
   const content = renderTransactionalEmail({
     brand: { name: store, url: storeUrl, logoUrl: state.logo_url, accent: state.accent, contactEmail: state.contact_email, contactPhone: state.contact_phone },
     title, preheader: `Pedido #${orderCode} · ${body}`, eyebrow: `Pedido #${orderCode} · Atualização da compra`, greeting, paragraphs: [body],
     facts: [...(summary ? [] : [{ label: "Pedido", value: `#${orderCode}` }]), { label: "Pagamento", value: state.payment_status === "paid" ? "Confirmado" : state.payment_status === "refunded" ? "Estornado" : "Aguardando confirmação" }],
-    summary, sections: deliverySections(state, !["fulfillment.completed", "shipping.delivered", "payment.refunded"].includes(job.event_type)), tracking,
+    summary, sections: [...(editorMessage?.success && editorMessage.data ? [{ title: "Mensagem da equipe sobre as artes", lines: editorMessage.data.split(/\r?\n/) }] : []), ...deliverySections(state, !["fulfillment.completed", "shipping.delivered", "payment.refunded"].includes(job.event_type))], tracking,
     action: { label: actionLabel, url: orderUrl },
     notice: job.event_type === "payment.paid" ? "Se houver artes para aprovação, revise-as na sua conta para liberar a produção. Acompanhe as próximas etapas pelo pedido." : job.event_type === "artwork.review_requested" ? "Confira textos, cores, enquadramento e as duas faces do produto. A produção será liberada somente após a sua aprovação de todas as artes." : undefined,
     footerNote: "Você recebeu esta mensagem por uma atualização do seu pedido. Para conferir os dados ou falar com a loja, acesse sua conta pelo site oficial.",

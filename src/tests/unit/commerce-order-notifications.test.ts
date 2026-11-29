@@ -55,6 +55,24 @@ function trackingKey(code: string) {
 }
 
 describe("transactional order email delivery", () => {
+  it("includes the editor's public message only in approval invitations, escaping HTML", async () => {
+    jobs[0].event_type = "artwork.review_requested";
+    Object.assign(state!, { fulfillment_status: "received", editor_message: 'Centralizamos a marca.\nConfira <b>frente e verso</b>.' });
+    await processCommerceOrderNotifications();
+    const { html, text } = vi.mocked(sendStoreEmail).mock.calls[0][1];
+    expect(text).toContain("Mensagem da equipe sobre as artes");
+    expect(text).toContain('Centralizamos a marca.\nConfira <b>frente e verso</b>.');
+    expect(html).toContain("Confira &lt;b&gt;frente e verso&lt;/b&gt;.");
+    expect(html).not.toContain("<b>frente e verso</b>");
+    const liveQuery = query.mock.calls.find(([sql]) => sql.startsWith("select o.payment_environment"))![0];
+    expect(liveQuery).toContain("e.id=n.source_event_id");
+    expect(liveQuery).toContain("e.tenant_id=o.tenant_id and e.order_id=o.id");
+  });
+  it("does not leak artwork messages into unrelated order updates", async () => {
+    state!.editor_message = "Mensagem reservada ao convite de aprovação.";
+    await processCommerceOrderNotifications();
+    expect(vi.mocked(sendStoreEmail).mock.calls[0][1].text).not.toContain(state!.editor_message);
+  });
   it("includes the frozen receipt, store identity, destination and original estimate without exposing tax IDs", async () => {
     jobs[0].event_type = "payment.paid";
     Object.assign(state!, {

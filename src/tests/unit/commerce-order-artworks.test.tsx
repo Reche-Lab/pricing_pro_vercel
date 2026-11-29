@@ -72,6 +72,41 @@ describe("store preparation and proof approval", () => {
     await screen.findByText(/Convite registrado/);
     expect(storeRequest).toHaveBeenCalledWith("/admin/proofs", "POST", { action: "request_review", proofs: [proof, second].map(item => ({ lineId: item.lineId, side: "front", revision: item.revision })) });
   });
+  it("sends an optional editor message without exposing the internal adjustment note", async () => {
+    vi.mocked(storeRequest).mockImplementation(async (_url, method) => method === "POST" ? { status: "pending" } : { proofs: [proof], editable: true, review: { total: 1, reviewed: 1, approved: 0, ready: true } });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin/>);
+    fireEvent.change(await screen.findByLabelText("Orientação / motivo do ajuste"), { target: { value: "Observação somente para a equipe." } });
+    fireEvent.click(await screen.findByRole("button", { name: "Solicitar aprovação de todas as artes" }));
+    const modal = screen.getByRole("dialog"), input = within(modal).getByLabelText(/Mensagem do editor para o cliente/);
+    expect(input).toHaveAttribute("maxlength", "1500");
+    fireEvent.change(input, { target: { value: "  Centralizamos a marca.\nConfira o verso antes de aprovar.  " } });
+    fireEvent.click(within(modal).getByRole("button", { name: "Enviar convite ao cliente" }));
+    await screen.findByText(/Convite registrado/);
+    expect(storeRequest).toHaveBeenCalledWith("/admin/proofs", "POST", { action: "request_review", proofs: [{ lineId: proof.lineId, side: "front", revision: proof.revision }], editorMessage: "Centralizamos a marca.\nConfira o verso antes de aprovar." });
+  });
+  it("can save the editor message and copy a link without requesting an email", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined); vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const reviewUrl = "https://shop.example.test/pedidos/123?artes=aprovar#artes-do-pedido";
+    vi.mocked(storeRequest).mockResolvedValue({ proofs: [proof], editable: true, review: { total: 1, reviewed: 1, approved: 0, ready: true, reviewUrl } });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin/>);
+    fireEvent.click(await screen.findByRole("button", { name: "Solicitar aprovação de todas as artes" }));
+    const modal = screen.getByRole("dialog");
+    fireEvent.change(within(modal).getByLabelText(/Mensagem do editor para o cliente/), { target: { value: "Confira o texto e as cores." } });
+    fireEvent.click(within(modal).getByRole("button", { name: "Salvar mensagem e copiar link sem e-mail" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(reviewUrl));
+    expect(storeRequest).toHaveBeenCalledWith("/admin/proofs", "POST", { action: "share_review", proofs: [{ lineId: proof.lineId, side: "front", revision: proof.revision }], editorMessage: "Confira o texto e as cores." });
+    expect(vi.mocked(storeRequest).mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  it.each([false, true])("displays the persisted editor message as text in the customer view (preview=%s)", async customerPreview => {
+    const editorMessage = 'Confira o verso.\n<script>alert("teste")</script>';
+    vi.mocked(storeRequest).mockResolvedValue({ proofs: [proof], editable: false, editorMessage });
+    render(<CommerceOrderArtworks endpoint="/buyer/proofs" customerPreview={customerPreview}/>);
+    if (!customerPreview) fireEvent.click(screen.getByRole("button", { name: "Minhas artes e aprovação" }));
+    const message = await screen.findByRole("complementary", { name: "Mensagem da equipe sobre as artes" });
+    expect(message.textContent).toContain(editorMessage);
+    expect(message.querySelector("script")).toBeNull();
+  });
   it.each([
     { reviewed: 1, ready: false, notification: null },
     { reviewed: 2, ready: true, notification: { status: "pending", sentAt: null, requestedAt: new Date().toISOString() } },

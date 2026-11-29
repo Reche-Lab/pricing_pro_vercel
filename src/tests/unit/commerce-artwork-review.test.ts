@@ -38,4 +38,10 @@ describe("versioned artwork review batches", () => {
     expect(artworkReviewRequestSchema.safeParse({ ...request, proofs: [{ lineId, side: "other", revision: 2 }] }).success).toBe(false);
     expect(artworkReviewRequestSchema.safeParse({ ...request, proofs: [{ lineId, side: "front" }] }).success).toBe(false);
   });
+  it("trims optional customer messages and limits their length", () => {
+    const request = { action: "request_review", proofs: [{ lineId, side: "front", revision: 2 }] };
+    expect(artworkReviewRequestSchema.parse({ ...request, editorMessage: "  Confira as duas faces.  " }).editorMessage).toBe("Confira as duas faces.");
+    expect(artworkReviewRequestSchema.safeParse({ ...request, editorMessage: "x".repeat(1501) }).success).toBe(false);
+    expect(artworkReviewRequestSchema.safeParse({ ...request, editorMessage: { note: "Inválido" } }).success).toBe(false);
+  });
 });

@@ -10,7 +10,7 @@ import { uploadArtworkObject, deleteArtworkObject, downloadArtworkObject } from 
 import { commerceJson, readCommerceBody } from "./http";
 import { artworkBackgroundColorSchema, type ArtworkFrame } from "@/domain/artwork/framing";
 import { lineArtworkFaces, artworkSideLabel, type ArtworkSide } from "@/domain/commerce/artwork-faces";
-import { artworkReviewRequestSchema, readArtworkReview, requestArtworkReview } from "./order-artwork-review";
+import { artworkReviewRequestSchema, readArtworkEditorMessage, readArtworkReview, requestArtworkReview } from "./order-artwork-review";
 
 export const proofBodySchema = z.object({
   action: z.enum(["source", "prepare", "publish", "approve"]), lineId: z.string().uuid(), revision: z.number().int().positive(),
@@ -53,7 +53,7 @@ export async function readCommerceProofs(request: Request, order: CommerceOrder,
       proofs.push({ lineId: line.id, side: face.side, productionNotes: line.productionNotes, artworkId: proof.artwork_id, revision: proof.revision, reviewedAt: proof.reviewed_at?.toISOString() ?? null, approvedAt: proof.approved_at?.toISOString() ?? null, productionAuthorizedAt: proof.production_authorized_at?.toISOString() ?? null, prepared: Boolean(proof.prepared_path && (admin || proof.published_at)), crop: proof.crop, artworkName: line.artworkName, quantity: line.quantity, product: publicCommerceProduct(product) });
     }
   }
-  return commerceJson({ proofs, ...(admin ? { review: await readArtworkReview(order, rows), canRelease: canRelease && order.payment_status === "paid" && order.payment_environment === "production" } : {}), editable: canEdit && !order.deleted_at && !order.cancelled_at && order.fulfillment_status === "received" && order.payment_status !== "refunded" });
+  return commerceJson({ proofs, editorMessage: await readArtworkEditorMessage(order, rows), ...(admin ? { review: await readArtworkReview(order, rows), canRelease: canRelease && order.payment_status === "paid" && order.payment_environment === "production" } : {}), editable: canEdit && !order.deleted_at && !order.cancelled_at && order.fulfillment_status === "received" && order.payment_status !== "refunded" });
 }
 
 export async function mutateCommerceProof(request: Request, order: CommerceOrder, actorId: string | null, canRelease = false) {
@@ -62,7 +62,7 @@ export async function mutateCommerceProof(request: Request, order: CommerceOrder
   if (actorId && input.action === "approve") throw new CommerceError("A aprovação final deve ser realizada pelo cliente na conta da loja.", 403);
   if ("proofs" in input) {
     if (input.action === "authorize_production" && !canRelease) throw new CommerceError("Seu perfil não pode liberar a produção sem a aprovação do cliente.", 403);
-    return requestArtworkReview(order, actorId!, input.proofs, input.action, input.note);
+    return requestArtworkReview(order, actorId!, input.proofs, input.action, input.note, input.editorMessage);
   }
   if (actorId && !input.note) throw new CommerceError("Informe o motivo ou orientação deste ajuste.");
   const current = (await getPool().query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$4", [order.tenant_id, order.id, input.lineId, input.side])).rows[0];

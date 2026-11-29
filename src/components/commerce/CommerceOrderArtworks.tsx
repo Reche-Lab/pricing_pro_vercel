@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
-import { CheckCircle2, Copy, Eye, ImagePlus, Loader2, Mail, Paintbrush, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { CheckCircle2, Copy, Eye, ImagePlus, Loader2, Mail, MessageSquareText, Paintbrush, RefreshCw, ShieldCheck, X } from "lucide-react";
 import type { CommerceProofView } from "@/services/commerce/order-artworks";
 import type { CommerceArtworkReview } from "@/services/commerce/order-artwork-review";
 import type { ArtworkStudioAsset, ArtworkStudioStep, ArtworkFaceNavigation } from "@/components/quotes/artwork-studio-types";
@@ -18,6 +18,7 @@ export function CommerceOrderArtworks({ endpoint, admin = false, customerPreview
   const [editable, setEditable] = useState(false), [selected, setSelected] = useState<CommerceProofView | null>(null);
   const [selectedStep, setSelectedStep] = useState<ArtworkStudioStep>("crop");
   const [review, setReview] = useState<CommerceArtworkReview | null>(null);
+  const [editorMessage, setEditorMessage] = useState(""), [reviewMessage, setReviewMessage] = useState("");
   const [reviewDialog, setReviewDialog] = useState(false), [previewReady, setPreviewReady] = useState(false);
   const [releaseDialog, setReleaseDialog] = useState(false), [previewDialog, setPreviewDialog] = useState(false), [canRelease, setCanRelease] = useState(false);
   const [releaseNote, setReleaseNote] = useState(""), [releaseAccepted, setReleaseAccepted] = useState(false);
@@ -36,11 +37,11 @@ export function CommerceOrderArtworks({ endpoint, admin = false, customerPreview
     document.body.style.overflow = "hidden"; dialog.current?.focus();
     return () => { document.body.style.overflow = overflow; previous?.focus(); };
   }, [confirming]);
-  async function refresh() { const data = await storeRequest(endpoint); setProofs(data.proofs); setReview(data.review ?? null); setEditable(Boolean(data.editable)); setCanRelease(Boolean(data.canRelease)); if (admin) { window.dispatchEvent(new Event("commerce:orders-updated")); window.dispatchEvent(new Event("commerce:artworks-updated")); } return data; }
+  async function refresh() { const data = await storeRequest(endpoint); setProofs(data.proofs); setReview(data.review ?? null); setEditorMessage(data.editorMessage ?? ""); setEditable(Boolean(data.editable)); setCanRelease(Boolean(data.canRelease)); if (admin) { window.dispatchEvent(new Event("commerce:orders-updated")); window.dispatchEvent(new Event("commerce:artworks-updated")); } return data; }
   useEffect(() => {
     if (!open) return;
     let active = true; setBusy(true);
-    void storeRequest(endpoint).then(data => { if (active) { setProofs(data.proofs); setReview(data.review ?? null); setEditable(Boolean(data.editable)); setCanRelease(Boolean(data.canRelease)); } }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setBusy(false); });
+    void storeRequest(endpoint).then(data => { if (active) { setProofs(data.proofs); setReview(data.review ?? null); setEditorMessage(data.editorMessage ?? ""); setEditable(Boolean(data.editable)); setCanRelease(Boolean(data.canRelease)); } }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [open, endpoint]);
   const proofKey = (proof: CommerceProofView) => `${proof.lineId}:${proof.side ?? "front"}`;
@@ -82,21 +83,22 @@ export function CommerceOrderArtworks({ endpoint, admin = false, customerPreview
   async function sendReviewRequest() {
     setBusy(true); setError("");
     try {
-      const result = await storeRequest(endpoint, "POST", { action: "request_review", proofs: proofs.map(proof => ({ lineId: proof.lineId, side: proof.side ?? "front", revision: proof.revision })) });
+      const result = await storeRequest(endpoint, "POST", { action: "request_review", proofs: proofs.map(proof => ({ lineId: proof.lineId, side: proof.side ?? "front", revision: proof.revision })), ...(reviewMessage.trim() ? { editorMessage: reviewMessage.trim() } : {}) });
       setMessage(result.status === "sent" ? "O convite desta versão já foi enviado ao cliente." : "Convite registrado. O cliente receberá um único e-mail para conferir e aprovar todas as artes.");
       await refresh(); setReviewDialog(false);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível solicitar a aprovação."); }
     finally { setBusy(false); }
   }
   const manifest = () => proofs.map(proof => ({ lineId: proof.lineId, side: proof.side ?? "front", revision: proof.revision }));
-  async function copyReviewLink() {
+  async function copyReviewLink(publicMessage = editorMessage) {
     if (!review?.reviewUrl || busy) return;
     setBusy(true); setError("");
     try {
-      if (editable) await storeRequest(endpoint, "POST", { action: "share_review", proofs: manifest() });
+      if (editable) await storeRequest(endpoint, "POST", { action: "share_review", proofs: manifest(), ...(publicMessage.trim() ? { editorMessage: publicMessage.trim() } : {}) });
       const data = await refresh(); const link = data.review?.reviewUrl ?? review.reviewUrl;
       try { await navigator.clipboard.writeText(link); setMessage("Link copiado. O cliente deverá entrar na conta usada na compra para aprovar as artes. Nenhum e-mail foi enviado."); }
       catch { setMessage("O link está no campo abaixo. Selecione e copie para enviar ao cliente."); }
+      setReviewDialog(false);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível preparar o link."); }
     finally { setBusy(false); }
   }
@@ -109,12 +111,13 @@ export function CommerceOrderArtworks({ endpoint, admin = false, customerPreview
         {editable && canRelease && review && review.total > 0 ? <button type="button" disabled={busy || review.reviewed < review.total} onClick={() => { setReleaseNote(""); setReleaseAccepted(false); setError(""); setReleaseDialog(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 text-sm text-amber-200 disabled:opacity-40"><ShieldCheck size={16}/>Produzir sem aguardar o cliente</button> : null}
       </div>{review?.reviewUrl ? <label className="grid min-w-0 gap-1 text-xs opacity-70">Link do cliente<input aria-label="Link de aprovação do cliente" readOnly value={review.reviewUrl} onFocus={event => event.target.select()} className="min-h-10 w-full min-w-0 rounded-md border border-current/20 bg-transparent px-3 text-xs"/></label> : null}</div> : null}
       {customerPreview ? <p role="status" className="text-sm text-amber-200">Prévia somente leitura. As artes e os demonstrativos abaixo são os publicados para o cliente.</p> : null}
+      {editorMessage ? <aside aria-label="Mensagem da equipe sobre as artes" className="min-w-0 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-4"><h3 className="flex items-center gap-2 text-sm font-semibold"><MessageSquareText size={17} className="shrink-0"/>Mensagem da equipe sobre as artes</h3><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{editorMessage}</p></aside> : null}
       {admin && review?.released === review?.total && review && review.total > 0 && review.approved < review.total ? <p role="status" className="flex items-center gap-2 text-sm text-emerald-300"><ShieldCheck size={17}/>Artes liberadas internamente. A produção segue sem aguardar a devolutiva do cliente.</p> : null}
       {admin && review && review.total > 0 && !(review.released === review.total && review.approved < review.total) ? <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-current/20 bg-current/5 p-3">
         <div className="min-w-0"><p className="flex items-center gap-2 text-sm font-semibold">{review.approved === review.total ? <CheckCircle2 size={17} className="text-emerald-500" /> : <Mail size={17} />} {review.approved === review.total ? "Todas as artes aprovadas pelo cliente" : "Aprovação do conjunto de artes"}</p><p className="mt-1 text-xs opacity-70">{review.reviewed} de {review.total} {review.total === 1 ? "face revisada" : "faces revisadas"} · {review.approved} {review.approved === 1 ? "aprovada pelo cliente" : "aprovadas pelo cliente"}</p>
           <p className="mt-1 text-xs opacity-70">{review.approved === review.total ? "Artes conferidas pelo cliente. As demais condições do pedido continuam sendo verificadas." : review.blockedReason ?? (review.notification?.status === "sent" ? "Convite enviado. Aguardando a conferência do cliente." : notified ? "Convite na fila de envio. Nenhum e-mail duplicado será criado." : review.notification?.status === "failed" ? "O envio falhou. Você pode tentar novamente." : review.ready ? "Tudo revisado. Envie um único convite para o cliente conferir o conjunto." : "Conclua a revisão de cada arte antes de avisar o cliente.")}</p>
         </div>
-        {review.approved < review.total ? <button type="button" disabled={busy || !editable || !review.ready || Boolean(notified)} onClick={() => { setError(""); setReviewDialog(true); }} className="inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-emerald-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-45"><Mail size={16} className="shrink-0" />{review.notification?.status === "sent" ? "Convite enviado" : notified ? "Envio solicitado" : review.notification?.status === "failed" ? "Tentar enviar novamente" : "Solicitar aprovação de todas as artes"}</button> : null}
+        {review.approved < review.total ? <button type="button" disabled={busy || !editable || !review.ready || Boolean(notified)} onClick={() => { setError(""); setReviewMessage(editorMessage); setReviewDialog(true); }} className="inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-emerald-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-45"><Mail size={16} className="shrink-0" />{review.notification?.status === "sent" ? "Convite enviado" : notified ? "Envio solicitado" : review.notification?.status === "failed" ? "Tentar enviar novamente" : "Solicitar aprovação de todas as artes"}</button> : null}
       </div> : null}
       {admin ? editable ? <div className="space-y-2"><label className="grid gap-1 text-sm">Orientação / motivo do ajuste<input className="min-h-10 min-w-0 rounded-md border border-current/25 bg-transparent px-3" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label><p className="text-xs leading-5 text-amber-200">Os ajustes preservam o original e exigem nova aprovação do cliente. Concluir uma revisão interna não envia e-mail: use o convite acima quando todas estiverem prontas.</p></div> : <p className="text-xs text-zinc-400">Consulta das artes. A edição depende do seu perfil e fica bloqueada após o início da produção.</p> : <p className="text-sm opacity-70">Artes enviadas à equipe ficam aguardando a revisão do conjunto. Confira o produto, frente e verso, antes de aprovar a impressão.</p>}
       <button title="Atualizar provas" aria-label="Atualizar provas" type="button" className="grid h-10 w-10 place-items-center rounded-md border border-current/25" disabled={busy} onClick={() => { setError(""); void refresh().catch(e => setError(e.message)); }}>{busy ? <Loader2 size={17} className="animate-spin" /> : <RefreshCw size={17} />}</button>
@@ -163,7 +166,7 @@ export function CommerceOrderArtworks({ endpoint, admin = false, customerPreview
     {confirm || reviewDialog ? createPortal(<div className="fixed inset-0 z-[140] grid place-items-center overflow-y-auto bg-black/75 p-3 sm:p-4"><div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="approve-order-art" onKeyDown={e => {
       if (e.key === "Escape" && !busy) { e.stopPropagation(); setConfirm(null); setReviewDialog(false); }
       if (e.key === "Tab") {
-        const buttons = Array.from(dialog.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []);
+        const buttons = Array.from(dialog.current?.querySelectorAll<HTMLElement>("button:not([disabled]),textarea:not([disabled])") ?? []);
         const first = buttons[0], last = buttons[buttons.length - 1];
         if (!first) { e.preventDefault(); return; }
         if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { e.preventDefault(); last?.focus(); }
@@ -171,6 +174,12 @@ export function CommerceOrderArtworks({ endpoint, admin = false, customerPreview
       }
     }} className="max-h-[94dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-lg border border-zinc-700 bg-zinc-950 p-4 text-zinc-100 outline-none sm:p-5"><div className="flex items-start justify-between gap-3"><h2 id="approve-order-art" className="font-semibold">{confirm ? "Aprovar arte para impressão" : "Solicitar aprovação das artes"}</h2><button aria-label="Fechar confirmação" disabled={busy} type="button" className="rounded-md p-1.5 hover:bg-zinc-800" onClick={() => { setConfirm(null); setReviewDialog(false); }}><X size={18}/></button></div>
       {confirm ? <><p className="my-3 text-sm leading-6">Confirma os textos, as cores e o enquadramento da versão {confirm.revision} de {confirm.artworkName || confirm.product.name}? A produção usará exatamente esta versão.</p>{productPreview(confirm, url(confirm, "prepared"), { onRenderReady: () => setPreviewReady(true), onRenderError: message => { setPreviewReady(false); setError(message); } })}</> : <div className="mt-3 space-y-3 text-sm leading-6"><p>A equipe concluiu a revisão de {review?.total} {review?.total === 1 ? "face" : "faces"}. O cliente receberá <strong>um único e-mail</strong> para conferir o conjunto, visualizar os produtos frente e verso e aprovar cada arte.</p><p className="break-words rounded-md border border-zinc-700 bg-zinc-900 p-3"><span className="block text-xs text-zinc-400">Enviar para</span>{review?.recipientEmail ?? "E-mail cadastrado na conta do cliente"}</p><p className="text-xs text-zinc-400">A revisão interna não substitui a aprovação do cliente. A produção continua bloqueada até todas as artes estarem aprovadas.</p></div>}
+      {reviewDialog ? <div className="mt-4 grid min-w-0 gap-2">
+        <label htmlFor="artwork-review-editor-message" className="text-sm font-medium">Mensagem do editor para o cliente <span className="text-xs font-normal text-zinc-400">(opcional)</span></label>
+        <textarea id="artwork-review-editor-message" aria-describedby="artwork-review-editor-message-help" rows={4} maxLength={1500} disabled={busy} value={reviewMessage} onChange={event => setReviewMessage(event.target.value)} placeholder="Ex.: Ajustamos o fundo e centralizamos a sua marca. Confira os textos e o verso antes de aprovar." className="min-h-28 w-full min-w-0 resize-y rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm leading-6 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 disabled:opacity-50"/>
+        <div className="flex items-start justify-between gap-3 text-xs text-zinc-400"><p id="artwork-review-editor-message-help">A mensagem ficará na tela de aprovação e, se enviar o convite, também no e-mail.</p><span className="shrink-0 tabular-nums">{reviewMessage.length}/1500</span></div>
+        {review?.reviewUrl ? <button type="button" disabled={busy} onClick={() => void copyReviewLink(reviewMessage)} className="mt-1 inline-flex min-h-10 items-center justify-center gap-2 justify-self-start rounded-md border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-900 disabled:opacity-45"><Copy size={16} className="shrink-0"/>Salvar mensagem e copiar link sem e-mail</button> : null}
+      </div> : null}
       {error ? <p role="alert" className="mt-3 text-sm text-rose-200">{error}</p> : null}
       <div className="sticky -bottom-4 mt-5 flex flex-wrap justify-end gap-2 border-t border-zinc-800 bg-zinc-950 py-3 sm:-bottom-5"><button type="button" disabled={busy} className="min-h-10 rounded-md border border-zinc-700 px-3" onClick={() => { setConfirm(null); setReviewDialog(false); }}>{confirm ? "Voltar à revisão" : "Agora não"}</button><button type="button" disabled={busy || Boolean(confirm && !previewReady)} className="inline-flex min-h-10 items-center gap-2 rounded-md bg-emerald-400 px-4 text-zinc-950 disabled:opacity-45" onClick={() => { if (!confirm) { void sendReviewRequest(); return; } current.current = confirm; setBusy(true); void mutate("approve").then(() => { setMessage("Arte aprovada para impressão."); setConfirm(null); }).catch(e => setError(e.message)).finally(() => setBusy(false)); }}>{busy ? <Loader2 size={16} className="animate-spin"/> : confirm ? <CheckCircle2 size={16}/> : <Mail size={16}/>} {confirm ? busy ? "Aprovando..." : "Confirmar aprovação" : busy ? "Solicitando..." : "Enviar convite ao cliente"}</button></div></div></div>, document.body) : null}
   </section>;
