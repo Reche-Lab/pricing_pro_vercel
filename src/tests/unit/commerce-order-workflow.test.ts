@@ -19,6 +19,8 @@ describe("commerce production workflow", () => {
   it("humanizes events without displaying raw integration names", () => {
     expect(orderEventLabel("artwork.source")).toBe("Arte ajustada pela equipe");
     expect(orderEventLabel("artwork.approve")).toBe("Arte aprovada pelo cliente");
+    expect(orderEventLabel("artwork.reviewed")).toBe("Arte revisada internamente pela equipe");
+    expect(orderEventLabel("artwork.review_requested")).toBe("Convite para aprovar o conjunto de artes solicitado");
     expect(orderEventLabel("order.created")).toBe("Compra recebida");
     expect(orderEventLabel("unknown.event")).toBe("Pedido atualizado");
   });

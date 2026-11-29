@@ -5,7 +5,12 @@ import { CommerceOrderArtworks } from "@/components/commerce/CommerceOrderArtwor
 import { StoreArtworkTools } from "@/components/commerce/StoreArtworkTools";
 import { storeRequest } from "@/components/commerce/store-http";
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
-vi.mock("@/components/commerce/StoreProductMockup", () => ({ StoreProductMockup: () => <div>Prévia do acabamento</div> }));
+const mockup = vi.hoisted(() => ({ failBack: false }));
+vi.mock("@/components/commerce/StoreProductMockup", () => ({ StoreProductMockup: ({ fixedSide, onRenderReady, onRenderError }: { fixedSide?: string; onRenderReady?: () => void; onRenderError?: (message: string) => void }) => {
+  const loaded = React.useRef(() => mockup.failBack && fixedSide === "back" ? onRenderError?.("Não foi possível carregar o verso.") : onRenderReady?.());
+  React.useEffect(() => { loaded.current(); }, []);
+  return <div>Prévia do acabamento · {fixedSide}</div>;
+} }));
 vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn() }));
 const product = {
   id: "8c82b392-f45e-4c87-82d1-c0c3eea5da14", name: "Botton", description: "", category: "", imageUrl: "",
@@ -16,8 +21,40 @@ const product = {
 };
 const proof = { product, lineId: crypto.randomUUID(), revision: 3, prepared: true, approvedAt: null, crop: null, quantity: 10, artworkName: "Logo da empresa" };
 beforeEach(() => vi.stubGlobal("React", React));
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); mockup.failBack = false; });
 describe("store preparation and proof approval", () => {
+  it("offers one explicit invitation for the complete reviewed set, with confirmation and no automatic email", async () => {
+    const second = { ...proof, lineId: crypto.randomUUID(), artworkName: "Segunda arte", reviewedAt: new Date().toISOString() };
+    const review = { total: 2, reviewed: 2, approved: 0, ready: true, recipientEmail: "cliente@example.test", blockedReason: null, notification: null };
+    vi.mocked(storeRequest).mockImplementation(async (_url, method) => method === "POST" ? { status: "pending" } : { proofs: [{ ...proof, reviewedAt: second.reviewedAt }, second], editable: true, review });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin />);
+    const button = await screen.findByRole("button", { name: "Solicitar aprovação de todas as artes" });
+    expect(button).toBeEnabled(); expect(vi.mocked(storeRequest).mock.calls.some(([, method]) => method === "POST")).toBe(false);
+    fireEvent.click(button);
+    expect(screen.getByRole("dialog")).toHaveTextContent("um único e-mail");
+    expect(screen.getByRole("dialog")).toHaveTextContent("cliente@example.test");
+    fireEvent.click(screen.getByRole("button", { name: "Enviar convite ao cliente" }));
+    await screen.findByText(/Convite registrado/);
+    expect(storeRequest).toHaveBeenCalledWith("/admin/proofs", "POST", { action: "request_review", proofs: [proof, second].map(item => ({ lineId: item.lineId, side: "front", revision: item.revision })) });
+  });
+  it.each([
+    { reviewed: 1, ready: false, notification: null },
+    { reviewed: 2, ready: true, notification: { status: "pending", sentAt: null, requestedAt: new Date().toISOString() } },
+    { reviewed: 2, ready: true, notification: { status: "sent", sentAt: new Date().toISOString(), requestedAt: new Date().toISOString() } },
+  ])("blocks incomplete reviews or duplicate invitations (%j)", async state => {
+    vi.mocked(storeRequest).mockResolvedValue({ proofs: [proof], editable: true, review: { total: 2, approved: 0, recipientEmail: "cliente@example.test", blockedReason: null, ...state } });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin />);
+    const label = state.notification?.status === "sent" ? "Convite enviado" : state.notification ? "Envio solicitado" : "Solicitar aprovação de todas as artes";
+    expect(await screen.findByRole("button", { name: label })).toBeDisabled();
+  });
+  it("keeps invitation errors visible in the modal and does not claim delivery succeeded", async () => {
+    vi.mocked(storeRequest).mockImplementation(async (_url, method) => { if (method === "POST") throw new Error("As artes mudaram."); return { proofs: [proof], editable: true, review: { total: 1, reviewed: 1, approved: 0, ready: true, notification: null } }; });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin />);
+    fireEvent.click(await screen.findByRole("button", { name: "Solicitar aprovação de todas as artes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar convite ao cliente" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("As artes mudaram."));
+    expect(screen.queryByText(/Convite registrado/)).not.toBeInTheDocument();
+  });
   it.each(["Ground Shop", "Outra loja"])("names %s in staff preparation without changing the selection behavior", async (storeName) => {
     const change = vi.fn();
     render(<StoreArtworkTools slug="shop" storeName={storeName} product={product} artworks={[]} preparation="team" onPreparationChange={change} onSelect={vi.fn()} onRefresh={vi.fn()} />);
@@ -48,6 +85,17 @@ describe("store preparation and proof approval", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirmar aprovação" }));
     await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("A prova mudou."));
     expect(screen.queryByText("Arte aprovada para impressão.")).not.toBeInTheDocument();
+  });
+  it("does not approve when the back of the finished product fails to render", async () => {
+    mockup.failBack = true;
+    vi.mocked(storeRequest).mockResolvedValue({ proofs: [proof], editable: true });
+    render(<CommerceOrderArtworks endpoint="/proofs" />);
+    fireEvent.click(screen.getByRole("button", { name: "Minhas artes e aprovação" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Visualizar prova" }));
+    fireEvent.click(screen.getByRole("button", { name: "Revisar e aprovar esta versão" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Não foi possível carregar o verso.");
+    expect(screen.getByRole("button", { name: "Confirmar aprovação" })).toBeDisabled();
+    expect(vi.mocked(storeRequest).mock.calls.some(([, method]) => method === "POST")).toBe(false);
   });
   it("offers repeating or independent back artwork and persists production instructions", async () => {
     const front = { id: crypto.randomUUID(), product_id: product.id, file_name: "frente.png", approved_at: null };

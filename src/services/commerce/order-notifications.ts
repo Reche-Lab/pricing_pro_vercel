@@ -31,7 +31,7 @@ const copy: Record<string, [string, string]> = {
   "shipping.posted": ["Pedido enviado", "Seu pedido foi postado. Acompanhe a entrega pelos detalhes abaixo ou pela sua conta."],
   "fulfillment.completed": ["Pedido concluído", "Seu pedido foi retirado na loja. Obrigado por comprar conosco!"],
   "shipping.delivered": ["Pedido entregue", "A transportadora informou que seu pedido foi entregue. Obrigado por comprar conosco!"],
-  "artwork.publish": ["Arte pronta para aprovação", "Uma prova da sua arte está disponível. Acesse seu pedido para revisar e aprovar antes da produção."],
+  "artwork.review_requested": ["Suas artes estão prontas para aprovação", "A equipe concluiu a revisão das artes do seu pedido. Confira a simulação dos produtos, frente e verso, e aprove cada arte para liberar a produção."],
   "shipping.exception": ["Atualização sobre a entrega", "A transportadora informou uma ocorrência na entrega. Confira o rastreamento ou entre em contato com a loja pelo seu pedido."],
   "shipping.tracking_available": ["Rastreamento disponível", "O rastreamento do seu pedido está disponível. Consulte os detalhes abaixo ou acesse seu pedido."],
 };
@@ -120,7 +120,7 @@ function skipReason(job: Notification, state: DeliveryState | undefined) {
   if (job.event_type === "payment.refunded") return state.payment_status === "refunded" ? null : "superseded";
   if (state.payment_status === "refunded") return "superseded";
   if (job.event_type === "payment.paid" && state.payment_status !== "paid") return "superseded";
-  if (job.event_type === "artwork.publish" && !state.proof_ready) return "superseded";
+  if (job.event_type === "artwork.review_requested" && !state.proof_ready) return "superseded";
   if (job.event_type === "fulfillment.production" && state.fulfillment_status !== "production") return "superseded";
   if (["fulfillment.shipped", "shipping.posted"].includes(job.event_type)) {
     if (state.fulfillment_status === "completed" || state.shipment_status === "delivered") return "superseded";
@@ -145,12 +145,15 @@ async function deliveryState(job: Notification) {
     sh.status as shipment_status,coalesce(sh.service_name,o.snapshot->'shippingOption'->>'name') as service_name,sh.tracking_code,sh.tracking_url,
     coalesce((select jsonb_agg(jsonb_build_object('code',sp.tracking_code,'url',sp.tracking_url) order by sp.parcel_index)
       from commerce_order_shipment_parcels sp where sp.tenant_id=o.tenant_id and sp.shipment_id=sh.id),'[]'::jsonb) as tracking_parcels,
-    exists(select 1 from commerce_artwork_proofs p
-      join commerce_order_events e on e.id=n.source_event_id and e.tenant_id=p.tenant_id and e.order_id=p.order_id
-      where p.tenant_id=o.tenant_id and p.order_id=o.id and p.line_id::text=lower(e.metadata->>'lineId')
-        and p.side=coalesce(e.metadata->>'side','front')
-        and p.revision::text=e.metadata->>'revision' and p.published_at is not null
-        and p.prepared_path is not null and p.approved_at is null) as proof_ready
+    exists(select 1 from commerce_order_events e
+      where e.id=n.source_event_id and e.tenant_id=o.tenant_id and e.order_id=o.id and e.type='artwork.review_requested'
+        and jsonb_typeof(e.metadata->'proofs')='array' and e.metadata->'proofs' <> '[]'::jsonb
+        and e.metadata->'proofs'=coalesce((select jsonb_agg(jsonb_build_object('lineId',p.line_id,'side',p.side,'revision',p.revision)
+          order by p.line_id::text collate "C",p.side collate "C") from commerce_artwork_proofs p
+          where p.tenant_id=o.tenant_id and p.order_id=o.id),'[]'::jsonb)
+        and not exists(select 1 from commerce_artwork_proofs p where p.tenant_id=o.tenant_id and p.order_id=o.id
+          and (p.prepared_path is null or p.published_at is null or (p.reviewed_at is null and p.approved_at is null)))
+        and exists(select 1 from commerce_artwork_proofs p where p.tenant_id=o.tenant_id and p.order_id=o.id and p.approved_at is null)) as proof_ready
     from commerce_order_notifications n
     join commerce_orders o on o.tenant_id=n.tenant_id and o.id=n.order_id
     join commerce_stores s on s.tenant_id=o.tenant_id
@@ -181,7 +184,7 @@ async function deliver(job: Notification) {
   try {
     const base = commerceStoreUrl(state.slug);
     storeUrl = base;
-    orderUrl = `${base}/pedidos/${encodeURIComponent(job.order_id)}`;
+    orderUrl = `${base}/pedidos/${encodeURIComponent(job.order_id)}${job.event_type === "artwork.review_requested" ? "?artes=aprovar#artes-do-pedido" : ""}`;
     if (!httpsUrl(orderUrl)) throw new Error("Unsafe store URL");
   } catch {
     await settle(job, job.attempts >= MAX_ATTEMPTS ? "failed" : "pending", "store_url_unavailable"); return;
@@ -196,7 +199,7 @@ async function deliver(job: Notification) {
   const store = state.store_name || "Sua loja";
   const orderCode = job.order_id.slice(0, 8).toUpperCase();
   const greeting = `Olá, ${state.customer_name}.`;
-  const actionLabel = job.event_type === "artwork.publish" ? "Revisar e aprovar arte" : "Acompanhar pedido";
+  const actionLabel = job.event_type === "artwork.review_requested" ? "Conferir e aprovar minhas artes" : "Acompanhar pedido";
   const summary = orderSummary(state, orderCode);
   const content = renderTransactionalEmail({
     brand: { name: store, url: storeUrl, logoUrl: state.logo_url, accent: state.accent, contactEmail: state.contact_email, contactPhone: state.contact_phone },
@@ -204,7 +207,7 @@ async function deliver(job: Notification) {
     facts: [...(summary ? [] : [{ label: "Pedido", value: `#${orderCode}` }]), { label: "Pagamento", value: state.payment_status === "paid" ? "Confirmado" : state.payment_status === "refunded" ? "Estornado" : "Aguardando confirmação" }],
     summary, sections: deliverySections(state, !["fulfillment.completed", "shipping.delivered", "payment.refunded"].includes(job.event_type)), tracking,
     action: { label: actionLabel, url: orderUrl },
-    notice: job.event_type === "payment.paid" ? "Se houver artes para aprovação, revise-as na sua conta para liberar a produção. Acompanhe as próximas etapas pelo pedido." : job.event_type === "artwork.publish" ? "Confira o enquadramento e os detalhes da arte antes de aprovar. A aprovação libera a preparação para produção." : undefined,
+    notice: job.event_type === "payment.paid" ? "Se houver artes para aprovação, revise-as na sua conta para liberar a produção. Acompanhe as próximas etapas pelo pedido." : job.event_type === "artwork.review_requested" ? "Confira textos, cores, enquadramento e as duas faces do produto. A produção será liberada somente após a sua aprovação de todas as artes." : undefined,
     footerNote: "Você recebeu esta mensagem por uma atualização do seu pedido. Para conferir os dados ou falar com a loja, acesse sua conta pelo site oficial.",
   });
   // Message-ID allows correlation across transports, not provider idempotency.

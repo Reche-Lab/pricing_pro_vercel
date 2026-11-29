@@ -172,7 +172,8 @@ describe("transactional order email delivery", () => {
     ["order.created", {}, true], ["payment.paid", { payment_status: "pending" }, false],
     ["payment.refunded", { payment_status: "refunded" }, true], ["payment.refunded", {}, false],
     ["fulfillment.production", { fulfillment_status: "production" }, true], ["fulfillment.production", {}, false],
-    ["artwork.publish", { proof_ready: true }, true], ["artwork.publish", { proof_ready: false }, false],
+    ["artwork.review_requested", { proof_ready: true }, true], ["artwork.review_requested", { proof_ready: false }, false],
+    ["artwork.publish", { proof_ready: true }, false],
     ["shipping.delivered", { shipment_status: "delivered" }, true], ["shipping.delivered", {}, false],
     ["fulfillment.completed", { fulfillment_status: "completed" }, true],
     ["shipping.exception", { shipment_status: "exception" }, true], ["shipping.exception", {}, false],
@@ -187,15 +188,18 @@ describe("transactional order email delivery", () => {
   });
 
   it("does not put shipping details in payment or artwork emails", async () => {
-    jobs[0].event_type = "artwork.publish";
+    jobs[0].event_type = "artwork.review_requested";
     await processCommerceOrderNotifications();
     expect(vi.mocked(sendStoreEmail).mock.calls[0][1].html).not.toContain("Rastrear entrega");
     expect(vi.mocked(sendStoreEmail).mock.calls[0][1].text).not.toContain(liveState.tracking_code);
+    expect(vi.mocked(sendStoreEmail).mock.calls[0][1].text).toContain("frente e verso");
+    expect(vi.mocked(sendStoreEmail).mock.calls[0][1].text).toContain("?artes=aprovar#artes-do-pedido");
+    expect(vi.mocked(sendStoreEmail).mock.calls[0][1].subject).toContain("Suas artes estão prontas para aprovação");
   });
 
   it.each([
     ["order.created", "próximas"], ["payment.refunded", "instituição"],
-    ["fulfillment.production", "produção"], ["artwork.publish", "aprovação"],
+    ["fulfillment.production", "produção"], ["artwork.review_requested", "aprovação"],
     ["shipping.exception", "ocorrência"], ["shipping.tracking_available", "disponível"],
   ])("preserves Portuguese accents in %s", async (type, word) => {
     jobs[0].event_type = type;
@@ -377,6 +381,15 @@ describe("post-response notification scheduling", () => {
 });
 
 describe("notification outbox migration contract", () => {
+  it("notifies only explicitly requested versioned batches and suppresses queued individual invitations", () => {
+    const batch = readFileSync("supabase/migrations/0088_commerce_artwork_review_batches.sql", "utf8");
+    expect(batch).toContain("reviewed_at timestamptz");
+    expect(batch).toContain("where event_type='artwork.publish'");
+    expect(batch).toContain("last_error_code='manual_review_required'");
+    expect(batch).toContain("new.type='artwork.review_requested'");
+    expect(batch).toContain("new.metadata->>'batchKey'");
+    expect(batch).not.toContain("new.type='artwork.publish'");
+  });
   const sql = readFileSync("supabase/migrations/0084_commerce_order_notifications.sql", "utf8");
   it("denies browser writes, scopes diagnostics and enforces tenant/order event uniqueness", () => {
     expect(sql).toContain("enable row level security");

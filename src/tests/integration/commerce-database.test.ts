@@ -49,6 +49,9 @@ import { emptyContact } from "@/domain/commerce/checkout-draft";
 import { generateBuyerQuotePdf } from "@/services/pdf/commerce-buyer-quote-pdf";
 import { changePendingOrder } from "@/services/commerce/pending-order";
 import * as imposition from "@/services/artwork/imposition";
+import { processCommerceOrderNotifications } from "@/services/commerce/order-notifications";
+import { sendStoreEmail } from "@/services/email/store-email";
+vi.mock("@/services/email/store-email", () => ({ sendStoreEmail: vi.fn(async () => ({ sent: true, provider: "test", message: "accepted" })) }));
 vi.mock("@/lib/auth/session", () => ({ getCurrentSession: vi.fn() }));
 const objects = vi.hoisted(() => new Map<string, { bytes: Uint8Array; contentType: string }>());
 vi.mock("@/services/storage/artwork-storage", async importOriginal => ({
@@ -65,6 +68,10 @@ describe.skipIf(!url)("commerce isolated Postgres integration", () => {
   let variantId: string;
   let otherTenant: string;
   let published: StoreAdminInput;
+  async function inviteFor(order: Awaited<ReturnType<typeof authorizedCommerceOrder>>, proofs?: Array<{ lineId: string; side: string; revision: number }>, actor: string | null = actorId) {
+    const manifest = proofs ?? (await getPool().query("select line_id as \"lineId\",side,revision from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [order.tenant_id, order.id])).rows;
+    return mutateCommerceProof(new Request("https://store.test/proofs", { method: "POST", body: JSON.stringify({ action: "request_review", proofs: manifest }) }), order, actor);
+  }
   beforeAll(async () => {
     if (
       !url ||
@@ -430,6 +437,8 @@ describe.skipIf(!url)("commerce isolated Postgres integration", () => {
     expect(view.proofs[0].crop.backgroundColor).toBe("#247a9f");
     await expect(readCommerceProofs(new Request(`https://store.test/proofs?lineId=${line.id}&asset=source`), order)).rejects.toMatchObject({ status: 409 });
     await mutate("publish", 2);
+    await expect(readCommerceProofs(new Request(`https://store.test/proofs?lineId=${line.id}&asset=prepared`), order)).rejects.toMatchObject({ status: 409 });
+    await inviteFor(order);
     expect((await readCommerceProofs(new Request(`https://store.test/proofs?lineId=${line.id}&asset=prepared`), order)).status).toBe(200);
     await expect(mutate("approve", 1, null)).rejects.toMatchObject({ status: 409 });
     await mutate("approve", 2, null);
@@ -454,6 +463,59 @@ describe.skipIf(!url)("commerce isolated Postgres integration", () => {
     const client = await getPool().connect();
     try { await client.query("set role anon"); await expect(client.query("select * from commerce_artwork_proofs")).rejects.toMatchObject({ code: "42501" }); }
     finally { await client.query("reset role"); client.release(); }
+  });
+  it("requests a single complete review batch, fences stale invitations and keeps customer approval mandatory", async () => {
+    vi.stubEnv("APP_URL", "https://panel.example.test");
+    const pool = getPool();
+    const original = (await pool.query("select * from commerce_orders where tenant_id=$1 and snapshot->'customer'->>'email'='proof-buyer@example.test' limit 1", [tenantId])).rows[0];
+    const source = (await pool.query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2 limit 1", [tenantId, original.id])).rows[0];
+    const { session } = await createBuyerSession(tenantId);
+    const lines = [0, 1].map(index => ({ ...original.snapshot.lines[0], id: crypto.randomUUID(), artworkName: `Arte ${index + 1}` }));
+    const snapshot = { ...original.snapshot, lines, items: [...original.snapshot.items, ...original.snapshot.items] };
+    const created = (await pool.query(`insert into commerce_orders(tenant_id,customer_id,session_id,cart_revision,snapshot,subtotal_cents,shipping_cents,total_cents,provider)
+      values($1,$2,$3,0,$4,$5,0,$5,'manual') returning *`, [tenantId, original.customer_id, session.id, JSON.stringify(snapshot), original.subtotal_cents * 2])).rows[0];
+    for (const line of lines) await pool.query(`insert into commerce_artwork_proofs(tenant_id,order_id,line_id,artwork_id,source_path,prepared_path,crop)
+      values($1,$2,$3,$4,$5,$6,$7)`, [tenantId, created.id, line.id, source.artwork_id, source.source_path, source.prepared_path, source.crop]);
+    const order = await authorizedCommerceOrder(tenantId, created.id, original.customer_id);
+    const change = (index: number, action: string, revision = 1, actor: string | null = actorId) => mutateCommerceProof(new Request("https://store.test/proofs", { method: "POST", body: JSON.stringify({ action, lineId: lines[index].id, side: "front", revision, ...(actor ? { note: "Conferência da equipe de produção." } : {}) }) }), order, actor);
+    await expect(inviteFor(order)).rejects.toMatchObject({ status: 409 });
+    await change(0, "publish");
+    expect((await (await readCommerceProofs(new Request("https://store.test/proofs"), order, true)).json()).review).toMatchObject({ reviewed: 1, total: 2, ready: false });
+    expect((await pool.query("select count(*)::integer as count from commerce_order_notifications where order_id=$1 and event_type like 'artwork.%'", [order.id])).rows[0].count).toBe(0);
+    await expect(inviteFor(order)).rejects.toMatchObject({ status: 409 });
+    await change(1, "publish");
+    await pool.query("update commerce_orders set payment_environment='test' where id=$1", [order.id]);
+    await expect(inviteFor(order)).rejects.toMatchObject({ status: 409 });
+    await pool.query("update commerce_orders set payment_environment='production' where id=$1", [order.id]);
+    const oldManifest = lines.map(line => ({ lineId: line.id, side: "front", revision: 1 }));
+    await expect(inviteFor(order, oldManifest.slice(0, 1))).rejects.toMatchObject({ status: 409 });
+    await expect(inviteFor(order, oldManifest, null)).rejects.toMatchObject({ status: 403 });
+    const requests = await Promise.all([inviteFor(order), inviteFor(order)]);
+    const responses = await Promise.all(requests.map(response => response.json()));
+    expect(responses.map(response => response.alreadyRequested).sort()).toEqual([false, true]);
+    expect((await pool.query("select count(*)::integer as count from commerce_order_notifications where order_id=$1 and event_type='artwork.review_requested'", [order.id])).rows[0].count).toBe(1);
+    await expect(assertCommerceProofsReady(pool, order)).rejects.toMatchObject({ status: 409 });
+    await pool.query("update commerce_order_notifications set status='skipped' where order_id=$1 and event_type<>'artwork.review_requested'", [order.id]);
+    await change(0, "prepare");
+    await expect(change(1, "approve", 1, null)).rejects.toMatchObject({ status: 409 });
+    vi.mocked(sendStoreEmail).mockClear();
+    await processCommerceOrderNotifications(tenantId, 5, order.id);
+    expect(sendStoreEmail).not.toHaveBeenCalled();
+    expect((await pool.query("select status from commerce_order_notifications where order_id=$1 and event_type='artwork.review_requested'", [order.id])).rows[0].status).toBe("skipped");
+    await change(0, "publish", 2);
+    await expect(inviteFor(order, oldManifest)).rejects.toMatchObject({ status: 409 });
+    await inviteFor(order);
+    await pool.query("update commerce_order_notifications set status='failed',attempts=5,last_error_code='smtp_unavailable' where order_id=$1 and status='pending' and event_type='artwork.review_requested'", [order.id]);
+    expect(await (await inviteFor(order)).json()).toMatchObject({ alreadyRequested: false, status: "pending" });
+    expect((await pool.query("select count(*)::integer as count from commerce_order_notifications where order_id=$1 and event_type='artwork.review_requested'", [order.id])).rows[0].count).toBe(2);
+    await processCommerceOrderNotifications(tenantId, 5, order.id);
+    expect(sendStoreEmail).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendStoreEmail).mock.calls[0][1].text).toContain("frente e verso");
+    expect(vi.mocked(sendStoreEmail).mock.calls[0][1].text).toContain("?artes=aprovar#artes-do-pedido");
+    expect(await (await inviteFor(order)).json()).toMatchObject({ alreadyRequested: true, status: "sent" });
+    await change(0, "approve", 2, null); await change(1, "approve", 1, null);
+    await assertCommerceProofsReady(pool, order);
+    await expect(inviteFor(order)).rejects.toMatchObject({ status: 409 });
   });
   it.each([false, true])("persists double-sided instructions, validates both artworks and prints six faces for three units (different back: %s)", async differentBack => {
     const previousProduct = (await commerceProducts(tenantId))[0];
@@ -493,7 +555,7 @@ describe.skipIf(!url)("commerce isolated Postgres integration", () => {
       const frontProof = (await getPool().query("select revision,approved_at from commerce_artwork_proofs where tenant_id=$1 and order_id=$2 and side='front'", [tenantId, order.id])).rows[0];
       expect(frontProof.revision).toBe(1); expect(frontProof.approved_at).toBeTruthy();
       await expect(assertCommerceProofsReady(getPool(), order)).rejects.toMatchObject({ status: 409 });
-      await action("publish", 2, actorId); await action("approve", 2, null);
+      await action("publish", 2, actorId); await inviteFor(order); await action("approve", 2, null);
       await assertCommerceProofsReady(getPool(), order);
       expect(await getOrderWorkspaceItem(tenantId, actorId, order.id)).toMatchObject({ required_artworks: 2, prepared_artworks: 2, approved_artworks: 2 });
       await getPool().query("update commerce_orders set payment_status='paid' where id=$1", [order.id]);

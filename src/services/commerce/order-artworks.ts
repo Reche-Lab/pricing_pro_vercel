@@ -10,6 +10,7 @@ import { uploadArtworkObject, deleteArtworkObject, downloadArtworkObject } from 
 import { commerceJson, readCommerceBody } from "./http";
 import { artworkBackgroundColorSchema, type ArtworkFrame } from "@/domain/artwork/framing";
 import { lineArtworkFaces, artworkSideLabel, type ArtworkSide } from "@/domain/commerce/artwork-faces";
+import { artworkReviewRequestSchema, readArtworkReview, requestArtworkReview } from "./order-artwork-review";
 
 export const proofBodySchema = z.object({
   action: z.enum(["source", "prepare", "publish", "approve"]), lineId: z.string().uuid(), revision: z.number().int().positive(),
@@ -20,7 +21,7 @@ export const proofBodySchema = z.object({
   scale: z.number().min(0.1).max(5).optional(), offsetX: z.number().min(-1).max(1).optional(), offsetY: z.number().min(-1).max(1).optional(), rotationDegrees: z.number().min(-180).max(180).optional(),
   backgroundColor: artworkBackgroundColorSchema,
 }).strict();
-export type CommerceProofView = { lineId: string; side?: ArtworkSide; productionNotes?: string; artworkId?: string; revision: number; approvedAt: string | null; prepared: boolean; crop: ArtworkFrame | null; artworkName: string; quantity: number; product: ReturnType<typeof publicCommerceProduct> };
+export type CommerceProofView = { lineId: string; side?: ArtworkSide; productionNotes?: string; artworkId?: string; revision: number; reviewedAt?: string | null; approvedAt: string | null; prepared: boolean; crop: ArtworkFrame | null; artworkName: string; quantity: number; product: ReturnType<typeof publicCommerceProduct> };
 
 export async function authorizedCommerceOrder(tenantId: string, orderId: string, customerId: string | null) {
   if (!z.string().uuid().safeParse(orderId).success) throw new CommerceError("Pedido não encontrado.", 404);
@@ -49,16 +50,17 @@ export async function readCommerceProofs(request: Request, order: CommerceOrder,
     for (const face of lineArtworkFaces(line, product)) {
       const proof = rows.find(p => p.line_id === line.id && p.side === face.side);
       if (!proof) continue;
-      proofs.push({ lineId: line.id, side: face.side, productionNotes: line.productionNotes, artworkId: proof.artwork_id, revision: proof.revision, approvedAt: proof.approved_at?.toISOString() ?? null, prepared: Boolean(proof.prepared_path && (admin || proof.published_at)), crop: proof.crop, artworkName: line.artworkName, quantity: line.quantity, product: publicCommerceProduct(product) });
+      proofs.push({ lineId: line.id, side: face.side, productionNotes: line.productionNotes, artworkId: proof.artwork_id, revision: proof.revision, reviewedAt: proof.reviewed_at?.toISOString() ?? null, approvedAt: proof.approved_at?.toISOString() ?? null, prepared: Boolean(proof.prepared_path && (admin || proof.published_at)), crop: proof.crop, artworkName: line.artworkName, quantity: line.quantity, product: publicCommerceProduct(product) });
     }
   }
-  return commerceJson({ proofs, editable: !order.deleted_at && !order.cancelled_at && (!admin || canEdit) && order.fulfillment_status === "received" && order.payment_status !== "refunded" });
+  return commerceJson({ proofs, ...(admin ? { review: await readArtworkReview(order, rows) } : {}), editable: !order.deleted_at && !order.cancelled_at && (!admin || canEdit) && order.fulfillment_status === "received" && order.payment_status !== "refunded" });
 }
 
 export async function mutateCommerceProof(request: Request, order: CommerceOrder, actorId: string | null) {
-  const input = await readCommerceBody(request, proofBodySchema, 4300000);
+  const input = await readCommerceBody(request, z.union([proofBodySchema, artworkReviewRequestSchema]), 4300000);
   if (!actorId && input.action !== "approve") throw new CommerceError("A preparação desta prova é feita pela equipe.", 403);
   if (actorId && input.action === "approve") throw new CommerceError("A aprovação final deve ser realizada pelo cliente na conta da loja.", 403);
+  if (input.action === "request_review") return requestArtworkReview(order, actorId!, input.proofs);
   if (actorId && !input.note) throw new CommerceError("Informe o motivo ou orientação deste ajuste.");
   const current = (await getPool().query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$4", [order.tenant_id, order.id, input.lineId, input.side])).rows[0];
   const line = order.snapshot.lines.find(l => l.id === input.lineId);
@@ -87,14 +89,15 @@ export async function mutateCommerceProof(request: Request, order: CommerceOrder
       if (input.action === "approve" || input.action === "publish") {
         if (!proof.prepared_path || !matchesOrderGeometryHash(product, proof.crop?.geometryHash) || input.action === "approve" && !proof.published_at) throw new CommerceError("Aguarde a preparação e publicação da prova.", 409);
         if (input.action === "approve" && proof.approved_at) return proof.revision;
-        await client.query(input.action === "approve" ? "update commerce_artwork_proofs set approved_at=now(),updated_at=now() where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$4" : "update commerce_artwork_proofs set published_at=now(),updated_at=now() where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$4", [order.tenant_id, order.id, input.lineId, input.side]);
+        await client.query(input.action === "approve" ? "update commerce_artwork_proofs set approved_at=now(),updated_at=now() where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$4" : "update commerce_artwork_proofs set reviewed_at=now(),updated_at=now() where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$4", [order.tenant_id, order.id, input.lineId, input.side]);
       } else {
         await client.query(`update commerce_artwork_proofs set source_path=case when $4::boolean then $5 else source_path end,
-          prepared_path=case when $4::boolean then null else $5 end,crop=$6,approved_at=null,published_at=null,revision=revision+1,prepared_by=$7::uuid,updated_at=now()
+          prepared_path=case when $4::boolean then null else $5 end,crop=$6,approved_at=null,reviewed_at=null,published_at=null,revision=revision+1,prepared_by=$7::uuid,updated_at=now()
           where tenant_id=$1 and order_id=$2 and line_id=$3 and side=$8`, [order.tenant_id, order.id, input.lineId, input.action === "source", uploaded, input.action === "source" ? null : JSON.stringify(crop), actorId, input.side]);
+        await client.query("update commerce_artwork_proofs set published_at=null where tenant_id=$1 and order_id=$2 and approved_at is null", [order.tenant_id, order.id]);
       }
       const revision = ["approve", "publish"].includes(input.action) ? proof.revision : proof.revision + 1;
-      await client.query("insert into commerce_order_events(tenant_id,order_id,type,metadata) values($1,$2,$3,$4)", [order.tenant_id, order.id, `artwork.${input.action}`, JSON.stringify({ lineId: input.lineId, side: input.side, revision, actorId, note: input.note ?? "Cliente aprovou a prova." })]);
+      await client.query("insert into commerce_order_events(tenant_id,order_id,type,metadata) values($1,$2,$3,$4)", [order.tenant_id, order.id, input.action === "publish" ? "artwork.reviewed" : `artwork.${input.action}`, JSON.stringify({ lineId: input.lineId, side: input.side, revision, actorId, note: input.note ?? "Cliente aprovou a prova." })]);
       return revision;
     });
     uploaded = null;
