@@ -11,6 +11,9 @@ import type {
   ArtworkStudioCrop,
   ArtworkStudioStep,
   ArtworkPreviewCallbacks,
+  ArtworkStudioFaces,
+  ArtworkFaceNavigation,
+  ArtworkGuardedNavigation,
 } from "./artwork-studio-types";
 const CropEditor = dynamic(
   () => import("./ArtworkCropEditor").then((m) => m.ArtworkCropEditor),
@@ -33,6 +36,7 @@ export function ArtworkGuidedStudio({
   renderApprovalSuccess,
   proofMode = false,
   allowRetouch = true,
+  faces,
 }: {
   initialAsset: ArtworkStudioAsset;
   initialStep?: ArtworkStudioStep;
@@ -47,10 +51,11 @@ export function ArtworkGuidedStudio({
   onApprove: (asset: ArtworkStudioAsset, confirmation?: { acceptUncovered: boolean }) => Promise<void>;
   onClose: () => void;
   renderProductPreview?: (asset: ArtworkStudioAsset, callbacks: ArtworkPreviewCallbacks) => React.ReactNode;
-  renderFramingPreview?: (asset: ArtworkStudioAsset, frame: ArtworkStudioCrop) => React.ReactNode;
+  renderFramingPreview?: (asset: ArtworkStudioAsset, frame: ArtworkStudioCrop, faces?: ArtworkFaceNavigation) => React.ReactNode;
   renderApprovalSuccess?: (asset: ArtworkStudioAsset) => React.ReactNode;
   proofMode?: boolean;
   allowRetouch?: boolean;
+  faces?: ArtworkStudioFaces;
 }) {
   const [asset, setAsset] = useState(initialAsset);
   const [step, setStep] = useState(initialStep === "retouch" && !allowRetouch ? "crop" : initialStep);
@@ -139,6 +144,21 @@ export function ArtworkGuidedStudio({
       ))}
     </ol>
   );
+  const faceNavigation = (request: (action: () => void) => void, saving: boolean): ArtworkFaceNavigation | undefined => faces ? {
+    activeId: faces.activeId,
+    disabled: saving || busy,
+    select: id => {
+      if (saving || busy || id === faces.activeId || !faces.options.some(face => face.id === id)) return;
+      request(() => faces.onSelect(id, step === "review" ? "crop" : step));
+    },
+  } : undefined;
+  const renderFaceNavigation: ArtworkGuardedNavigation = (request, saving) => {
+    const controls = faceNavigation(request, saving);
+    return controls && faces ? <div className="mt-3 min-w-0 space-y-2">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Face em edição">{faces.options.map(face => <button key={face.id} type="button" aria-pressed={controls.activeId === face.id} disabled={controls.disabled} title={`Editar face: ${face.label}`} onClick={() => controls.select(face.id)} className={`min-h-10 rounded-md border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${controls.activeId === face.id ? "border-cyan-400 bg-cyan-400/15 text-cyan-200" : "border-zinc-700 text-zinc-300 hover:border-cyan-600 hover:text-white"}`}>{face.label}{controls.activeId === face.id ? " · em edição" : ""}</button>)}</div>
+      <p className="text-xs leading-5 text-zinc-400">Cada face tem seu próprio enquadramento e aprovação.</p>
+    </div> : null;
+  };
   const productPreview = asset.preparedUrl && renderProductPreview ? renderProductPreview(asset, {
     onReady: () => { setImageReady(true); setPreviewError(""); },
     onError: (message) => { setImageReady(false); setAccepted(false); setPreviewError(message); },
@@ -195,6 +215,7 @@ export function ArtworkGuidedStudio({
           {...asset.margins}
           draftUrl={asset.draftUrl}
           navigation={navigation}
+          renderNavigation={faces ? renderFaceNavigation : undefined}
           onContinue={() => {
             if (pendingRetouch.current) {
               setAsset(pendingRetouch.current);
@@ -244,8 +265,9 @@ export function ArtworkGuidedStudio({
           quoteId=""
           focusBackground={completeBackground}
           navigation={navigation}
+          renderNavigation={faces ? renderFaceNavigation : undefined}
           onRetouch={allowRetouch ? () => navigate("retouch") : undefined}
-          renderPreview={renderFramingPreview ? frame => renderFramingPreview(asset, frame) : undefined}
+          renderPreview={renderFramingPreview ? (frame, request, saving) => renderFramingPreview(asset, frame, faceNavigation(request, saving)) : undefined}
           onPrepare={async (crop) => {
             const next = await onPrepare(asset, crop);
             setAsset({ ...next, crop, approved: false });
@@ -265,6 +287,7 @@ export function ArtworkGuidedStudio({
                   {asset.name}
                 </p>
                 {navigation}
+                {faces ? renderFaceNavigation(action => { if (!busy) action(); }, busy) : null}
               </div>
               <button
                 aria-label="Fechar estúdio"

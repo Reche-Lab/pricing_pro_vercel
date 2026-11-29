@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { CheckCircle2, Eye, ImagePlus, Loader2, Mail, Paintbrush, RefreshCw, X } from "lucide-react";
 import type { CommerceProofView } from "@/services/commerce/order-artworks";
 import type { CommerceArtworkReview } from "@/services/commerce/order-artwork-review";
-import type { ArtworkStudioAsset } from "@/components/quotes/artwork-studio-types";
+import type { ArtworkStudioAsset, ArtworkStudioStep, ArtworkFaceNavigation } from "@/components/quotes/artwork-studio-types";
 import { StoreProductMockup } from "./StoreProductMockup";
 import { storeRequest } from "./store-http";
 import { artworkSideLabel } from "@/domain/commerce/artwork-faces";
@@ -15,6 +15,7 @@ export function CommerceOrderArtworks({ endpoint, admin = false }: { endpoint: s
   const [open, setOpen] = useState(admin), [proofs, setProofs] = useState<CommerceProofView[]>([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
   const [editable, setEditable] = useState(false), [selected, setSelected] = useState<CommerceProofView | null>(null);
+  const [selectedStep, setSelectedStep] = useState<ArtworkStudioStep>("crop");
   const [review, setReview] = useState<CommerceArtworkReview | null>(null);
   const [reviewDialog, setReviewDialog] = useState(false), [previewReady, setPreviewReady] = useState(false);
   const current = useRef<CommerceProofView | null>(null);
@@ -51,7 +52,20 @@ export function CommerceOrderArtworks({ endpoint, admin = false }: { endpoint: s
     return <ProofProductPreview key={`${front}:${back ?? ""}`} proof={proof} front={front} back={back} {...feedback} />;
   }
   function asset(proof: CommerceProofView): ArtworkStudioAsset {
-    return { id: proofKey(proof), name: proof.artworkName || proof.product.name, fileName: "arte.webp", sourceUrl: url(proof, "source"), preparedUrl: proof.prepared ? url(proof, "prepared") : undefined, geometry: proof.product.geometry, margins: proof.product.margins, crop: proof.crop ?? { scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 }, approved: Boolean(proof.approvedAt) };
+    return { id: proofKey(proof), name: `${proof.artworkName || proof.product.name}${proof.product.artworkOptions?.doubleSided ? ` · ${artworkSideLabel(proof.side ?? "front")}` : ""}`, fileName: "arte.webp", sourceUrl: url(proof, "source"), preparedUrl: proof.prepared ? url(proof, "prepared") : undefined, geometry: proof.product.geometry, margins: proof.product.margins, crop: proof.crop ?? { scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 }, approved: Boolean(proof.approvedAt) };
+  }
+  const editableFaces = selected?.product.artworkOptions?.doubleSided ? proofs.filter(proof => proof.lineId === selected.lineId) : [];
+  function framingPreview(art: ArtworkStudioAsset, frame: ArtworkStudioAsset["crop"], navigation?: ArtworkFaceNavigation) {
+    if (!selected?.product.geometry) return null;
+    const peer = proofs.find(proof => proof.lineId === selected.lineId && proof.side !== selected.side);
+    const isBack = selected.side === "back";
+    const peerSource = peer ? url(peer, peer.prepared ? "prepared" : "source") : undefined;
+    return <><div className="grid min-w-0 grid-cols-2 gap-2">{(["front", "back"] as const).map(side => <StoreProductMockup key={side} name={selected.product.name}
+      sourceUrl={isBack ? peerSource ?? art.sourceUrl : art.sourceUrl} backSourceUrl={isBack ? art.sourceUrl : peerSource}
+      frame={isBack ? peer?.prepared ? undefined : peer?.crop ?? undefined : frame} backFrame={isBack ? frame : peer?.prepared ? undefined : peer?.crop ?? undefined}
+      doubleSided={selected.product.artworkOptions?.doubleSided} rimColor={selected.product.artworkOptions?.rimColor}
+      fixedSide={side} compact expandable geometry={selected.product.geometry!} margins={selected.product.margins} model={selected.product.artworkOptions?.mockup}
+      selection={navigation ? { active: navigation.activeId === side, disabled: navigation.disabled, onSelect: () => navigation.select(side) } : undefined}/>)}</div>{navigation ? <p className="mt-2 text-xs text-cyan-200">Toque na frente ou no verso para editar a arte dessa face.</p> : null}</>;
   }
   async function mutate(action: string, fields = {}) {
     const proof = current.current;
@@ -101,13 +115,15 @@ export function CommerceOrderArtworks({ endpoint, admin = false }: { endpoint: s
         {expandedProof === proofKey(proof) && proof.prepared && proof.product.geometry ? <div className="mt-3">{productPreview(proof)}<a className="mt-3 inline-block text-sm underline" target="_blank" rel="noopener noreferrer" href={url(proof, "prepared")}>Abrir arte exata para impressão</a>
           {!admin && !proof.approvedAt ? <button type="button" disabled={!editable || busy} className="mt-3 flex min-h-10 items-center gap-2 rounded-md bg-emerald-500 px-4 text-sm font-semibold text-zinc-950 disabled:opacity-50" onClick={() => { setError(""); setPreviewReady(false); setConfirm(proof); }}><CheckCircle2 size={17} />Revisar e aprovar esta versão</button> : null}
         </div> : null}
-        {admin && editable ? <button type="button" disabled={note.trim().length < 5 || busy} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md border border-current/25 px-3 text-sm disabled:opacity-50" onClick={() => { current.current = proof; setSelected(proof); }}><Paintbrush size={16} />Retocar e enquadrar</button> : null}
+        {admin && editable ? <button type="button" disabled={note.trim().length < 5 || busy} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md border border-current/25 px-3 text-sm disabled:opacity-50" onClick={() => { current.current = proof; setSelectedStep("crop"); setSelected(proof); }}><Paintbrush size={16} />Retocar e enquadrar</button> : null}
       </div>)}
       {!busy && !proofs.length ? <p className="text-sm opacity-70">Este pedido não possui artes personalizadas.</p> : null}
       {message ? <p role="status" className="text-sm text-emerald-500">{message}</p> : null}
       {error ? <p role="alert" className="text-sm text-rose-500">{error}</p> : null}
     </div> : null}
-    {selected ? <Studio initialAsset={asset(selected)} initialStep="crop" proofMode onClose={() => setSelected(null)}
+    {selected ? <Studio key={proofKey(selected)} initialAsset={asset(selected)} initialStep={selectedStep} proofMode onClose={() => setSelected(null)}
+      faces={editableFaces.length === 2 ? { activeId: selected.side ?? "front", options: editableFaces.map(proof => ({ id: proof.side ?? "front", label: artworkSideLabel(proof.side ?? "front") })), onSelect: (side, step) => { const proof = proofs.find(item => item.lineId === selected.lineId && (item.side ?? "front") === side); if (proof) { current.current = proof; setSelectedStep(step); setSelected(proof); } } } : undefined}
+      renderFramingPreview={framingPreview}
       renderProductPreview={(art, preview) => art.geometry && art.preparedUrl ? productPreview(selected, art.preparedUrl, { onRenderReady: preview.onReady, onRenderError: preview.onError }) : null}
       onRetouch={async (art, file) => { const p = await mutate("source", file); return { ...art, sourceUrl: url(p!, "source"), preparedUrl: undefined, approved: false, crop: { scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 } }; }}
       onPrepare={async (art, crop) => { const p = await mutate("prepare", crop); return { ...art, crop, approved: false, preparedUrl: url(p!, "prepared") }; }}

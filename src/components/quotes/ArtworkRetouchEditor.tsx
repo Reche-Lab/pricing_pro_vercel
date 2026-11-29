@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useArtworkExitGuard } from "./useArtworkExitGuard";
+import type { ArtworkGuardedNavigation } from "./artwork-studio-types";
 import {
   ArrowDown, ArrowLeft, ArrowUp, BringToFront, Brush, Check, Circle, Crop, Eraser, Eye, EyeOff, Grab, Group, Layers3, Loader2, Merge, MousePointer2, PaintBucket, Pipette, Plus,
   LocateFixed, Maximize2, Minimize2, Move, Scan, RectangleHorizontal, Redo2, RotateCcw, Save, Shapes, SlidersHorizontal, Square, Trash2, Triangle,
@@ -62,7 +63,7 @@ const MAX_WORKSPACE_PIXELS = 30_000_000;
 export type RetouchedArtworkFile = { fileName: string; mimeType: "image/webp"; fileSize: number; dataUrl: string; framing?: ArtworkFrame };
 
 export function ArtworkRetouchEditor({
-  artworkName, fileName, imageUrl, initialCrop, geometry, bleedMm = 2, safeMarginMm = 2, draftUrl, onClose, onSave, navigation, onContinue, initialBackground = false
+  artworkName, fileName, imageUrl, initialCrop, geometry, bleedMm = 2, safeMarginMm = 2, draftUrl, onClose, onSave, navigation, renderNavigation, onContinue, initialBackground = false
 }: {
   artworkName: string;
   fileName: string;
@@ -75,6 +76,7 @@ export function ArtworkRetouchEditor({
   onClose: () => void;
   onSave: (file: RetouchedArtworkFile) => Promise<void>;
   navigation?: ReactNode;
+  renderNavigation?: ArtworkGuardedNavigation;
   onContinue?: () => void;
   initialBackground?: boolean;
 }) {
@@ -687,7 +689,7 @@ export function ArtworkRetouchEditor({
     {cursor ? <span className="pointer-events-none fixed z-[100] rounded-full border border-white shadow-[0_0_0_1px_rgba(0,0,0,.75)]" style={{ left: cursor.x, top: cursor.y, width: cursor.size, height: cursor.size, transform: "translate(-50%,-50%)", background: tool === "brush" ? `${color}33` : "transparent" }} /> : null}
     <div data-editor-expanded={expanded} className={`grid w-full min-w-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden border border-zinc-700 bg-zinc-950 shadow-2xl ${expanded ? "h-dvh max-w-none" : "h-dvh max-w-7xl sm:h-[96dvh] sm:rounded-lg"}`}>
       <header className="flex min-w-0 flex-wrap items-start justify-between gap-2 border-b border-zinc-800 px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
-        <div className="min-w-0 flex-1"><h2 className="text-base font-semibold text-white">Retocar imagem</h2><p className="mt-0.5 max-w-full truncate text-xs text-zinc-500">{artworkName} · original preservado · guias delimitam a área de impressão</p>{legacyWorkspace ? <p className="mt-1 text-xs text-amber-200">Rascunho anterior preservado. Use Restaurar original para descartar estes retoques e recuperar a imagem completa.</p> : null}{navigation}</div>
+        <div className="min-w-0 flex-1"><h2 className="text-base font-semibold text-white">Retocar imagem</h2><p className="mt-0.5 max-w-full truncate text-xs text-zinc-500">{artworkName} · original preservado · guias delimitam a área de impressão</p>{legacyWorkspace ? <p className="mt-1 text-xs text-amber-200">Rascunho anterior preservado. Use Restaurar original para descartar estes retoques e recuperar a imagem completa.</p> : null}{navigation}{renderNavigation?.(exit.request, saving || loading)}</div>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3"><DraftStatus status={draftStatus} />
           <button aria-label={expanded ? "Restaurar tamanho do editor" : "Expandir editor"} aria-pressed={expanded} className="focus-ring grid h-9 w-9 place-items-center rounded-md border border-zinc-700 text-zinc-300 hover:bg-zinc-800" title={expanded ? "Restaurar tamanho do editor (Esc)" : "Expandir editor para toda a tela"} type="button" onClick={() => setExpanded(current => !current)}>{expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>
           <button aria-label="Fechar editor" className="focus-ring grid h-9 w-9 place-items-center rounded-md border border-transparent text-zinc-400 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-white" disabled={saving} title="Fechar editor" type="button" onClick={() => exit.request(onClose)}><X size={18} /></button>

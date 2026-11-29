@@ -68,7 +68,7 @@ describe("crop preparation adapters", () => {
     const zoom = within(preview).getByRole("slider", { name: /^Zoom/ });
     expect(screen.getAllByRole("slider", { name: /^Zoom/ })).toHaveLength(1);
     fireEvent.change(zoom, { target: { value: "1.5" } });
-    expect(renderPreview).toHaveBeenLastCalledWith(expect.objectContaining({ scale: 1.5 }));
+    expect(renderPreview).toHaveBeenLastCalledWith(expect.objectContaining({ scale: 1.5 }), expect.any(Function), false);
     fireEvent.click(within(preview).getByText("Seu produto em tempo real · frente e verso"));
     expect(zoom).toBeVisible();
   });
@@ -77,7 +77,7 @@ describe("crop preparation adapters", () => {
     render(<ArtworkCropEditor {...props} onPrepare={onPrepare} renderPreview={renderPreview}/>);
     fireEvent.change(screen.getByLabelText("Cor do fundo"), { target: { value: "#247a9f" } });
     expect(document.querySelector('path[data-artwork-background]')).toHaveAttribute("fill", "#247a9f");
-    expect(renderPreview).toHaveBeenLastCalledWith(expect.objectContaining({ backgroundColor: "#247a9f" }));
+    expect(renderPreview).toHaveBeenLastCalledWith(expect.objectContaining({ backgroundColor: "#247a9f" }), expect.any(Function), false);
     fireEvent.click(screen.getByRole("button", { name: "Preparar arte" }));
     await waitFor(() => expect(onPrepare).toHaveBeenCalledWith(expect.objectContaining({ backgroundColor: "#247a9f" })));
     fireEvent.click(screen.getByRole("button", { name: "Remover cor de fundo" }));

@@ -11,7 +11,7 @@ vi.mock("@/components/quotes/artwork-coverage", () => ({ inspectArtworkCoverage:
 
 vi.mock("next/dynamic", () => ({ default: (loader: () => unknown) => {
   if (loader.toString().includes("ArtworkCropEditor")) return function Crop(props: React.ComponentProps<typeof ArtworkCropEditor>) { return <ArtworkCropEditor {...props} />; };
-  return function Retouch(props: React.ComponentProps<typeof ArtworkRetouchEditor>) { return <div data-testid="retouch" data-crop={JSON.stringify(props.initialCrop)}>{props.navigation}<p>Retoque em teste</p><button onClick={async () => {
+  return function Retouch(props: React.ComponentProps<typeof ArtworkRetouchEditor>) { return <div data-testid="retouch" data-crop={JSON.stringify(props.initialCrop)}>{props.navigation}{props.renderNavigation?.(action => action(), false)}<p>Retoque em teste</p><button onClick={async () => {
     await props.onSave({ fileName: "nova.webp", mimeType: "image/webp", fileSize: 3, dataUrl: "data:image/webp;base64,YWJj", ...(retouchResult.framing ? { framing: retouchResult.framing } : {}) });
     props.onContinue?.();
   }}>Salvar e enquadrar</button></div>; };
@@ -28,6 +28,41 @@ function callbacks() {
     onApprove: vi.fn().mockResolvedValue(undefined), onClose: vi.fn() };
 }
 describe("guided artwork workflow", () => {
+  it("uses the finished-product face selector without losing unsaved framing", async () => {
+    const handlers = callbacks(), select = vi.fn();
+    render(<ArtworkGuidedStudio initialAsset={asset} {...handlers}
+      faces={{ activeId: "front", options: [{ id: "front", label: "Frente" }, { id: "back", label: "Verso" }], onSelect: select }}
+      renderFramingPreview={(_asset, _frame, navigation) => <button onClick={() => navigation?.select("back")}>Editar arte do verso</button>}/>);
+    expect(screen.getByRole("button", { name: "Frente · em edição" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByRole("slider", { name: /Posição horizontal/ }), { target: { value: "0.3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Editar arte do verso" }));
+    expect(select).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Continuar editando" }));
+    expect(screen.getByRole("slider", { name: /Posição horizontal/ })).toHaveValue("0.3");
+    fireEvent.click(screen.getByRole("button", { name: "Editar arte do verso" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar e continuar" }));
+    await waitFor(() => expect(select).toHaveBeenCalledWith("back", "crop"));
+    expect(handlers.onPrepare).toHaveBeenCalledWith(asset, { ...asset.crop, offsetX: 0.3 });
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+  });
+  it("does not change faces when saving fails and supports an explicit discard", async () => {
+    const handlers = callbacks(), select = vi.fn(); handlers.onPrepare.mockRejectedValue(new Error("Sem conexão"));
+    render(<ArtworkGuidedStudio initialAsset={asset} {...handlers} faces={{ activeId: "front", options: [{ id: "front", label: "Frente" }, { id: "back", label: "Verso" }], onSelect: select }}/>);
+    fireEvent.change(screen.getByRole("slider", { name: /^Zoom/ }), { target: { value: "1.4" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verso" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar e continuar" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Não foi possível salvar"));
+    expect(select).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Descartar e continuar" }));
+    await waitFor(() => expect(select).toHaveBeenCalledWith("back", "crop"));
+  });
+  it("offers face switching in retouch and keeps that editing step", () => {
+    const handlers = callbacks(), select = vi.fn();
+    render(<ArtworkGuidedStudio initialAsset={asset} initialStep="retouch" {...handlers} faces={{ activeId: "back", options: [{ id: "front", label: "Frente" }, { id: "back", label: "Verso" }], onSelect: select }}/>);
+    fireEvent.click(screen.getByRole("button", { name: "Frente" }));
+    expect(select).toHaveBeenCalledWith("front", "retouch");
+    expect(handlers.onRetouch).not.toHaveBeenCalled();
+  });
   it("preserves the retouched rectangular workspace framing without sending UI metadata to the upload API", async () => {
     retouchResult.framing = { scale: 1.5, offsetX: 0, offsetY: 0, rotationDegrees: 0 };
     const handlers = callbacks();
