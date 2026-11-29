@@ -36,6 +36,23 @@ function show(preview = false, personalized = true, geometry: import("@/domain/a
 }
 
 describe("product artwork and cart confirmation", () => {
+  it("persists the cart's repeat-front choice and opens the line targeted by checkout", async () => {
+    const id = crypto.randomUUID();
+    navigation.search = `item=${id}`;
+    let lines = [{ id, productId: product.id, quantity: 20, artworkName: "Equipe", artworkId: artwork.id, backArtworkId: null as string | null }];
+    vi.mocked(storeRequest).mockImplementation(async (_url, method, body) => {
+      if (method === "PUT") { lines = (body as { lines: typeof lines }).lines; return { ok: true }; }
+      return { revision: 2, lines, artworks: [artwork], customer: null, payments: {}, calculation: { totalCents: 2000, items: [{ id, productId: product.id, unitCents: 100, totalCents: 2000 }] } };
+    });
+    render(<Storefront slug="shop" settings={settings} products={[{ ...product, artworkOptions: { allowTeamPreparation: true, discountFixedCents: 100, maxDiscountPercent: 10, doubleSided: true } }]} path={["carrinho"]} paused={false} libraryEnabled/>);
+    const summary = await screen.findByText("Aprove a arte para receber o desconto");
+    expect(summary.closest("details")).toHaveAttribute("open");
+    expect(screen.getByRole("article", { name: `${product.name} · Equipe` })).toHaveAttribute("id", `item-${id}`);
+    fireEvent.click(screen.getByRole("button", { name: "Usar a arte da frente" }));
+    await screen.findByText("Mesma arte da frente");
+    expect(vi.mocked(storeRequest).mock.calls.find(([, method]) => method === "PUT")?.[2]).toMatchObject({ revision: 2, lines: [{ id, artworkId: artwork.id, backArtworkId: artwork.id }] });
+    expect(screen.queryByRole("button", { name: "Escolher arte pronta" })).not.toBeInTheDocument();
+  });
   it("restores the studio art into the first product group after navigation or refresh, without approving it", async () => {
     navigation.search = `arteEstudio=${artwork.id}`;
     const created = { ...artwork, crop: { scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 } };

@@ -1169,6 +1169,7 @@ div.desktopUtility { display: contents; }
 .savings svg { flex-shrink: 0; }
 .compactPrice { margin-top: 12px; gap: 8px; }
 .compactPrice .priceAmounts strong { font-size: 16px; }
+.cartPrices .compactPrice .priceAmounts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .priceByArt { font-size: 13px; }
 .priceByArt summary { cursor: pointer; padding-block: 6px; }
 .priceByArt p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding-block: 6px; }

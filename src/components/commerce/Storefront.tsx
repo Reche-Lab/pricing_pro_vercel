@@ -23,7 +23,6 @@ import {
   UserRound,
   Moon,
   Sun,
-  RefreshCw,
   CheckCircle2,
   ChevronDown,
   ImagePlus,
@@ -73,8 +72,7 @@ import { findCommerceProduct } from "@/domain/commerce/product-urls";
 import { quantitySelection } from "@/domain/commerce/quantity-pricing";
 import { StoreQuantityPricing, StoreProductQuestions } from "./StoreQuantityPricing";
 import { StoreQuoteOverview } from "./StoreQuoteOverview";
-import { StoreItemThumbnail } from "./StoreItemThumbnail";
-import { cartItemPreview } from "@/domain/commerce/item-preview";
+import { StoreCartItems } from "./StoreCartItems";
 import { StoreAnalyticsConsent, StoreAnalyticsProvider, useStoreAnalytics } from "./StoreAnalytics";
 import { StoreAnalyticsScreen } from "./StoreAnalyticsScreen";
 import { analyticsCartChanges, analyticsCommercePayload, type AnalyticsSettings } from "@/domain/commerce/analytics";
@@ -433,126 +431,36 @@ function StorefrontContent({
               />
             ) : (
               <div className={styles.columns}>
-                <div>
-                  {cart.lines.map((line) => {
-                    const product = products.find(
-                      (p) => p.id === line.productId,
-                    );
-                    const priced = cart.calculation?.items.find(
-                      (i) => i.id === line.id,
-                    );
-                    return (
-                      <div key={line.id} id={`item-${line.id}`} tabIndex={-1} className={`${styles.line} scroll-mt-24 ${focusedItem === line.id ? "rounded-md ring-2 ring-amber-400 ring-offset-4" : ""}`}>
-                        <div className="flex gap-4">
-                          {product ? (
-                            <StoreItemThumbnail name={product.name} api={api} size={80} preview={cartItemPreview(product, cart.artworks.find(art => art.id === line.artworkId))}/>
-                          ) : null}
-                          <div className="min-w-0 flex-1">
-                            <h2 className="font-semibold">
-                              {product?.name ?? "Produto indisponível"}
-                            </h2>
-                            <p className={styles.muted}>
-                              {line.artworkName || "Sem personalização"}
-                            </p>
-                            {priced && product ? <StorePriceBreakdown compact quantity={line.quantity} originalUnitCents={product.offer.originalUnitCents} price={{ totalCents: priced.totalCents, artworkDiscountCents: priced.artworkDiscountCents, items: [priced] }} /> : <p>Remova o item indisponível para continuar.</p>}
-                          </div>
-                          <button
-                            aria-label="Remover item"
-                            title="Remover item"
-                            disabled={busy || Boolean(cart.pendingOrder)}
-                            className="self-start rounded-md p-2 text-zinc-500 hover:bg-rose-50 hover:text-rose-700"
-                            onClick={() =>
-                              action(() =>
-                                update(
-                                  cart.lines.filter(
-                                    (item) => item.id !== line.id,
-                                  ),
-                                ),
-                              )
-                            }
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                        </div>
-                        <form
-                          className="mt-3 flex max-w-xs items-end gap-2"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            const form = new FormData(event.currentTarget);
-                            void action(() =>
-                              update(
-                                cart.lines.map((item) =>
-                                  item.id === line.id
-                                    ? {
-                                        ...item,
-                                        quantity: Number(form.get("quantity")),
-                                      }
-                                    : item,
-                                ),
-                              ),
-                            );
-                          }}
-                        >
-                          <label className="min-w-0 text-sm">
-                            Quantidade
-                            <input
-                              name="quantity"
-                              inputMode="numeric"
-                              key={line.quantity}
-                              defaultValue={line.quantity}
-                              disabled={busy || Boolean(cart.pendingOrder)}
-                              required
-                              pattern="[0-9]+"
-                            />
-                          </label>
-                          <button
-                            className={`${styles.secondary} shrink-0`}
-                            disabled={busy || paused || Boolean(cart.pendingOrder)}
-                            type="submit"
-                            title="Atualizar quantidade"
-                            aria-label="Atualizar quantidade"
-                          >
-                            <RefreshCw size={18} />
-                          </button>
-                        </form>
-                        {product?.personalized ? (
-                          <ArtworkTools
-                            preview={preview}
-                            disabled={busy || Boolean(cart.pendingOrder)}
-                            slug={slug}
-                            storeName={settings.name}
-                            libraryEnabled={libraryEnabled}
-                            product={product}
-                            artwork={cart.artworks.find(
-                              (a) => a.id === line.artworkId,
-                            )}
-                            artworks={cart.artworks.filter(
-                              (a) => a.product_id === product.id,
-                            )}
-                            onRefresh={refresh}
-                            pricingLines={cart.lines}
-                            benefitContext="cart"
-                            preparation={line.preparation ?? "customer"}
-                            backArtwork={cart.artworks.find(art => art.id === line.backArtworkId)}
-                            onBackSelect={id => update(cart.lines.map(item => item.id === line.id ? withBackArtwork(item, id) : item))}
-                            productionNotes={line.productionNotes}
-                            onProductionNotesChange={productionNotes => update(cart.lines.map(item => item.id === line.id ? { ...item, productionNotes } : item))}
-                            onPreparationChange={preparation => update(cart.lines.map(item => item.id === line.id ? { ...item, preparation } : item))}
-                            onSelect={(id, title) =>
-                              update(
-                                cart.lines.map((item) =>
-                                  item.id === line.id
-                                    ? { ...item, artworkId: id, ...(title ? { artworkName: title, preparation: "customer" as const } : {}) }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
+                <StoreCartItems
+                  cart={cart} products={products} api={api}
+                  disabled={busy || paused || Boolean(cart.pendingOrder)}
+                  focusedItem={focusedItem}
+                  onUpdate={lines => action(() => update(lines))}
+                  renderArtwork={(line, product) => (
+                    <ArtworkTools compact expanded={focusedItem === line.id} optional={quoting}
+                      preview={preview}
+                      disabled={busy || paused || Boolean(cart.pendingOrder)}
+                      slug={slug}
+                      storeName={settings.name}
+                      libraryEnabled={libraryEnabled}
+                      product={product}
+                      artwork={cart.artworks.find(a => a.id === line.artworkId)}
+                      artworks={cart.artworks.filter(a => a.product_id === product.id)}
+                      onRefresh={refresh}
+                      pricingLines={cart.lines}
+                      benefitContext="cart"
+                      preparation={line.preparation ?? "customer"}
+                      backArtwork={cart.artworks.find(art => art.id === line.backArtworkId)}
+                      onBackSelect={id => update(cart.lines.map(item => item.id === line.id ? withBackArtwork(item, id) : item))}
+                      productionNotes={line.productionNotes}
+                      onProductionNotesChange={productionNotes => update(cart.lines.map(item => item.id === line.id ? { ...item, productionNotes } : item))}
+                      onPreparationChange={preparation => update(cart.lines.map(item => item.id === line.id ? { ...item, preparation } : item))}
+                      onSelect={(id, title) => update(cart.lines.map(item => item.id === line.id
+                        ? { ...item, artworkId: id, ...(title ? { artworkName: title, preparation: "customer" as const } : {}) }
+                        : item))}
+                    />
+                  )}
+                />
                 <aside className={styles.summary}>
                   <h2 className="text-xl font-semibold">{quoting ? "Resumo do orçamento" : "Resumo"}</h2>
                   <Summary subtotal={cart.calculation?.totalCents ?? 0} artworkDiscountCents={cart.calculation?.artworkDiscountCents} shipping={cart.pendingOrder?.shipping_cents}/>

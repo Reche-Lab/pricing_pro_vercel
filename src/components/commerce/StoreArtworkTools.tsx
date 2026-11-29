@@ -2,7 +2,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import type { ArtworkStudioAsset, ArtworkStudioStep, ArtworkFaceNavigation } from "../quotes/artwork-studio-types";
-import { Check, Crop, Eye, Paintbrush, Upload, Images } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Copy, Crop, Eye, ImagePlus, MessageSquare, Paintbrush, Upload } from "lucide-react";
 import type { LibraryCrop } from "@/domain/commerce/library";
 import { StoreProductMockup } from "./StoreProductMockup";
 import type { publicCommerceProduct } from "@/repositories/commerce";
@@ -13,6 +13,7 @@ import type { CartLine } from "@/domain/commerce/schemas";
 import { StoreArtworkReward } from "./StoreArtworkReward";
 import type { ArtworkSide } from "@/domain/commerce/artwork-faces";
 import type { ArtworkFrame } from "@/domain/artwork/framing";
+import s from "./artwork-tools.module.css";
 const GuidedStudio = dynamic(
   () =>
     import("../quotes/ArtworkGuidedStudio").then((m) => m.ArtworkGuidedStudio),
@@ -35,47 +36,81 @@ export type StoreArtwork = {
     backgroundColor?: string | null;
   } | null;
 };
-export function StoreArtworkTools(props: Omit<Parameters<typeof SingleStoreArtworkTools>[0], "editor" | "onEditorChange" | "onSwitchFace"> & {
+export function StoreArtworkTools(props: Omit<Parameters<typeof SingleStoreArtworkTools>[0], "editor" | "onEditorChange" | "onSwitchFace" | "showThumbnail"> & {
   backArtwork?: StoreArtwork;
   onBackSelect?: (id: string | null, title?: string) => Promise<void>;
   productionNotes?: string;
   onProductionNotesChange?: (notes: string) => Promise<void> | void;
+  compact?: boolean;
+  expanded?: boolean;
+  optional?: boolean;
 }) {
   const [side, setSide] = useState<ArtworkSide>("front");
   const [editor, setEditor] = useState<ArtworkStudioStep | null>(null);
-  const [different, setDifferent] = useState(Boolean(props.backArtwork));
   const [notes, setNotes] = useState(props.productionNotes ?? "");
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const details = useRef<HTMLDetailsElement>(null);
+  const simulation = useCommercePreview();
   useEffect(() => setNotes(props.productionNotes ?? ""), [props.productionNotes]);
-  useEffect(() => { if (props.backArtwork) setDifferent(true); }, [props.backArtwork]);
+  useEffect(() => { if (props.expanded && details.current) details.current.open = true; }, [props.expanded]);
   const double = Boolean(props.product.artworkOptions?.doubleSided);
-  const back = double && side === "back" && different;
+  const back = double && side === "back";
   const working = (value: boolean) => { setBusy(value); props.onBusyChange?.(value); };
-  return <div className="min-w-0 space-y-3">
-    {double ? <div className="space-y-3 border-b border-current/15 pb-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Face para personalizar">{(["front", "back"] as const).map(value => <button key={value} type="button" aria-pressed={side === value} disabled={busy || props.disabled} onClick={() => setSide(value)} className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold ${side === value ? "border-emerald-500 bg-emerald-500/15 text-emerald-600" : "border-current/20"}`}>{value === "front" ? "Frente" : "Verso"}{(value === "front" ? props.artwork : props.backArtwork ?? props.artwork)?.approved_at ? <Check size={15} aria-hidden="true" /> : null}</button>)}</div>
-      <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={different} disabled={busy || props.disabled || !props.onBackSelect} onChange={event => {
-        const next = event.target.checked; setDifferent(next); setError("");
-        if (next) { setSide("back"); return; }
-        setSide("front"); working(true);
-        void props.onBackSelect?.(null).catch(e => { setDifferent(true); setError(e.message); }).finally(() => working(false));
-      }}/>Quero uma imagem diferente no verso</label>
-      {!props.backArtwork || props.backArtwork.id === props.artwork?.id ? <p role="status" className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-5">A mesma arte será utilizada na frente e no verso enquanto você não selecionar outra imagem. Cada unidade gera duas imagens para impressão.</p> : <p className="text-sm opacity-75">Duas artes selecionadas. Enquadre e aprove cada face antes de concluir.</p>}
-    </div> : null}
-    {double && side === "back" && !different ? <p className="text-sm leading-6">O verso repete a frente, incluindo o enquadramento e a aprovação. Ative a opção acima para enviar outra imagem.</p> : <SingleStoreArtworkTools {...props} key={back ? "back" : "front"}
+  const faces = double ? [props.artwork, props.backArtwork ?? props.artwork] : [props.artwork];
+  const missing = faces.some(art => !art);
+  const approved = !missing && faces.every(art => art?.approved_at && art.crop);
+  const ready = approved || !missing && props.preparation === "team";
+  const discount = (props.product.artworkOptions?.discountFixedCents ?? 0) > 0 && (props.product.artworkOptions?.maxDiscountPercent ?? 0) > 0;
+  const status = ready ? approved ? "Arte aprovada" : "Arte enviada para a equipe" : props.optional ? "Artes opcionais para o orçamento" : missing ? "Falta enviar a arte" : discount ? "Aprove a arte para receber o desconto" : "Falta enquadrar e aprovar a arte";
+  const content = <>
+    <SingleStoreArtworkTools {...props} key={back ? "back" : "front"}
       editor={editor} onEditorChange={setEditor}
-      onSwitchFace={double && different && props.artwork && props.backArtwork && props.artwork.id !== props.backArtwork.id ? (next, step) => { setSide(next); setEditor(step); } : undefined}
+      onSwitchFace={double && props.artwork && props.backArtwork && props.artwork.id !== props.backArtwork.id ? (next, step) => { setSide(next); setEditor(step); } : undefined}
       disabled={props.disabled || busy} face={back ? "back" : "front"}
       pairedArtwork={back ? props.artwork : props.backArtwork}
       artwork={back ? props.backArtwork : props.artwork}
-      onSelect={back ? (id, title) => props.onBackSelect!(id, title) : props.onSelect}
+      onSelect={back ? async (id, title) => {
+        if (!props.onBackSelect) throw new Error("Não foi possível selecionar a arte do verso.");
+        await props.onBackSelect(id, title);
+      } : props.onSelect}
       onBusyChange={working} uploadLabel={double ? back ? "Enviar arte do verso" : "Enviar arte da frente" : props.uploadLabel}
       onPreparationChange={back ? undefined : props.onPreparationChange}
-    />}
-    {props.onProductionNotesChange ? <label className="grid min-w-0 gap-2 text-sm">Instruções para a produção (opcional)<textarea value={notes} maxLength={1000} rows={3} disabled={props.disabled || busy} placeholder="Ex.: manter o texto na mesma orientação nas duas faces." className="w-full min-w-0 resize-y rounded-md border border-current/25 bg-transparent p-3 text-sm leading-5" onChange={event => setNotes(event.target.value)} onBlur={() => {
+      showThumbnail={!double}
+    />
+    {props.onProductionNotesChange ? <details className={s.notes}><summary><MessageSquare size={16}/>{props.productionNotes ? "Instruções para a produção · preenchidas" : "Adicionar instruções para a produção"}<ChevronDown size={14}/></summary><label className="grid min-w-0 gap-2 text-sm">Instruções para a produção (opcional)<textarea value={notes} maxLength={1000} rows={3} disabled={props.disabled || busy} placeholder="Ex.: manter o texto na mesma orientação nas duas faces." className="w-full min-w-0 resize-y rounded-md border border-current/25 bg-transparent p-3 text-sm leading-5" onChange={event => setNotes(event.target.value)} onBlur={() => {
       if (notes.trim() === (props.productionNotes ?? "")) return;
       working(true); setError(""); void Promise.resolve().then(() => props.onProductionNotesChange!(notes.trim())).catch(e => setError(e.message)).finally(() => working(false));
-    }}/><span className="text-xs opacity-60">{notes.length}/1.000 · As orientações acompanham este grupo de produtos.</span></label> : null}
+    }}/><span className="text-xs opacity-60">{notes.length}/1.000 · As orientações acompanham este grupo de produtos.</span></label></details> : null}
+  </>;
+  return <div className={s.tools}>
+    {double ? <>
+      <div className={s.faces} role="group" aria-label="Face para personalizar">{(["front", "back"] as const).map(value => {
+        const art = value === "front" ? props.artwork : props.backArtwork;
+        const label = value === "front" ? "Frente" : "Verso";
+        const temporary = props.preview && art ? simulation?.getArtwork(art.id) : undefined;
+        const source = art ? props.preview ? art.crop ? temporary?.preparedUrl ?? temporary?.source.dataUrl : temporary?.source.dataUrl : `/api/store/${props.slug}/artworks/${art.id}${art.crop ? `?prepared=1&v=${encodeURIComponent(JSON.stringify(art.crop))}` : ""}` : undefined;
+        const approved = Boolean(art?.approved_at && art.crop);
+        return <button key={value} type="button" className={s.face} aria-label={`${label} · ${art ? approved ? "Arte aprovada" : "Editar arte" : "Enviar arte"}`} aria-pressed={side === value} disabled={busy || props.disabled || value === "back" && !props.onBackSelect} title={`Selecionar ${label.toLocaleLowerCase("pt-BR")} para enviar ou ajustar a arte`} onClick={() => { setSide(value); if (details.current) details.current.open = true; }}>
+          <span className={`${s.thumbnail} ${!art ? s.empty : ""}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {source ? <img src={source} alt={value === "front" ? "Arte da frente" : "Arte do verso"} width={64} height={64} loading="lazy"/> : <ImagePlus size={22} aria-hidden="true"/>}
+          </span>
+          <span className={s.faceText}><strong>{label}{approved ? <Check size={14} aria-hidden="true"/> : null}</strong><small>{!art ? "Sem arte própria" : value === "back" && art.id === props.artwork?.id ? "Mesma arte da frente" : approved ? "Aprovada" : "Ajustar arte"}</small></span>
+        </button>;
+      })}</div>
+      <div className={s.repeat}>
+        <p role="status">{!props.backArtwork ? "Sem outra imagem, a mesma arte será utilizada na frente e no verso." : props.backArtwork.id === props.artwork?.id ? "A frente e o verso usam a mesma arte." : "Uma arte em cada face. Confira ambas antes de concluir."}</p>
+        {props.artwork && props.backArtwork?.id !== props.artwork.id && props.onBackSelect ? <button type="button" disabled={busy || props.disabled} onClick={() => {
+          if (busy || props.disabled) return;
+          working(true); setError("");
+          void Promise.resolve().then(() => props.onBackSelect!(props.artwork!.id)).then(() => setSide("front")).catch(e => setError(e.message)).finally(() => working(false));
+        }}><Copy size={15}/>Usar a arte da frente</button> : null}
+      </div>
+    </> : null}
+    {props.compact ? <details ref={details} className={s.details}><summary className={s.summary} data-state={ready ? "ready" : props.optional ? "optional" : "pending"}>
+      {ready ? <Check size={18}/> : props.optional ? <Paintbrush size={18}/> : <AlertCircle size={18}/>}
+      <span><strong>{status}</strong><small>{ready ? "Ver ou ajustar personalização" : "Abrir artes e personalização"}</small></span><ChevronDown size={17}/>
+    </summary>{content}</details> : content}
     {error ? <p role="alert" className="text-sm text-rose-600">{error}</p> : null}
   </div>;
 }
@@ -99,6 +134,7 @@ function SingleStoreArtworkTools({
   libraryEnabled = false,
   initialLibraryId,
   face = "front", pairedArtwork,
+  showThumbnail = true,
   editor, onEditorChange: setEditor, onSwitchFace,
 }: {
   slug: string;
@@ -120,6 +156,7 @@ function SingleStoreArtworkTools({
   initialLibraryId?: string;
   face?: ArtworkSide;
   pairedArtwork?: StoreArtwork;
+  showThumbnail?: boolean;
   editor: ArtworkStudioStep | null;
   onEditorChange: (step: ArtworkStudioStep | null) => void;
   onSwitchFace?: (side: ArtworkSide, step: ArtworkStudioStep) => void;
@@ -229,7 +266,6 @@ function SingleStoreArtworkTools({
     <div className="mt-3 space-y-3">
       {product.artworkOptions?.allowTeamPreparation && onPreparationChange ? <fieldset className="grid gap-2 rounded-md border border-current/20 p-3"><legend className="px-1 text-sm font-medium">Como deseja preparar esta arte?</legend>{([ ["team", `Prefiro que a ${storeName} faça os ajustes finais`], ["customer", "Quero preparar e aprovar"] ] as const).map(([value, label]) => <label key={value} className="flex cursor-pointer items-start gap-2 text-sm"><input type="radio" checked={preparation === value} disabled={busy || disabled} onChange={() => { setWorking(true); void Promise.resolve(onPreparationChange(value)).catch(e => setError(e.message)).finally(() => setWorking(false)); }} /><span>{label}{value === "customer" && product.artworkOptions!.discountFixedCents > 0 ? <small className="block text-emerald-600">Benefício de até {(product.artworkOptions!.discountFixedCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por arte, limitado a {product.artworkOptions!.maxDiscountPercent}% do grupo.</small> : null}</span></label>)}</fieldset> : null}
       <div className="flex flex-wrap items-center gap-2">
-        {libraryEnabled ? <button type="button" disabled={busy || disabled} title="Escolher uma arte da biblioteca da loja" className="inline-flex min-h-11 items-center gap-2 rounded-md border border-current/25 px-3 py-2 text-sm" onClick={() => setLibraryOpen(true)}><Images size={16}/>Escolher arte pronta</button> : null}
         <label className={`inline-flex items-center gap-2 rounded-md border border-zinc-300 px-3 py-2 text-sm ${busy || disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
           <Upload size={15} />
           {busy ? "Enviando…" : uploadLabel}
@@ -275,7 +311,7 @@ function SingleStoreArtworkTools({
       {artwork ? (
         <div className="flex flex-wrap items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          {showThumbnail ? <img
             alt={artwork.file_name}
             width={80}
             height={80}
@@ -283,9 +319,9 @@ function SingleStoreArtworkTools({
             src={
               preview
                 ? (temporaryArt?.preparedUrl ?? sourceUrl)
-                : `${base}/${artwork.id}?prepared=1&v=${encodeURIComponent(JSON.stringify(artwork.crop))}`
+                : artwork.crop ? `${base}/${artwork.id}?prepared=1&v=${encodeURIComponent(JSON.stringify(artwork.crop))}` : sourceUrl
             }
-          />
+          /> : null}
           <div className="flex flex-wrap gap-2">
             {preparation === "team" ? <p className="text-sm">Arte enviada para preparação pela equipe. A prova será disponibilizada no seu pedido antes da impressão.</p> : <>
             {artwork.editing_allowed !== false ? <button

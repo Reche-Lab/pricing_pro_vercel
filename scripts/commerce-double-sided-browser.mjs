@@ -78,8 +78,9 @@ try {
     await page.request.get(`${base}/fixture-reset`);
     await page.setViewportSize({ width, height: 900 }); await page.goto(base, { waitUntil: "networkidle" });
     await page.waitForFunction(() => [...document.querySelectorAll("canvas")].length >= 2 && [...document.querySelectorAll("canvas")].every(canvas => canvas.width > 0));
-    await page.getByRole("checkbox", { name: "Quero uma imagem diferente no verso" }).check();
+    await page.getByRole("button", { name: "Verso · Enviar arte" }).click();
     await page.getByRole("combobox", { name: "Versão da arte" }).selectOption("22222222-2222-4222-8222-222222222222");
+    await page.getByText("Adicionar instruções para a produção", { exact: true }).click();
     await page.getByLabel(/Instruções para a produção/).fill("Manter a mesma orientação nas duas faces."); await page.getByRole("button", { name: /^Frente/, exact: false }).first().click();
     assert.match(await page.getByLabel("Dados salvos").textContent(), /22222222/);
     assert.match(await page.getByLabel("Dados salvos").textContent(), /mesma orientação/);
