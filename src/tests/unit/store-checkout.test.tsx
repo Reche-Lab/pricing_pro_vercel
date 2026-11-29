@@ -20,13 +20,28 @@ function show() {
 }
 function submitForm() { fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(screen.getByRole("button", { name: "Concluir simulação" })); }
 describe("checkout billing and recipient experience", () => {
+  it.each([
+    { deliveryEnabled: true, carrierEnabled: false },
+    { deliveryEnabled: false, carrierEnabled: true },
+  ])("defaults to address delivery even when pickup is available (%j)", options => {
+    render(<StoreCheckout cart={cart} settings={{ ...settings, ...options }} base="/preview/shop" preview disabled={false} onSubmit={vi.fn()}/>);
+    expect(screen.getByRole("radio", { name: options.carrierEnabled ? /^Receber no endereço/ : /Entrega ·/ })).toBeChecked();
+    const pickup = screen.getByRole("radio", { name: /Retirar pessoalmente/ });
+    expect(pickup).not.toBeChecked();
+    fireEvent.click(pickup); expect(pickup).toBeChecked();
+  });
+  it("defaults to pickup only when address delivery is unavailable", () => {
+    render(<StoreCheckout cart={cart} settings={{ ...settings, deliveryEnabled: false, carrierEnabled: false }} base="/preview/shop" preview disabled={false} onSubmit={vi.fn()}/>);
+    expect(screen.getByRole("radio", { name: /Retirar pessoalmente/ })).toBeChecked();
+    expect(screen.queryByRole("radio", { name: /Receber no endereço|Entrega ·/ })).not.toBeInTheDocument();
+  });
   it("shows the selected shipping service beside the delivery details for buyers and staff", () => {
     render(<StoreOrderContactDetails address={{ ...testCommerceBilling, attention: "" }} shippingOption={{ name: "Correios - SEDEX", description: "Prazo estimado: 3 dias úteis" }}/>);
     expect(screen.getByRole("region", { name: "Dados de entrega do pedido" })).toHaveTextContent("Correios - SEDEX");
     expect(screen.getByText("Prazo estimado: 3 dias úteis")).toBeInTheDocument();
   });
   it("requires fiscal details for pickup without inventing a delivery address", () => {
-    const submit = show(); submitForm();
+    const submit = show(); fireEvent.click(screen.getByRole("radio", { name: /Retirar pessoalmente/ })); submitForm();
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({ delivery: "pickup", address: null, billing: expect.objectContaining({ document: "52998224725" }), expectedTotalCents: 9500 }));
   });
   it("uses the current billing details for delivery without duplicating the form", () => {

@@ -122,7 +122,7 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
   onQuoteStepChange?: (step: "details" | "review") => void;
 }) {
   const analytics = useStoreAnalytics();
-  const persistence = useCheckoutDraft(api, preview, { billing: { ...emptyContact(), name: cart.customer?.name ?? "", email: cart.customer?.email ?? "" }, address: emptyContact(), same: true, delivery: settings.pickupEnabled ? "pickup" : "delivery" });
+  const persistence = useCheckoutDraft(api, preview, { billing: { ...emptyContact(), name: cart.customer?.name ?? "", email: cart.customer?.email ?? "" }, address: emptyContact(), same: true, delivery: settings.deliveryEnabled || settings.carrierEnabled ? "delivery" : "pickup" });
   const { billing, address, same, delivery } = persistence.draft;
   const setBilling = (value: ContactDraft) => persistence.setDraft(current => ({ ...current, billing: value }));
   const setAddress = (value: ContactDraft) => persistence.setDraft(current => ({ ...current, address: value }));
