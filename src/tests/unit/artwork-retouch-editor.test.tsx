@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => viewport.width);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => viewport.height);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
-    return { canvas: this, fillRect: vi.fn(), clearRect: vi.fn(), drawImage, save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn() } as unknown as CanvasRenderingContext2D;
+    return { canvas: this, fillRect: vi.fn(), clearRect: vi.fn(), drawImage, save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), getImageData: (_x: number, _y: number, width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4), width, height }), putImageData: vi.fn() } as unknown as CanvasRenderingContext2D;
   });
   vi.stubGlobal("ResizeObserver", class {
     constructor(callback: () => void) { resize = callback; }
@@ -39,6 +39,44 @@ async function loaded() {
 }
 
 describe("retouch framing and fitted viewport", () => {
+  it("highlights incorporation while keeping it unavailable until there is an edit", async () => {
+    render(<ArtworkRetouchEditor {...props}/>); await loaded();
+    const button = screen.getByRole("button", { name: /^Incorporar tudo:/ });
+    expect(button).toHaveClass("bg-amber-300"); expect(button).toBeDisabled();
+    fireEvent.change(screen.getByRole("slider", { name: /Posição horizontal/ }), { target: { value: "20" } });
+    expect(button).toBeEnabled();
+  });
+  it("confirms a bucket fill in the fixed footer and returns to saving only after applying", async () => {
+    vi.mocked(createImageBitmap).mockResolvedValue({ width: 32, height: 16, close: vi.fn() } as unknown as ImageBitmap);
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    render(<ArtworkRetouchEditor {...props} onContinue={undefined}/>); const canvas = await loaded();
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 32, height: 16 } as DOMRect);
+    fireEvent.click(screen.getByRole("button", { name: /^Preencher: Preencher uma área/ }));
+    fireEvent.pointerDown(canvas, { clientX: 10, clientY: 8 });
+    const apply = screen.getByRole("button", { name: "Aplicar preenchimento" });
+    expect(apply.closest("footer")).toHaveAttribute("aria-label", "Ações do editor");
+    expect(apply.closest("aside")).toBeNull(); expect(screen.getAllByRole("button", { name: "Aplicar preenchimento" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Salvar versão" })).not.toBeInTheDocument();
+    fireEvent.click(apply);
+    expect(screen.queryByRole("button", { name: "Aplicar preenchimento" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar versão" })).toBeEnabled();
+    expect(props.onSave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Desfazer última alteração/ }));
+    expect(screen.getByRole("button", { name: "Salvar versão" })).toBeDisabled();
+  });
+  it("cancels only the fill preview, preserving other image adjustments", async () => {
+    vi.mocked(createImageBitmap).mockResolvedValue({ width: 32, height: 16, close: vi.fn() } as unknown as ImageBitmap);
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    render(<ArtworkRetouchEditor {...props} onContinue={undefined}/>); const canvas = await loaded();
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 32, height: 16 } as DOMRect);
+    fireEvent.change(screen.getByRole("slider", { name: /Posição horizontal/ }), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Preencher: Preencher uma área/ }));
+    fireEvent.pointerDown(canvas, { clientX: 10, clientY: 8 });
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar preenchimento" }));
+    expect(screen.getByRole("slider", { name: /Posição horizontal/ })).toHaveValue("20");
+    expect(screen.getByRole("button", { name: "Salvar versão" })).toBeEnabled();
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
   it("restores and autosaves a version-two draft without cropping the source rectangle", async () => {
     vi.mocked(fetch).mockImplementation(async url => url === "/draft"
       ? { ok: true, json: async () => ({ draft: { version: 2, sourceCrop: initialCrop, operations: [], adjustments: DEFAULT_RETOUCH_ADJUSTMENTS } }) } as Response

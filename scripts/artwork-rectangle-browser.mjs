@@ -61,7 +61,8 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   for (const width of [1440, 390, 320]) for (const portrait of [false, true]) {
-    await page.setViewportSize({ width, height: 900 });
+    const height = width === 320 ? 640 : 900;
+    await page.setViewportSize({ width, height });
     await page.goto(`${base}/?${portrait ? "portrait=1" : ""}`, { waitUntil: "networkidle" });
     const canvas = page.getByLabel("Editor da arte Retangular"); await canvas.waitFor();
     await page.getByText("Carregando imagem...").waitFor({ state: "hidden" });
@@ -73,7 +74,40 @@ try {
     });
     assert.equal(original.width, portrait ? 300 : 600); assert.equal(original.height, portrait ? 600 : 300);
     assert.ok(original.red > 50_000 && original.blue > 50_000, "Both ends of the original must remain available");
-    const bounds = await canvas.boundingBox(); assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= 900);
+    const bounds = await canvas.boundingBox(); assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= height);
+    if (!portrait) {
+      await page.getByLabel("Selecionar cor", { exact: true }).fill("#aa33cc");
+      await page.getByRole("button", { name: /^Preencher: Preencher uma área/ }).click();
+      await canvas.click();
+      const apply = page.getByRole("button", { name: "Aplicar preenchimento", exact: true });
+      await apply.waitFor();
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('button[aria-label="Aplicar preenchimento"]')).backgroundColor === "rgb(252, 211, 77)");
+      await page.locator("aside").evaluate(aside => { aside.scrollTop = aside.scrollHeight; });
+      const applyBounds = await apply.boundingBox();
+      assert.ok(applyBounds && applyBounds.y >= 0 && applyBounds.y + applyBounds.height <= height && applyBounds.x >= 0 && applyBounds.x + applyBounds.width <= width, "Fill confirmation must stay visible without scrolling the tools");
+      assert.equal(await apply.evaluate(button => Boolean(button.closest("footer")) && !button.closest("aside")), true);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+      await page.screenshot({ path: `/tmp/artwork-fill-confirmation-${width}.png` });
+      await apply.click();
+      await page.getByRole("button", { name: "Salvar e enquadrar", exact: true }).waitFor();
+      const purple = await canvas.evaluate(canvas => {
+        const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        let count = 0; for (let i = 0; i < data.length; i += 4) if (data[i] === 170 && data[i + 1] === 51 && data[i + 2] === 204) count++; return count;
+      });
+      assert.ok(purple > 1000, "Applying the preview must keep the chosen fill color");
+      const incorporate = page.getByRole("button", { name: /^Incorporar tudo:/ });
+      assert.equal(await incorporate.isEnabled(), true);
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('button[aria-label^="Incorporar tudo:"]')).backgroundColor === "rgb(252, 211, 77)");
+      assert.equal(await incorporate.evaluate(button => getComputedStyle(button).backgroundColor), "rgb(252, 211, 77)");
+      await incorporate.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `/tmp/artwork-incorporate-highlight-${width}.png` });
+      await page.getByRole("button", { name: /^Desfazer última alteração/ }).click();
+      await page.getByRole("button", { name: /^Preencher: Preencher uma área/ }).click();
+      await canvas.click();
+      await page.getByRole("button", { name: "Cancelar preenchimento", exact: true }).click();
+      assert.equal(await incorporate.isEnabled(), false, "Cancel must not apply the preview");
+      await page.getByRole("button", { name: /^Pincel: Pintar/ }).click();
+    }
     await page.getByRole("button", { name: "Expandir editor", exact: true }).click();
     await page.getByRole("button", { name: "Restaurar tamanho do editor", exact: true }).click();
     await page.screenshot({ path: `/tmp/artwork-rectangle-retouch-${width}-${portrait ? "portrait" : "landscape"}.png` });
