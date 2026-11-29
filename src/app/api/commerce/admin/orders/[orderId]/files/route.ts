@@ -14,6 +14,11 @@ import { getArtworkProductionProfile } from "@/repositories/artwork-production";
 import { assertCommerceProofsReady } from "@/services/commerce/order-artworks";
 import { requireCommerceOrderAccess } from "@/services/commerce/order-access";
 import { lineArtworkFaces, lineArtworkIds, artworkSideLabel } from "@/domain/commerce/artwork-faces";
+import { productionPrintOptions } from "@/domain/commerce/production-print";
+import { decorateCommerceProductionPdf } from "@/services/pdf/commerce-production-pdf";
+import { getAdditionalDelivery } from "@/repositories/commerce-additional-delivery";
+import { getOrderShipment } from "@/repositories/commerce-shipping";
+import { readArtworkEditorMessage } from "@/services/commerce/order-artwork-review";
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ orderId: string }> },
@@ -42,7 +47,7 @@ export async function GET(
         [session.tenantId, ids],
       )
     ).rows;
-    const proofs = (await getPool().query("select line_id,side,artwork_id,prepared_path from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [session.tenantId, order.id])).rows;
+    const proofs = (await getPool().query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [session.tenantId, order.id])).rows;
     if (!pdf) {
       const art = rows.find((a) => a.id === query.get("artworkId"));
       if (!art) throw new CommerceError("Arte não encontrada.", 404);
@@ -85,7 +90,7 @@ export async function GET(
         if (!file) throw new CommerceError("Arquivo indisponível.", 404);
         artworks.push({
           id: `${line.id}:${face.side}`,
-          label: `${line.artworkName || product.name} · ${artworkSideLabel(face.side)}`,
+          label: `${product.name}${line.artworkName ? ` · ${line.artworkName}` : ""} · ${artworkSideLabel(face.side)}`,
           quantity: line.quantity,
           geometry: product.geometry,
           ...product.margins,
@@ -101,11 +106,24 @@ export async function GET(
       ...profile,
       drawCutLines: query.get("cutLines") !== "0",
     });
-    console.info("Commerce production PDF generated.", { tenantId: session.tenantId, orderId, actorId: session.userId, artworkCount: artworks.length, bytes: result.bytes.length, cutLines: query.get("cutLines") !== "0" });
-    return new Response(Buffer.from(result.bytes), {
+    const options = productionPrintOptions(query);
+    let sheetData: Pick<Parameters<typeof decorateCommerceProductionPdf>[0], "store" | "adjustment" | "trackingCodes" | "editorMessage"> = {};
+    if (options.orderSheet) {
+      const brand = (await getPool().query(`select coalesce(nullif(s.settings->>'name',''),t.name) as name,
+        coalesce(nullif(s.settings->>'logoUrl',''),t.logo_url) as "logoUrl"
+        from tenants t left join commerce_stores s on s.tenant_id=t.id where t.id=$1`, [session.tenantId])).rows[0];
+      const adjustment = await getAdditionalDelivery(session.tenantId, orderId);
+      const shipment = await getOrderShipment(session.tenantId, orderId);
+      const trackingCodes = [...new Set([...(shipment?.parcels ?? []).map(parcel => parcel.tracking_code), shipment?.tracking_code].filter((code): code is string => Boolean(code)))];
+      sheetData = { store: brand, adjustment, trackingCodes, editorMessage: await readArtworkEditorMessage(order, proofs) };
+    }
+    const bytes = await decorateCommerceProductionPdf({ bytes: result.bytes, plan: result.plan, artworks, order, options, ...sheetData });
+    console.info("Commerce production PDF generated.", { tenantId: session.tenantId, orderId, actorId: session.userId, artworkCount: artworks.length, bytes: bytes.length, cutLines: query.get("cutLines") !== "0", ...options });
+    return new Response(Buffer.from(bytes), {
       headers: {
         "content-type": "application/pdf",
         "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
         "content-disposition": `${query.get("download") === "1" ? "attachment" : "inline"}; filename="producao-${orderId}.pdf"`,
       },
     });

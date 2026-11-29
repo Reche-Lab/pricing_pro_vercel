@@ -26,11 +26,31 @@ describe("staff purchase and production UX", () => {
     expect(screen.getByRole("link", { name: "Visualizar folhas A4" })).toHaveAttribute("href", expect.stringContaining("cutLines=0"));
     expect(screen.queryByRole("button", { name: "Iniciar produção" })).not.toBeInTheDocument();
   });
+  it("keeps the production sheet opt-in and applies privacy controls to both PDF links", () => {
+    render(<CommerceOrderProduction order={order} canManage={false}/>);
+    const sheet = screen.getByLabelText("Incluir ficha do pedido antes das artes");
+    expect(sheet).not.toBeChecked();
+    const params = (name: string) => new URL(screen.getByRole("link", { name }).getAttribute("href")!, "https://panel.test").searchParams;
+    expect(params("Visualizar folhas A4").get("orderSheet")).toBe("0");
+    fireEvent.click(sheet);
+    expect(screen.getByLabelText("Incluir endereço de entrega e contato")).toBeChecked();
+    const prices = screen.getByLabelText("Incluir valores da compra"); expect(prices).not.toBeChecked();
+    fireEvent.click(prices); fireEvent.click(screen.getByLabelText("Incluir endereço de entrega e contato"));
+    for (const name of ["Visualizar folhas A4", "Baixar PDF de produção"]) {
+      expect(params(name).get("orderSheet")).toBe("1"); expect(params(name).get("includeValues")).toBe("1"); expect(params(name).get("includeContact")).toBe("0");
+    }
+    fireEvent.click(sheet);
+    expect(params("Baixar PDF de produção").get("includeValues")).toBe("0");
+    expect(screen.queryByLabelText("Incluir valores da compra")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Mais opções de impressão"));
+    fireEvent.click(screen.getByLabelText("Identificar folhas de artes com pedido, produto e página"));
+    expect(params("Visualizar folhas A4").get("identifySheets")).toBe("0");
+  });
   it("withholds print and production until every artwork is approved", () => {
     render(<CommerceOrderProduction order={{ ...order, approved_artworks: 1 }} canManage />);
     expect(screen.queryByRole("link", { name: "Baixar PDF de produção" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Iniciar produção" })).toBeDisabled();
-    expect(screen.getByText("1 de 2 artes aprovadas pelo cliente")).toBeInTheDocument();
+    expect(screen.getByText("1 de 2 artes liberadas para produção")).toBeInTheDocument();
   });
   it("keeps a failed workflow action visible in its confirmation modal", async () => {
     vi.mocked(storeRequest).mockRejectedValue(new Error("A arte foi alterada. Aguarde nova aprovação."));

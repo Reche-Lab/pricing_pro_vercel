@@ -11,7 +11,9 @@ const bundle = await build({ stdin: { loader: "tsx", resolveDir: root, contents:
   import React from 'react';import {createRoot} from 'react-dom/client';
   import {CommerceOrderArtworks} from './src/components/commerce/CommerceOrderArtworks';
   import {CommerceAdditionalDelivery} from './src/components/commerce/CommerceAdditionalDelivery';
-  createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-4xl p-4 sm:p-6"><h1 className="text-xl font-semibold">Preparação do pedido</h1><CommerceOrderArtworks endpoint="/admin/proofs" admin/><CommerceAdditionalDelivery orderId="${orderId}" canManage/></main>);
+  import {CommerceOrderProduction} from './src/components/commerce/CommerceOrderProduction';
+  const order={id:'${orderId}',payment_status:'paid',payment_environment:'production',fulfillment_status:'production',required_artworks:2,prepared_artworks:2,approved_artworks:2,provider:'manual',total_cents:3000,customer_name:'Cliente teste',created_at:'2026-11-29T12:00:00Z',activity_at:'2026-11-29T12:00:00Z',unread:false,item_count:1};
+  createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-4xl p-4 sm:p-6"><h1 className="text-xl font-semibold">Preparação do pedido</h1><CommerceOrderArtworks endpoint="/admin/proofs" admin/><CommerceOrderProduction order={order} canManage={false}/><CommerceAdditionalDelivery orderId="${orderId}" canManage/></main>);
 ` }, bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", loader: { ".module.css": "local-css" }, alias: { "@": resolve(root, "src") }, define: { "process.env.NODE_ENV": '"production"' },
   plugins: [{ name: "fixture-next", setup(builder) {
     builder.onResolve({ filter: /^next\/(dynamic|navigation|link)$/ }, args => ({ path: args.path, namespace: "fixture" }));
@@ -67,6 +69,18 @@ try {
   await page.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   for (const width of process.env.COMMERCE_BROWSER_WIDTH ? [Number(process.env.COMMERCE_BROWSER_WIDTH)] : [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 }); await page.request.get(`${base}/reset`); await page.goto(base, { waitUntil: "networkidle" });
+    const production = page.getByRole("region", { name: "Produção e impressão", exact: true });
+    assert.equal(await production.getByLabel("Incluir ficha do pedido antes das artes", { exact: true }).isChecked(), false);
+    await production.getByLabel("Incluir ficha do pedido antes das artes", { exact: true }).check();
+    assert.equal(await production.getByLabel("Incluir endereço de entrega e contato", { exact: true }).isChecked(), true);
+    assert.equal(await production.getByLabel("Incluir valores da compra", { exact: true }).isChecked(), false);
+    await production.screenshot({ path: `/tmp/commerce-production-options-${width}.png` });
+    await production.getByLabel("Incluir endereço de entrega e contato", { exact: true }).uncheck();
+    await production.getByLabel("Incluir valores da compra", { exact: true }).check();
+    for (const name of ["Visualizar folhas A4", "Baixar PDF de produção"]) {
+      const params = new URL(await production.getByRole("link", { name, exact: true }).getAttribute("href"), base).searchParams;
+      assert.equal(params.get("orderSheet"), "1"); assert.equal(params.get("includeContact"), "0"); assert.equal(params.get("includeValues"), "1");
+    }
     await page.getByRole("button", { name: "Copiar link de aprovação", exact: true }).click();
     await page.getByRole("status").filter({ hasText: /Link copiado|link está no campo/ }).waitFor();
     assert.equal(calls[0].action, "share_review"); assert.ok(!calls.some(input => input.action === "request_review"));
@@ -101,7 +115,7 @@ try {
     await page.getByRole("button", { name: "Calcular frete do pedido", exact: true }).click();
     await page.getByLabel("Repassar o valor ao cliente", { exact: true }).check();
     await page.getByLabel("Como o cliente deve pagar", { exact: true }).fill("Pague por Pix conforme combinado com a equipe pelo WhatsApp.");
-    await page.getByLabel("Motivo / observação interna", { exact: true }).fill("Cliente pediu entrega após finalizar a compra sem frete."); await page.getByRole("checkbox").check();
+    await page.getByLabel("Motivo / observação interna", { exact: true }).fill("Cliente pediu entrega após finalizar a compra sem frete."); await page.getByRole("dialog").getByRole("checkbox").check();
     modal = page.getByRole("dialog"); const bounds = await modal.boundingBox();
     await page.screenshot({ path: `/tmp/commerce-additional-delivery-${width}.png` });
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1 && bounds.y >= 0 && bounds.y + bounds.height <= 901, JSON.stringify({ width, bounds, computed: await modal.evaluate(el => { const s = getComputedStyle(el); return { top: s.top, bottom: s.bottom, margin: s.margin, position: s.position, transform: s.transform, scrollY, animation: s.animationName }; }) }));
@@ -110,7 +124,7 @@ try {
     await page.getByRole("button", { name: "Confirmar entrega adicional", exact: true }).click();
     await page.getByText(/aguardando recebimento/).waitFor(); assert.equal(adjustment.amount_cents, 2200);
     await page.getByRole("button", { name: "Confirmar recebimento do frete", exact: true }).click();
-    await page.getByLabel(/Registro do recebimento/).fill("Pix recebido e conferido no banco da empresa."); await page.getByRole("checkbox").check();
+    await page.getByLabel(/Registro do recebimento/).fill("Pix recebido e conferido no banco da empresa."); await page.getByRole("dialog").getByRole("checkbox").check();
     await page.getByRole("button", { name: "Registrar recebimento", exact: true }).click(); await page.getByText(/recebimento confirmado/).waitFor();
     assert.equal(adjustment.payment_status, "paid");
     assert.equal(calls.filter(input => input.action === "authorize_production").length, 1);
