@@ -10,7 +10,7 @@ describe("private buyer quote deletion", () => {
   it("atomically deletes only the quote owned by the authenticated tenant and buyer", async () => {
     query.mockResolvedValue({ rows: [{ id: "quote" }] });
     expect(await deleteBuyerQuote("tenant", session, "quote")).toEqual({ ok: true });
-    expect(query).toHaveBeenCalledTimes(1); expect(query).toHaveBeenCalledWith("delete from commerce_buyer_quotes where tenant_id=$1 and customer_id=$2 and id=$3 returning id", ["tenant", "buyer", "quote"]);
+    expect(query).toHaveBeenCalledTimes(1); expect(query).toHaveBeenCalledWith(expect.stringContaining("delete from commerce_buyer_quotes where tenant_id=$1 and customer_id=$2 and id=$3 and not exists"), ["tenant", "buyer", "quote"]);
   });
   it("does not expose whether another buyer or tenant owns a missing quote", async () => {
     query.mockResolvedValue({ rows: [] });

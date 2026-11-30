@@ -1,4 +1,6 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { pricingQuoteStore } from "@/repositories/commerce-pricing-quotes";
+import { commerceStoreUrl } from "@/domain/commerce/domains";
 import { PublicQuoteDecision } from "@/components/quotes/PublicQuoteDecision";
 import { PublicArtworkStudio } from "@/components/quotes/PublicArtworkStudio";
 import { PublicArtworkShortcut } from "@/components/quotes/PublicArtworkShortcut";
@@ -24,6 +26,8 @@ const statusLabels: Record<string, string> = {
 export default async function PublicQuotePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   if (!token || token.length < 20) notFound();
+  const store = await pricingQuoteStore(token);
+  if (store) redirect(`${commerceStoreUrl(store.slug)}/proposta/${encodeURIComponent(token)}`);
 
   const detail = await getPublicQuoteByToken(token);
   if (!detail) notFound();

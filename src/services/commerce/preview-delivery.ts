@@ -28,8 +28,7 @@ export async function carrierDelivery(tenantId: string, connection: IntegrationC
   if (!/^\d{8}$/.test(origin) || origin === "00000000")
     throw new CommerceError("Cadastre o CEP de origem em Configurações > Geral > Dados do tenant e remetente.", 409);
 
-  const priced = calculateCart(lines, products);
-  const insuranceCents = declaredValueCents ?? priced.totalCents;
+  const insuranceCents = declaredValueCents ?? calculateCart(lines, products).totalCents;
   if (!Number.isSafeInteger(insuranceCents) || insuranceCents < 0 || insuranceCents > 100000000)
     throw new CommerceError("Confira o valor dos produtos para calcular o frete.", 409);
   const quantities = new Map<string, number>();

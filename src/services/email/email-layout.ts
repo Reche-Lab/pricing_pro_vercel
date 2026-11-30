@@ -2,7 +2,7 @@ export type EmailBrand = { name: string; url?: string | null; logoUrl?: string |
 export type EmailFact = { label: string; value: string };
 export type EmailOrderSummary = {
   code: string; date?: string; items: Array<{ name: string; quantity: number; unitCents: number; totalCents: number; artworkName?: string }>;
-  subtotalCents: number; shippingCents: number; totalCents: number; artworkDiscountCents?: number;
+  subtotalCents: number; shippingCents: number; totalCents: number; artworkDiscountCents?: number; quoteDiscountCents?: number;
 };
 export type TransactionalEmail = {
   brand: EmailBrand; title: string; preheader: string; eyebrow?: string; greeting?: string;
@@ -30,8 +30,9 @@ function colors(value?: string | null) {
 function summaryHtml(summary: EmailOrderSummary) {
   const rows = summary.items.map(item => `<tr><td style="padding:16px 0;border-bottom:1px solid #e5ebee;vertical-align:top;overflow-wrap:anywhere;word-break:break-word"><strong style="font-size:14px;color:#20343d">${escape(item.name)}</strong>${item.artworkName ? `<div style="font-size:12px;color:#637680;margin-top:4px">Arte: ${escape(item.artworkName)}</div>` : ""}<div style="font-size:12px;color:#637680;margin-top:5px">${item.quantity.toLocaleString("pt-BR")} un. × ${money(item.unitCents)}</div></td><td width="110" align="right" style="padding:16px 0 16px 10px;border-bottom:1px solid #e5ebee;vertical-align:top;white-space:nowrap;font-size:14px;font-weight:700;color:#20343d">${money(item.totalCents)}</td></tr>`).join("");
   const benefit = summary.artworkDiscountCents ?? 0;
+  const discount = summary.quoteDiscountCents ?? 0;
   const line = (label: string, value: string, total = false) => `<tr><td style="padding:${total ? "16px 0 0" : "6px 0"};${total ? "border-top:1px solid #dbe5e9;font-weight:700;color:#20343d;font-size:17px" : "font-size:13px;color:#637680"}">${escape(label)}</td><td align="right" style="padding:${total ? "16px 0 0" : "6px 0"};white-space:nowrap;${total ? "border-top:1px solid #dbe5e9;font-weight:700;color:#20343d;font-size:19px" : "font-size:13px;color:#20343d"}">${escape(value)}</td></tr>`;
-  return `<h2 style="margin:30px 0 4px;font-size:17px;color:#20343d">Resumo do pedido</h2><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tbody>${rows}</tbody></table><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:16px"><tbody>${line(benefit > 0 ? "Produtos antes do benefício" : "Produtos", money(summary.subtotalCents + benefit))}${benefit > 0 ? line("Desconto por arte pronta", `−${money(benefit)}`) : ""}${line("Entrega", money(summary.shippingCents))}${line("Total do pedido", money(summary.totalCents), true)}</tbody></table>`;
+  return `<h2 style="margin:30px 0 4px;font-size:17px;color:#20343d">Resumo do pedido</h2><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tbody>${rows}</tbody></table><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:16px"><tbody>${line(benefit > 0 ? "Produtos antes do benefício" : "Produtos", money(summary.subtotalCents + benefit + discount))}${benefit > 0 ? line("Desconto por arte pronta", `−${money(benefit)}`) : ""}${discount > 0 ? line("Desconto do orçamento", `−${money(discount)}`) : ""}${line("Entrega", money(summary.shippingCents))}${line("Total do pedido", money(summary.totalCents), true)}</tbody></table>`;
 }
 
 /** Table layout and inline essentials keep the message useful when email clients strip CSS. */
@@ -71,7 +72,7 @@ export function renderTransactionalEmail(input: TransactionalEmail) {
     ...(input.code ? ["", `${input.code.label}: ${input.code.value}`, input.code.note] : []),
     ...facts.map(fact => `${fact.label}: ${fact.value}`),
     actionUrl && input.action ? `${input.action.label}: ${actionUrl}` : "",
-    ...(input.summary ? ["", "Resumo do pedido", ...input.summary.items.map(item => `${item.name}${item.artworkName ? ` · Arte: ${item.artworkName}` : ""}: ${item.quantity} un. × ${money(item.unitCents)} = ${money(item.totalCents)}`), `Produtos: ${money(input.summary.subtotalCents + (input.summary.artworkDiscountCents ?? 0))}`, ...((input.summary.artworkDiscountCents ?? 0) > 0 ? [`Desconto por arte pronta: −${money(input.summary.artworkDiscountCents!)}`] : []), `Entrega: ${money(input.summary.shippingCents)}`, `Total do pedido: ${money(input.summary.totalCents)}`] : []),
+    ...(input.summary ? ["", "Resumo do pedido", ...input.summary.items.map(item => `${item.name}${item.artworkName ? ` · Arte: ${item.artworkName}` : ""}: ${item.quantity} un. × ${money(item.unitCents)} = ${money(item.totalCents)}`), `Produtos: ${money(input.summary.subtotalCents + (input.summary.artworkDiscountCents ?? 0) + (input.summary.quoteDiscountCents ?? 0))}`, ...((input.summary.artworkDiscountCents ?? 0) > 0 ? [`Desconto por arte pronta: −${money(input.summary.artworkDiscountCents!)}`] : []), ...((input.summary.quoteDiscountCents ?? 0) > 0 ? [`Desconto do orçamento: −${money(input.summary.quoteDiscountCents!)}`] : []), `Entrega: ${money(input.summary.shippingCents)}`, `Total do pedido: ${money(input.summary.totalCents)}`] : []),
     ...(input.sections ?? []).flatMap(section => ["", section.title, ...section.lines]),
     ...(input.tracking ?? []).flatMap(tracking => [tracking.code ? `Código de rastreio: ${tracking.code}` : "", emailHttpsUrl(tracking.url) ? `Rastrear entrega: ${emailHttpsUrl(tracking.url)}` : ""]),
     input.notice,

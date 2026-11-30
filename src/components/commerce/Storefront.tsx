@@ -73,6 +73,7 @@ import { quantitySelection } from "@/domain/commerce/quantity-pricing";
 import { StoreQuantityPricing, StoreProductQuestions } from "./StoreQuantityPricing";
 import { StoreQuoteOverview } from "./StoreQuoteOverview";
 import { StoreCartItems } from "./StoreCartItems";
+import { StorePricingQuote } from "./StorePricingQuote";
 import { StoreAnalyticsConsent, StoreAnalyticsProvider, useStoreAnalytics } from "./StoreAnalytics";
 import { StoreAnalyticsScreen } from "./StoreAnalyticsScreen";
 import { analyticsCartChanges, analyticsCommercePayload, type AnalyticsSettings } from "@/domain/commerce/analytics";
@@ -379,6 +380,7 @@ function StorefrontContent({
         ) : null}
         {["checkout", "orcamento", "produto", "catalogo"].includes(view) ? pendingCartControls : null}
         {children}
+        {view === "proposta" && path[1] ? <StorePricingQuote api={api} base={base} token={path[1]} cart={cart} onSaved={async () => { setQuoteMode(false); await refresh(); }}/>: null}
         {view === "home" && libraryEnabled ? <FeaturedLibraryCampaigns slug={slug} preview={preview} base={base}/> : null}
         {libraryInitial && ["artes", "campanhas"].includes(view) ? <StoreLibrary key={`${view}/${path[1] ?? ""}?${searchParams.toString()}`} slug={slug} preview={preview} base={base} products={products} initial={libraryInitial} campaignSlug={view === "campanhas" ? path[1] : undefined} campaignsOnly={view === "campanhas" && !path[1]} initialCategoryId={libraryFilters.success ? libraryFilters.data.category : undefined} initialArtworkId={libraryFilters.success ? libraryFilters.data.artwork : undefined}/> : null}
         {view === "catalogo" ? (
@@ -431,7 +433,7 @@ function StorefrontContent({
               />
             ) : (
               <div className={styles.columns}>
-                <StoreCartItems
+                <div className="min-w-0">{cart.calculationError ? <p role="alert" className="mb-4 text-sm text-amber-700">{cart.calculationError}</p> : null}<StoreCartItems quantitiesLocked={Boolean(cart.pricingQuote)}
                   cart={cart} products={products} api={api}
                   disabled={busy || paused || Boolean(cart.pendingOrder)}
                   focusedItem={focusedItem}
@@ -460,10 +462,11 @@ function StorefrontContent({
                         : item))}
                     />
                   )}
-                />
+                /></div>
                 <aside className={styles.summary}>
                   <h2 className="text-xl font-semibold">{quoting ? "Resumo do orçamento" : "Resumo"}</h2>
-                  <Summary subtotal={cart.calculation?.totalCents ?? 0} artworkDiscountCents={cart.calculation?.artworkDiscountCents} shipping={cart.pendingOrder?.shipping_cents}/>
+                  <Summary subtotal={cart.calculation?.totalCents ?? 0} artworkDiscountCents={cart.calculation?.artworkDiscountCents} quoteDiscountCents={cart.calculation?.quoteDiscountCents} shipping={cart.pendingOrder?.shipping_cents ?? cart.pricingQuote?.shippingCents ?? undefined}/>
+                  {cart.pricingQuote ? <p className={`${styles.muted} mt-3`}>Condições negociadas preservadas. Para mudar produtos ou quantidades, fale com a loja. <Link href={`${base}/orcamentos/${cart.pricingQuote.buyerQuoteId}`} className="underline">Ver orçamento e PDF</Link></p> : null}
                   <Link
                     className={`${styles.primary} mt-5 w-full`}
                     href={cart.pendingOrder ? `${base}/pedidos/${cart.pendingOrder.id}` : quoting ? `${base}/orcamento?etapa=dados` : `${base}/checkout`}
@@ -477,7 +480,7 @@ function StorefrontContent({
                   >
                     {quoting ? "Adicionar mais produtos ao orçamento" : "Continuar comprando"}
                   </Link>
-                  {!preview && !quoting && !cart.pendingOrder ? <Link href={`${base}/orcamento`} className={`${styles.secondary} mt-4 w-full`}><FileText size={17}/>Gerar orçamento sem comprar</Link> : null}
+                  {!preview && !quoting && !cart.pendingOrder && !cart.pricingQuote ? <Link href={`${base}/orcamento`} className={`${styles.secondary} mt-4 w-full`}><FileText size={17}/>Gerar orçamento sem comprar</Link> : null}
                   {!preview && !cart.pendingOrder ? <StoreCartControls api={api} base={base} revision={cart.revision} onChanged={refresh} disabled={busy} analyticsPayload={cart.payments.payment_environment === "test" ? undefined : analyticsCommercePayload(cart.calculation?.items ?? [])}/> : null}
                 </aside>
               </div>

@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth/session";
 import { requireWritableBilling } from "@/lib/billing/guard";
-import { getServerEnv } from "@/lib/env/server";
 import { PUBLIC_QUOTE_OTP_VALID_MINUTES } from "@/domain/quotes/public-security";
 import { createPublicQuoteLink, getActivePublicQuoteLink, revokePublicQuoteLink } from "@/repositories/quotes";
 import { sendPublicQuoteOtpEmail } from "@/services/email/invite-email";
+import { pricingQuotePublicUrl } from "@/services/commerce/pricing-quote-links";
 
 const publicLinkSchema = z.object({
   requireOtp: z.boolean().optional().default(false)
@@ -18,7 +18,7 @@ export async function GET(_request: Request, context: { params: Promise<{ quoteI
   if (!z.string().uuid().safeParse(quoteId).success) return NextResponse.json({ ok: false, error: "Invalid quote id." }, { status: 400 });
   const result = await getActivePublicQuoteLink(session.userId, session.tenantId, quoteId);
   if (!result) return NextResponse.json({ ok: true, active: false });
-  const url = result.token ? `${getServerEnv().APP_URL.replace(/\/$/, "")}/q/${result.token}` : null;
+  const url = result.token ? await pricingQuotePublicUrl(session.tenantId, result.token) : null;
   return NextResponse.json({ ok: true, active: true, url, expiresAt: result.expiresAt, requireOtp: result.requireOtp });
 }
 
@@ -55,7 +55,7 @@ export async function POST(request: Request, context: { params: Promise<{ quoteI
         return NextResponse.json({ ok: false, error: `Não foi possível enviar o código por e-mail. ${email.message}` }, { status: 502 });
       }
     }
-    const url = `${getServerEnv().APP_URL.replace(/\/$/, "")}/q/${result.token}`;
+    const url = await pricingQuotePublicUrl(session.tenantId, result.token);
     return NextResponse.json({ ok: true, url, expiresAt: result.expiresAt });
   } catch (error) {
     return NextResponse.json(

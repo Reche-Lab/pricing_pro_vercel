@@ -33,6 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const store = await loadStore(slug, true);
   if (!store) return { title: "Loja indisponível", robots: { index: false } };
   const metadata = storePageMetadata(slug, path, store.settings, store.status === "published");
+  if (path[0] === "proposta") return { title: `Seu orçamento | ${store.settings.name}`, robots: { index: false, follow: false }, referrer: "no-referrer" };
   if (path[0] === "blog") {
     const blog = await loadBlog(store.tenant_id, slug, store.settings.name);
     const article = path.length === 2 ? blog.articles.find(a => a.slug === path[1]) : undefined;
@@ -78,7 +79,8 @@ export default async function StorePage({ params, searchParams }: Props) {
         "pedidos",
         "condicoes",
       ].includes(path[0])) ||
-    (path.length === 2 && ["produto", "pedidos", "orcamentos"].includes(path[0]));
+    (path.length === 2 && ["produto", "pedidos", "orcamentos"].includes(path[0])) ||
+    (path.length === 2 && path[0] === "proposta" && /^[A-Za-z0-9_-]{20,200}$/.test(path[1]));
   if (!supported) notFound();
   const library = libraryPath ? await loadLibrary(store.tenant_id, path[1]) : undefined;
   if (libraryPath && path[1] && !library?.campaigns.some(c => c.slug === path[1])) notFound();
@@ -94,7 +96,7 @@ export default async function StorePage({ params, searchParams }: Props) {
     {path.length === 0 && store.status === "published" ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(storeIdentityStructuredData(slug, store.settings)) }} /> : null}
     {product && store.status === "published" ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(storeProductStructuredData(slug, product, store.settings, undefined, typeof query.quantidade === "string" ? query.quantidade : undefined)) }} /> : null}
     <Storefront
-      analytics={store.payment_environment === "test" ? undefined : publicAnalyticsSettings(store.analytics_settings)}
+      analytics={store.payment_environment === "test" || path[0] === "proposta" ? undefined : publicAnalyticsSettings(store.analytics_settings)}
       slug={slug}
       settings={store.settings}
       products={products}

@@ -10,11 +10,12 @@ import { StoreQuoteQuantity } from "./StoreQuoteQuantity";
 import styles from "./store.module.css";
 import s from "./cart-items.module.css";
 
-export function StoreCartItems({ cart, products, api, disabled, focusedItem, onUpdate, renderArtwork }: {
+export function StoreCartItems({ cart, products, api, disabled, quantitiesLocked = false, focusedItem, onUpdate, renderArtwork }: {
   cart: Awaited<ReturnType<typeof cartView>>;
   products: ReturnType<typeof publicCommerceProduct>[];
   api: string;
   disabled: boolean;
+  quantitiesLocked?: boolean;
   focusedItem?: string | null;
   onUpdate: (lines: CartLine[]) => Promise<boolean>;
   renderArtwork: (line: CartLine, product: ReturnType<typeof publicCommerceProduct>) => React.ReactNode;
@@ -28,10 +29,10 @@ export function StoreCartItems({ cart, products, api, disabled, focusedItem, onU
       <header className={s.header}>
         {product ? <StoreItemThumbnail name={name} api={api} size={64} preview={cartItemPreview(product, cart.artworks.find(art => art.id === line.artworkId))}/> : null}
         <div className={s.heading}><h2>{name}</h2><p>{line.quantity} unidades{product?.personalized ? ` · ${group}` : ""}</p></div>
-        <button type="button" className={s.remove} title={`Remover ${group}`} aria-label={`Remover ${name} · ${group}`} disabled={disabled} onClick={() => void onUpdate(cart.lines.filter(item => item.id !== line.id))}><Trash2 size={18}/></button>
+        <button type="button" className={s.remove} title={quantitiesLocked ? "Este item faz parte de um orçamento negociado. Solicite a alteração à loja." : `Remover ${group}`} aria-label={`Remover ${name} · ${group}`} disabled={disabled || quantitiesLocked} onClick={() => void onUpdate(cart.lines.filter(item => item.id !== line.id))}><Trash2 size={18}/></button>
       </header>
-      <div className={`${s.prices} ${styles.cartPrices}`}>{priced && product ? <StorePriceBreakdown compact quantity={line.quantity} originalUnitCents={product.offer.originalUnitCents} price={{ totalCents: priced.totalCents, artworkDiscountCents: priced.artworkDiscountCents, items: [priced] }}/> : <p>Remova o item indisponível para continuar.</p>}</div>
-      {product ? <details className={s.quantity}><summary><Package size={16}/>{line.quantity} unidades · alterar quantidade<ChevronDown size={15}/></summary><StoreQuoteQuantity key={line.id} value={line.quantity} label={`${name} · ${group}`} disabled={disabled} onCommit={quantity => onUpdate(cart.lines.map(item => item.id === line.id ? { ...item, quantity } : item))}/></details> : null}
+      <div className={`${s.prices} ${styles.cartPrices}`}>{priced && product ? <StorePriceBreakdown compact quantity={line.quantity} originalUnitCents={product.offer.originalUnitCents} price={{ totalCents: priced.totalCents + (priced.quoteDiscountCents ?? 0), artworkDiscountCents: priced.artworkDiscountCents, items: [priced] }}/> : <p>Remova o item indisponível para continuar.</p>}</div>
+      {product && !quantitiesLocked ? <details className={s.quantity}><summary><Package size={16}/>{line.quantity} unidades · alterar quantidade<ChevronDown size={15}/></summary><StoreQuoteQuantity key={line.id} value={line.quantity} label={`${name} · ${group}`} disabled={disabled} onCommit={quantity => onUpdate(cart.lines.map(item => item.id === line.id ? { ...item, quantity } : item))}/></details> : null}
       {product?.personalized ? renderArtwork(line, product) : null}
       {focusedItem === line.id ? <span className="sr-only">Grupo selecionado para revisão</span> : null}
     </article>;

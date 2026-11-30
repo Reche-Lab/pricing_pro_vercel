@@ -80,14 +80,14 @@ export function buildCommerceOlistOrder(order: CommerceOrder, customerId: string
     const product = products.find(product => product.variant_id === variant);
     if (!product?.external_id || !/^[1-9]\d*$/.test(product.external_id)) throw new CommerceError(`Cadastre o ID Olist do produto ${item.name} em Produtos. O SKU não substitui esse ID.`, 409);
     // Split integer cents when a group total is not divisible by its quantity.
-    const base = item.totalCents + (item.artworkDiscountCents || 0);
+    const base = item.totalCents + (item.artworkDiscountCents || 0) + (item.quoteDiscountCents || 0);
     const unit = Math.floor(base / item.quantity), extra = base % item.quantity;
     return [{ quantity: item.quantity - extra, cents: unit }, { quantity: extra, cents: unit + 1 }].filter(row => row.quantity > 0).map(row => ({
       produto: { id: Number(product.external_id), tipo: "P" }, quantidade: row.quantity, valorUnitario: row.cents / 100,
       infoAdicional: [item.name, item.artworkName ? `Arte: ${item.artworkName}` : null].filter(Boolean).join(" | "),
     }));
   });
-  const discount = order.snapshot.items.reduce((sum, item) => sum + (item.artworkDiscountCents || 0), 0);
+  const discount = order.snapshot.items.reduce((sum, item) => sum + (item.artworkDiscountCents || 0) + (item.quoteDiscountCents || 0), 0);
   if (order.snapshot.items.reduce((sum, item) => sum + item.totalCents, 0) + order.shipping_cents !== order.total_cents)
     throw new CommerceError("O total dos itens diverge do valor pago. Revise o pedido antes de sincronizar.", 409);
   const address = order.snapshot.address;

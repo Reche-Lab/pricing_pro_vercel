@@ -21,7 +21,7 @@ type DeliveryState = {
   logo_url?: string | null; accent?: string | null; contact_email?: string | null; contact_phone?: string | null;
   pickup_address?: string | null; created_at?: string; subtotal_cents?: number; shipping_cents?: number; total_cents?: number;
   order_items?: unknown; delivery_address?: unknown; production?: unknown; artwork_discount_cents?: number | null;
-  editor_message?: string | null;
+  editor_message?: string | null; quote_discount_cents?: number | null;
 };
 const copy: Record<string, [string, string]> = {
   "order.created": ["Pedido recebido", "Recebemos seu pedido. Acompanhe os detalhes e as próximas etapas na sua conta."],
@@ -49,7 +49,7 @@ const receiptSchema = z.object({
   subtotal_cents: cents, shipping_cents: cents, total_cents: cents,
   order_items: z.array(z.object({
     name: z.string().max(300), quantity: z.number().int().positive(), unitCents: cents, totalCents: cents,
-    artworkDiscountCents: cents.optional().default(0), artworkName: z.string().max(200).nullish(),
+    artworkDiscountCents: cents.optional().default(0), quoteDiscountCents: cents.optional().default(0), artworkName: z.string().max(200).nullish(),
   })).min(1).max(40),
 });
 const productionSnapshotSchema = z.object({
@@ -69,12 +69,15 @@ function orderSummary(state: DeliveryState, code: string): EmailOrderSummary | u
   const lineBenefit = parsed.data.order_items.reduce((sum, item) => sum + item.artworkDiscountCents, 0);
   const benefit = cents.safeParse(state.artwork_discount_cents ?? lineBenefit);
   if (!benefit.success || benefit.data !== lineBenefit || parsed.data.order_items.reduce((sum, item) => sum + item.totalCents, 0) !== parsed.data.subtotal_cents) return;
+  const lineDiscount = parsed.data.order_items.reduce((sum, item) => sum + item.quoteDiscountCents, 0);
+  const discount = cents.safeParse(state.quote_discount_cents ?? lineDiscount);
+  if (!discount.success || discount.data !== lineDiscount) return;
   const date = state.created_at ? new Date(state.created_at) : null;
   return { code, date: date && Number.isFinite(date.getTime()) ? date.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : undefined,
-    // Line totals before the artwork benefit match the products subtotal below.
-    items: parsed.data.order_items.map(item => ({ ...item, totalCents: item.totalCents + item.artworkDiscountCents, artworkName: item.artworkName ?? undefined })),
+    // Show gross line totals and itemize discounts in the financial summary.
+    items: parsed.data.order_items.map(item => ({ ...item, totalCents: item.totalCents + item.artworkDiscountCents + item.quoteDiscountCents, artworkName: item.artworkName ?? undefined })),
     subtotalCents: parsed.data.subtotal_cents, shippingCents: parsed.data.shipping_cents, totalCents: parsed.data.total_cents,
-    artworkDiscountCents: benefit.data };
+    artworkDiscountCents: benefit.data, quoteDiscountCents: discount.data };
 }
 function deliverySections(state: DeliveryState, includeTiming: boolean) {
   const timing = productionSnapshotSchema.safeParse(state.production);
@@ -141,7 +144,7 @@ async function deliveryState(job: Notification) {
     s.settings->>'logoUrl' as logo_url,s.settings->>'accent' as accent,s.settings->>'contactEmail' as contact_email,
     s.settings->>'contactPhone' as contact_phone,s.settings->>'pickupAddress' as pickup_address,
     o.created_at::text,o.subtotal_cents,o.shipping_cents,o.total_cents,o.snapshot->'items' as order_items,
-    coalesce(ad.address,o.snapshot->'address') as delivery_address,case when ad.order_id is null then o.snapshot->'production' else null end as production,o.snapshot->'artworkDiscountCents' as artwork_discount_cents,
+    coalesce(ad.address,o.snapshot->'address') as delivery_address,case when ad.order_id is null then o.snapshot->'production' else null end as production,o.snapshot->'artworkDiscountCents' as artwork_discount_cents,o.snapshot->'quoteDiscountCents' as quote_discount_cents,
     c.name as customer_name,c.email::text as customer_email,
     (select e.metadata->>'editorMessage' from commerce_order_events e where e.tenant_id=o.tenant_id and e.order_id=o.id and e.id=n.source_event_id and e.type='artwork.review_requested') as editor_message,
     sh.status as shipment_status,coalesce(sh.service_name,o.snapshot->'shippingOption'->>'name') as service_name,sh.tracking_code,sh.tracking_url,

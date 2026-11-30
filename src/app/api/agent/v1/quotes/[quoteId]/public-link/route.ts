@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getServerEnv } from "@/lib/env/server";
+import { pricingQuotePublicLinks } from "@/services/commerce/pricing-quote-links";
 import { createPublicQuoteLink } from "@/repositories/quotes";
 import { logAgentAudit } from "@/repositories/agent";
 import { withAgentAuth } from "../../../_shared";
@@ -23,13 +23,13 @@ export async function POST(request: Request, context: { params: Promise<{ quoteI
     },
     async ({ context: agentContext }) => {
       const result = await createPublicQuoteLink(agentContext.actorUserId, agentContext.tenantId, quoteId);
-      const url = `${getServerEnv().APP_URL.replace(/\/$/, "")}/q/${result.token}`;
+      const { url, pdfUrl } = await pricingQuotePublicLinks(agentContext.tenantId, result.token);
       await logAgentAudit(agentContext, "agent.quotes.public_link", { quoteId, validDays: 3 });
       return {
         body: {
           ok: true,
           url,
-          pdfUrl: `${url}/pdf`,
+          pdfUrl,
           expiresAt: result.expiresAt
         }
       };

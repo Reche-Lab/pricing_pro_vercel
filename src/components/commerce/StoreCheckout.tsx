@@ -161,8 +161,10 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
   useEffect(() => () => { quoteGeneration.current++; }, []);
   const selectedFreight = freight?.key === freightKey && freight.expiresAt > Date.now() ? freight.options.find(option => option.id === serviceId) : undefined;
   const requiresFreight = delivery === "delivery" && settings.carrierEnabled && serviceId !== "delivery";
-  const missingFreight = (!quoting || includeQuoteShipping) && delivery === "delivery" && !selectedFreight && (!settings.deliveryEnabled || requiresFreight);
-  const shipping = (quoting && !includeQuoteShipping) || delivery === "pickup" ? 0 : selectedFreight?.priceCents ?? (settings.deliveryEnabled && !requiresFreight ? settings.deliveryCents : 0);
+  const imported = cart.pricingQuote;
+  const quotedShipping = imported && imported.shippingCents !== null && delivery === imported.delivery && (delivery === "pickup" || postalCode === imported.postalCode) ? imported.shippingCents : null;
+  const missingFreight = quotedShipping === null && (!quoting || includeQuoteShipping) && delivery === "delivery" && !selectedFreight && (!settings.deliveryEnabled || requiresFreight);
+  const shipping = (quoting && !includeQuoteShipping) || delivery === "pickup" ? 0 : quotedShipping ?? selectedFreight?.priceCents ?? (settings.deliveryEnabled && !requiresFreight ? settings.deliveryCents : 0);
   async function quoteShipping() {
     if (!api || shippingBusy || postalCode.length !== 8) return;
     const key = freightKey, generation = ++quoteGeneration.current;
@@ -230,6 +232,7 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
     finally { submitLock.current = false; setSubmitting(false); }
   }}>
     <div className={styles.form}>
+      {cart.calculationError ? <p role="alert" className={q.error}>{cart.calculationError}</p> : null}
       {pendingLines.length ? <div ref={pendingRef} tabIndex={-1} role="alert" className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-4 outline-none">
         <strong>Vamos concluir suas artes?</strong><p className="mt-1 text-sm">Falta enviar ou aprovar a arte dos itens abaixo. Seus dados de faturamento e entrega continuam salvos.</p>
         {pendingLines.map(id => { const issue = artworkIssues.find(issue => issue.lineId === id); return <Link key={id} className="mt-2 block text-sm font-semibold underline" href={`${base}/carrinho?item=${encodeURIComponent(id)}#item-${id}`} onClick={event => { if (persistence.status.startsWith("Salvando")) event.preventDefault(); }}>{issue ? `${issue.name} · ${issue.artworkName}: ${issue.reason}` : "Revisar arte deste item"}</Link>; })}
@@ -253,8 +256,8 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
           <label className={q.option}><input type="radio" name="quote-delivery" checked={!includeQuoteShipping} onChange={() => { setIncludeQuoteShipping(false); setDeliveryCepBusy(false); }}/>Sem frete por enquanto</label>
           {settings.deliveryEnabled || settings.carrierEnabled ? <label className={q.option}><input type="radio" name="quote-delivery" checked={includeQuoteShipping && delivery === "delivery"} onChange={() => { setIncludeQuoteShipping(true); setDelivery("delivery"); }}/>Receber no endereço</label> : null}
           {settings.pickupEnabled ? <label className={q.option}><input type="radio" name="quote-delivery" aria-label="Retirar na loja · Grátis" aria-describedby={`${receiptId}-pickup`} checked={includeQuoteShipping && delivery === "pickup"} onChange={() => { setDeliveryCepBusy(false); setIncludeQuoteShipping(true); setDelivery("pickup"); }}/><span>Retirar na loja · Grátis<small id={`${receiptId}-pickup`}>{settings.pickupAddress}</small></span></label> : null}
-        </div> : <>{settings.pickupEnabled ? <label className="!flex items-start gap-3"><input type="radio" name="delivery" checked={delivery === "pickup"} onChange={() => { setDeliveryCepBusy(false); setDelivery("pickup"); }}/><span>Retirar pessoalmente · Grátis<small className={`${styles.muted} mt-1 block`}>{settings.pickupAddress}</small></span></label> : null}
-        {settings.deliveryEnabled || settings.carrierEnabled ? <label className="!flex items-start gap-3"><input type="radio" name="delivery" checked={delivery === "delivery"} onChange={() => setDelivery("delivery")}/><span>{settings.carrierEnabled ? "Receber no endereço" : `Entrega · ${storeMoney(settings.deliveryCents)}`}<small className={`${styles.muted} mt-1 block`}>{settings.carrierEnabled ? "Frete calculado para todos os itens do carrinho." : settings.deliveryDescription}</small></span></label> : null}</>}
+        </div> : <>{settings.pickupEnabled || imported?.delivery === "pickup" ? <label className="!flex items-start gap-3"><input type="radio" name="delivery" checked={delivery === "pickup"} onChange={() => { setDeliveryCepBusy(false); setDelivery("pickup"); }}/><span>Retirar pessoalmente · Grátis<small className={`${styles.muted} mt-1 block`}>{settings.pickupAddress}</small></span></label> : null}
+        {settings.deliveryEnabled || settings.carrierEnabled || imported?.delivery === "delivery" ? <label className="!flex items-start gap-3"><input type="radio" name="delivery" checked={delivery === "delivery"} onChange={() => setDelivery("delivery")}/><span>{settings.carrierEnabled || imported ? "Receber no endereço" : `Entrega · ${storeMoney(settings.deliveryCents)}`}<small className={`${styles.muted} mt-1 block`}>{settings.carrierEnabled ? "Frete calculado para todos os itens do carrinho." : settings.deliveryDescription}</small></span></label> : null}</>}
         {delivery === "delivery" && (!quoting || includeQuoteShipping) ? <>
           <div className="grid min-w-0 gap-2 sm:grid-cols-2" role="group" aria-label="Endereço e destinatário da entrega">
             <button type="button" aria-pressed={same} className={`${same ? styles.primary : styles.secondary} min-h-11 !whitespace-normal !text-left`} onClick={() => { setDeliveryCepBusy(false); setSame(true); }}><Copy size={18} className="shrink-0"/>Usar dados do faturamento</button>
@@ -263,7 +266,8 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
           {same ? <address className="border-l-2 border-current/20 pl-3 text-sm not-italic leading-6" aria-label="Entrega com os dados do faturamento"><strong>{billing.name || "Destinatário do faturamento"}</strong><br/>{billing.street ? `${billing.street}${billing.number ? `, ${billing.number}` : ""}${billing.complement ? ` · ${billing.complement}` : ""}` : "Endereço de faturamento"}<br/>{[billing.district, billing.city, billing.state, formatCep(billing.postalCode)].filter(Boolean).join(" · ")}</address>
             : <><ContactFields billing={false} value={{ ...address, document: address.document || billing.document }} onChange={changeDeliveryAddress} errors={errors} onBusyChange={setDeliveryCepBusy}/><p className={styles.muted}>Se o documento do destinatário ficar vazio, usaremos o CPF/CNPJ do faturamento. Altere-o se a entrega for para outra pessoa.</p></>}
           {errors.address ? <p role="alert" className="text-sm text-red-700">{errors.address}</p> : null}
-          {settings.carrierEnabled ? <div className="min-w-0 space-y-3 border-t border-current/15 pt-4" aria-label="Frete do carrinho">
+          {quotedShipping !== null ? <p role="status" className="border-l-2 border-current/20 pl-3 text-sm">Frete do orçamento: <strong>{storeMoney(quotedShipping)}</strong>. Mantido para o endereço informado na proposta.</p> : null}
+          {settings.carrierEnabled && quotedShipping === null ? <div className="min-w-0 space-y-3 border-t border-current/15 pt-4" aria-label="Frete do carrinho">
             <button type="button" className={styles.primary} disabled={disabled || shippingBusy || postalCode.length !== 8 || !api} onClick={() => void quoteShipping()}>
               {shippingBusy ? <Loader2 size={18} className="animate-spin"/> : <Truck size={18}/>} {shippingBusy ? "Calculando…" : "Calcular frete do carrinho"}
             </button>
@@ -284,6 +288,7 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
           {!cart.payments.mp_enabled && !cart.payments.manual_enabled ? <p className="text-sm text-red-700">A loja ainda não habilitou formas de pagamento.</p> : null}
           {provider === "manual" ? <p className="whitespace-pre-wrap text-sm text-zinc-500">{cart.payments.manual_instructions}</p> : null}
         </>}
+        {artworkIssues.length ? <p className="text-sm text-amber-700" role="status">Antes do pagamento, anexe as artes pendentes e conclua as aprovações necessárias no <Link className="font-medium underline" href={`${base}/carrinho`}>carrinho</Link>.</p> : null}
       </section> : null}
     </div>
     <CheckoutSummary quoting={quoting} total={(cart.calculation?.totalCents ?? 0) + shipping} totalLabel={quoting && !includeQuoteShipping ? "Sem frete" : missingFreight ? "Frete a calcular" : "Total"} action={<button className={`${styles.primary} w-full`} disabled={!persistence.ready || submitting || disabled || shippingBusy || missingFreight || billingCepBusy || deliveryCepBusy || (!quoting && !accepted) || !cart.calculation || (!quoting && !cart.payments.mp_enabled && !cart.payments.manual_enabled)}>{submitting ? <Loader2 className="animate-spin" size={17}/> : <Check size={17}/>} {submitting ? "Conferindo e salvando…" : quoting ? quoteReview ? "Salvar orçamento e acessar PDF" : "Revisar orçamento" : preview ? "Concluir simulação" : "Confirmar pedido"}</button>}>
@@ -294,7 +299,7 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
           <span className="min-w-0 flex-1 break-words">{item.quantity} × {item.name}<small className="block text-zinc-500">{item.artworkName}</small></span><span className="shrink-0">{storeMoney(item.totalCents)}</span>
         </div>;
       })}
-      <StoreOrderSummary subtotal={cart.calculation?.totalCents ?? 0} shipping={shipping} shippingPending={Boolean(missingFreight)} shippingExcluded={quoting && !includeQuoteShipping} artworkDiscountCents={cart.calculation?.artworkDiscountCents}/>
+      <StoreOrderSummary subtotal={cart.calculation?.totalCents ?? 0} shipping={shipping} shippingPending={Boolean(missingFreight)} shippingExcluded={quoting && !includeQuoteShipping} artworkDiscountCents={cart.calculation?.artworkDiscountCents} quoteDiscountCents={cart.calculation?.quoteDiscountCents}/>
       {quoting ? <StoreQuoteArtworkBenefit benefits={quoteBenefits} storeName={settings.name}/> : null}
       <DeliveryTimeline quantity={cart.lines.reduce((sum, line) => sum + line.quantity, 0)} settings={settings.production} transportDays={quoting && !includeQuoteShipping ? null : selectedFreight?.transitDays ?? (serviceId === "delivery" ? settings.deliveryTransitDays : null)} pickup={(!quoting || includeQuoteShipping) && delivery === "pickup"}/>
       {missingFreight ? <p role="status" className="mt-2 text-sm text-amber-700">Frete a calcular. O total acima ainda não inclui a entrega.</p> : null}

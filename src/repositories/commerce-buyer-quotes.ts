@@ -7,9 +7,11 @@ import { deliveryEstimate } from "@/domain/shipping/production-lead-time";
 import { commerceProducts, commerceTransaction, calculateCommerceCart, hashCommerceToken, type BuyerSession, type CommerceStore } from "./commerce";
 import { emptyContact } from "@/domain/commerce/checkout-draft";
 import type { StoreShippingOption } from "@/domain/commerce/shipping-options";
+import { readPricingQuoteCart } from "@/services/commerce/pricing-quote-context";
 import { quoteArtworkBenefits, type QuoteArtworkBenefit } from "@/domain/commerce/quote-artwork-benefit";
 
 type QuoteSnapshot = {
+  pricingQuote?: import("@/domain/commerce/pricing-quote").PricingQuoteTerms;
   items: Awaited<ReturnType<typeof calculateCommerceCart>>["items"];
   lines: BuyerSession["cart"];
   shippingOption: StoreShippingOption | null;
@@ -20,7 +22,7 @@ type QuoteSnapshot = {
   artworkBenefits?: QuoteArtworkBenefit[];
 };
 type QuoteContact = Pick<BuyerQuoteInput, "billing" | "address" | "deliveryAddressSameAsBilling">;
-export type BuyerQuoteRow = { id: string; tenant_id: string; customer_id: string; snapshot: QuoteSnapshot; contact_encrypted: string; subtotal_cents: number; shipping_cents: number | null; total_cents: number; created_at: string; valid_until: string };
+export type BuyerQuoteRow = { id: string; tenant_id: string; session_id?: string; customer_id: string; snapshot: QuoteSnapshot; contact_encrypted: string; subtotal_cents: number; shipping_cents: number | null; total_cents: number; created_at: string; valid_until: string };
 function requireBuyer(session: BuyerSession) {
   if (!session.customer_id) throw new CommerceError("Entre na sua conta para acessar seus orçamentos.", 401);
   return session.customer_id;
@@ -37,6 +39,8 @@ export async function createBuyerQuote(store: CommerceStore, session: BuyerSessi
       return { id: previous.id };
     }
     if (current.revision !== input.revision) throw new CommerceError("O carrinho mudou. Confira os valores antes de gerar o orçamento.", 409);
+    const imported = await readPricingQuoteCart(store.tenant_id, session.id, client);
+    if (imported) return { id: imported.buyerQuoteId };
     if ((await client.query("select id from commerce_orders where tenant_id=$1 and session_id=$2 and cart_revision=$3 and cancelled_at is null and deleted_at is null and payment_status='pending'", [store.tenant_id, session.id, current.revision])).rows.length)
       throw new CommerceError("Use Salvar como orçamento no pedido pendente para encerrar a compra sem perder seus itens.", 409);
     const lockedStore = (await client.query<CommerceStore>("select s.*,s.settings || jsonb_build_object('production',t.production_settings) as settings from commerce_stores s join tenants t on t.id=s.tenant_id where s.tenant_id=$1 for share of s,t", [store.tenant_id])).rows[0];
@@ -94,13 +98,14 @@ export async function getBuyerQuote(tenantId: string, session: BuyerSession, id:
 export async function deleteBuyerQuote(tenantId: string, session: BuyerSession, id: string) {
   const customerId = requireBuyer(session);
   const result = await getPool().query<{ id: string }>(
-    "delete from commerce_buyer_quotes where tenant_id=$1 and customer_id=$2 and id=$3 returning id", [tenantId, customerId, id]);
-  if (!result.rows.length) throw new CommerceError("Orçamento não encontrado nesta conta.", 404);
+    "delete from commerce_buyer_quotes where tenant_id=$1 and customer_id=$2 and id=$3 and not exists(select 1 from commerce_pricing_quote_carts c join commerce_sessions s on s.tenant_id=c.tenant_id and s.id=c.session_id where c.tenant_id=$1 and c.buyer_quote_id=$3 and s.expires_at>now() and jsonb_array_length(s.cart)>0) returning id", [tenantId, customerId, id]);
+  if (!result.rows.length) throw new CommerceError("Orçamento não encontrado nesta conta ou em uso no carrinho. Limpe o carrinho antes de excluí-lo.", 404);
   console.info("Commerce buyer quote deleted.", { tenantId, customerId, quoteId: id });
   return { ok: true };
 }
 export async function restoreBuyerQuote(store: CommerceStore, session: BuyerSession, id: string, revision: number) {
   const quote = await getBuyerQuote(store.tenant_id, session, id);
+  if (quote.snapshot.pricingQuote) return (await import("./commerce-pricing-quotes")).restoreStorePricingQuote(store, session, id, revision);
   // Artworks belong to their original session. A different session cannot inherit their IDs.
   await commerceTransaction(async client => {
     const current = (await client.query("select id from commerce_sessions where tenant_id=$1 and id=$2 and customer_id=$3 and revision=$4 and expires_at>now() for update", [store.tenant_id, session.id, requireBuyer(session), revision])).rows[0];

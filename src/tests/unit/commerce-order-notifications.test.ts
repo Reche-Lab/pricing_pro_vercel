@@ -104,6 +104,19 @@ describe("transactional order email delivery", () => {
     expect(text).not.toContain("Resumo do pedido"); expect(text).toContain("Pedido: #20000000");
   });
 
+  it("itemizes the negotiated quote discount without calling it an artwork benefit", async () => {
+    jobs[0].event_type = "payment.paid";
+    Object.assign(state!, { subtotal_cents: 4000, shipping_cents: 1200, total_cents: 5200, quote_discount_cents: 500,
+      order_items: [{ name: "Botton", quantity: 20, unitCents: 225, totalCents: 4000, quoteDiscountCents: 500 }] });
+    await processCommerceOrderNotifications();
+    const { text, html } = vi.mocked(sendStoreEmail).mock.calls[0][1];
+    expect(text).toContain("Produtos: R$ 45,00");
+    expect(text).toContain("Desconto do orçamento: −R$ 5,00");
+    expect(text).toContain("Total do pedido: R$ 52,00");
+    expect(text).not.toContain("Desconto por arte pronta");
+    expect(html).toContain("Desconto do orçamento");
+  });
+
   it("does not let an invalid historical estimate prevent notification delivery", async () => {
     state!.production = { productionDays: 3, transportDays: 2, deliveryDate: "2026-99-99" };
     await processCommerceOrderNotifications();

@@ -163,8 +163,10 @@ export async function decorateCommerceProductionPdf(input: {
   if (input.options.includeValues) {
     section("Valores da compra original");
     const discount = order.snapshot.artworkDiscountCents ?? 0;
-    paragraph(`Produtos: ${money(order.subtotal_cents + discount)}`);
+    const quoteDiscount = order.snapshot.quoteDiscountCents ?? 0;
+    paragraph(`Produtos: ${money(order.subtotal_cents + discount + quoteDiscount)}`);
     if (discount) paragraph(`Desconto por arte pronta: -${money(discount)}`);
+    if (quoteDiscount) paragraph(`Desconto do orçamento: -${money(quoteDiscount)}`);
     paragraph(`Frete da compra: ${money(order.shipping_cents)}`);
     paragraph(`Total da compra: ${money(order.total_cents)}`, true);
     if (input.adjustment) paragraph(input.adjustment.payer === "store" ? `Frete adicional assumido pela loja: ${money(input.adjustment.shipping_option.priceCents)}` : `Frete adicional, separado da compra: ${money(input.adjustment.amount_cents)} (${input.adjustment.payment_status === "paid" ? "recebido" : "aguardando recebimento"})`);

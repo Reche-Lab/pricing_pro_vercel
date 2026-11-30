@@ -48,7 +48,14 @@ export async function changePendingOrder(tenantId: string, session: BuyerSession
         lines.push({ ...line, artworkId: line.artworkId ? mapped.get(line.artworkId)! : null, ...(line.backArtworkId ? { backArtworkId: mapped.get(line.backArtworkId)! } : {}) });
       }
     }
-    if (input.action === "quote") {
+    let sourceQuoteId: string | null = null;
+    if (input.action !== "clear" && order.snapshot.pricingQuoteId) {
+      sourceQuoteId = (await client.query<{ id: string }>("select id from commerce_buyer_quotes where tenant_id=$1 and customer_id=$2 and id=$3 and source_pricing_quote_id=$4", [tenantId, session.customer_id, order.snapshot.pricingQuoteBuyerId, order.snapshot.pricingQuoteId])).rows[0]?.id ?? null;
+      if (!sourceQuoteId) throw new CommerceError("O orçamento negociado precisa ser recuperado pela loja antes de alterar esta compra.", 409);
+      await client.query("update commerce_buyer_quotes set session_id=$4,snapshot=jsonb_set(snapshot,'{lines}',$5::jsonb) where tenant_id=$1 and customer_id=$2 and id=$3", [tenantId, session.customer_id, sourceQuoteId, current.id, JSON.stringify(lines)]);
+    }
+    if (input.action === "quote" && sourceQuoteId) quoteId = sourceQuoteId;
+    else if (input.action === "quote") {
       if (!order.snapshot.billing) throw new CommerceError("Complete os dados de faturamento antes de salvar como orçamento.", 409);
       quoteId = randomUUID();
       const discount = order.snapshot.artworkDiscountCents ?? 0;
@@ -63,6 +70,7 @@ export async function changePendingOrder(tenantId: string, session: BuyerSession
     }
     await client.query("update commerce_orders set cancelled_at=now(),cancellation_reason=$3,converted_quote_id=$4::uuid,updated_at=now() where tenant_id=$1 and id=$2", [tenantId, order.id, input.action, quoteId]);
     await client.query("update commerce_sessions set cart=$4::jsonb,revision=revision+1,cart_intent=$5 where tenant_id=$1 and id=$2 and customer_id=$3", [tenantId, current.id, session.customer_id, JSON.stringify(input.action === "edit" ? lines : []), input.action === "quote" ? "quote" : "purchase"]);
+    if (input.action === "edit" && sourceQuoteId) await client.query("insert into commerce_pricing_quote_carts(tenant_id,session_id,buyer_quote_id) values($1,$2,$3) on conflict(tenant_id,session_id) do update set buyer_quote_id=excluded.buyer_quote_id", [tenantId, current.id, sourceQuoteId]);
     if (input.action === "edit" && order.snapshot.billing) {
       const draft = { billing: { ...emptyContact(), ...billingSchema.strip().parse(order.snapshot.billing) }, address: { ...emptyContact(), ...order.snapshot.address }, same: order.snapshot.deliveryAddressSameAsBilling ?? true, delivery: order.snapshot.delivery };
       await client.query(`insert into commerce_checkout_drafts(tenant_id,session_id,customer_id,payload_encrypted) values($1,$2,$3,$4)

@@ -18,6 +18,8 @@ import { deliveryEstimate } from "@/domain/shipping/production-lead-time";
 import { commerceLaunchReadiness } from "@/repositories/commerce-launch";
 import { commercePublicationIssues } from "@/domain/commerce/publication";
 import { commerceDomains, commerceStoreUrl } from "@/domain/commerce/domains";
+import { pricingQuoteCalculation, type CommerceCalculation } from "@/domain/commerce/pricing-quote";
+import { readPricingQuoteCart } from "@/services/commerce/pricing-quote-context";
 import {
   resolvePrintGeometry,
   resolvePrintMargins,
@@ -90,6 +92,9 @@ export type CommerceOrder = {
   checkout_url: string | null;
   provider_payment_id: string | null;
   snapshot: {
+    pricingQuoteId?: string;
+    pricingQuoteBuyerId?: string;
+    quoteDiscountCents?: number;
     items: ReturnType<typeof calculateCart>["items"];
     lines: CartLine[];
     products: CommerceProduct[];
@@ -404,6 +409,7 @@ export async function createBuyerSession(tenantId: string) {
   return { session: result.rows[0], token };
 }
 export async function cartView(store: CommerceStore, session: BuyerSession) {
+  const importedQuote = session.customer_id ? await readPricingQuoteCart(store.tenant_id, session.id, getPool(), false) : null;
   const pendingOrder = session.customer_id ? (await getPool().query<Pick<CommerceOrder, "id" | "total_cents" | "shipping_cents" | "subtotal_cents" | "snapshot">>(
     `select id,total_cents,shipping_cents,subtotal_cents,snapshot from commerce_orders where tenant_id=$1 and session_id=$2 and customer_id=$3 and cart_revision=$4
      and payment_status='pending' and cancelled_at is null and deleted_at is null`,
@@ -429,15 +435,20 @@ export async function cartView(store: CommerceStore, session: BuyerSession) {
       [store.tenant_id, session.id],
     )
   ).rows;
-  let calculation: ReturnType<typeof calculateCart> | null = null;
+  let calculation: CommerceCalculation | null = null;
+  let calculationError: string | null = null;
   try {
     calculation = await calculateCommerceCart(store.tenant_id, session.id, session.cart, products);
-  } catch {
+  } catch (error) {
+    calculationError = error instanceof CommerceError ? error.message : "Não foi possível conferir os valores do carrinho. Tente novamente.";
     /* Keep unavailable lines removable. */
   }
   if (pendingOrder) calculation = { items: pendingOrder.snapshot.items, totalCents: pendingOrder.subtotal_cents,
-    baseSubtotalCents: pendingOrder.subtotal_cents + (pendingOrder.snapshot.artworkDiscountCents ?? 0), artworkDiscountCents: pendingOrder.snapshot.artworkDiscountCents ?? 0 };
+    baseSubtotalCents: pendingOrder.subtotal_cents + (pendingOrder.snapshot.artworkDiscountCents ?? 0) + (pendingOrder.snapshot.quoteDiscountCents ?? 0), artworkDiscountCents: pendingOrder.snapshot.artworkDiscountCents ?? 0,
+    ...(pendingOrder.snapshot.quoteDiscountCents ? { quoteDiscountCents: pendingOrder.snapshot.quoteDiscountCents } : {}) };
   return {
+    ...(calculationError ? { calculationError } : {}),
+    ...(importedQuote ? { pricingQuote: { quoteId: importedQuote.quoteId, buyerQuoteId: importedQuote.buyerQuoteId, discountCents: importedQuote.discountCents, shippingCents: importedQuote.shippingCents, delivery: importedQuote.delivery, postalCode: importedQuote.postalCode, validUntil: importedQuote.validUntil } } : {}),
     pendingOrder: pendingOrder ? { id: pendingOrder.id, total_cents: pendingOrder.total_cents, shipping_cents: pendingOrder.shipping_cents } : null,
     lines: session.cart,
     revision: session.revision,
@@ -467,7 +478,12 @@ export async function replaceCart(
     const pending = (await client.query("select id from commerce_orders where tenant_id=$1 and session_id=$2 and cart_revision=$3 and cancelled_at is null and deleted_at is null and payment_status='pending'", [store.tenant_id, session.id, revision])).rows[0];
     if (pending) throw new CommerceError("Seu carrinho possui um pedido aguardando pagamento. Use Editar itens para encerrar o pagamento anterior e continuar.", 409, { code: "pending_order" });
     const products = await commerceProducts(store.tenant_id, client);
-    calculateCart(lines, products);
+    const imported = await readPricingQuoteCart(store.tenant_id, session.id, client, false);
+    if (imported && lines.length) {
+      await calculateCommerceCart(store.tenant_id, session.id, lines, products, client);
+    }
+    else calculateCart(lines, products);
+    if (!lines.length) await client.query("delete from commerce_pricing_quote_carts where tenant_id=$1 and session_id=$2", [store.tenant_id, session.id]);
     for (const line of lines) for (const artworkId of lineArtworkIds(line)) {
       const art = await client.query(
         `select id from commerce_artworks where tenant_id=$1 and session_id=$2 and product_id=$3 and id=$4`,
@@ -486,6 +502,8 @@ export async function replaceCart(
         409,
       );
     if (intent) await client.query("update commerce_sessions set cart_intent=$3 where tenant_id=$1 and id=$2", [store.tenant_id, session.id, intent]);
+    if (imported && lines.length) await client.query(`update commerce_buyer_quotes set session_id=$4,snapshot=jsonb_set(snapshot,'{lines}',$5::jsonb)
+      where tenant_id=$1 and customer_id=$2 and id=$3`, [store.tenant_id, current.customer_id, imported.buyerQuoteId, session.id, JSON.stringify(lines)]);
   });
 }
 export async function createCommerceOrder(
@@ -530,13 +548,26 @@ export async function createCommerceOrder(
       throw new CommerceError("A loja não está recebendo novos pedidos.", 409);
     const settings = lockedStore.settings;
     const products = await commerceProducts(store.tenant_id, client);
+    const imported = await readPricingQuoteCart(store.tenant_id, session.id, client, false);
+    if (imported) await client.query("select id from quotes where tenant_id=$1 and id=$2 for update", [store.tenant_id, imported.quoteId]);
     const calculated = await calculateCommerceCart(store.tenant_id, session.id, current.cart, products, client);
+    if (imported) {
+      const existing = (await client.query("select id,customer_id from commerce_orders where tenant_id=$1 and source_pricing_quote_id=$2 and cancelled_at is null and deleted_at is null", [store.tenant_id, imported.quoteId])).rows[0];
+      if (existing) {
+        if (existing.customer_id !== current.customer_id) throw new CommerceError("Este orçamento já possui uma compra. Fale com a loja.", 409);
+        return { id: existing.id };
+      }
+    }
     if (!current.cart.length || calculated.totalCents <= 0)
       throw new CommerceError("Inclua produtos no carrinho.");
     let shipping = input.delivery === "pickup" ? 0 : settings.deliveryCents;
     type ShippingOption = import("@/domain/commerce/shipping-options").StoreShippingOption;
     let shippingOption: ShippingOption | null = null;
-    if (input.delivery === "delivery" && input.shippingQuoteId) {
+    const negotiatedShipping = imported && imported.shippingCents !== null && input.delivery === imported.delivery && (input.delivery === "pickup" || address?.postalCode === imported.postalCode);
+    if (negotiatedShipping) {
+      shipping = imported.shippingCents!;
+      shippingOption = imported.shippingOption ?? { id: "pricing_quote", name: "Frete do orçamento", priceCents: shipping };
+    } else if (input.delivery === "delivery" && input.shippingQuoteId) {
       if (!settings.carrierEnabled || !address) throw new CommerceError("O frete automático não está disponível.", 409);
       const quote = (await client.query<{ option: ShippingOption }>(
         `select option from commerce_shipping_quotes where id=$1 and tenant_id=$2 and session_id=$3 and cart_revision=$4
@@ -548,7 +579,7 @@ export async function createCommerceOrder(
       shippingOption = quote.option;
     }
     if (
-      (input.delivery === "pickup" && !settings.pickupEnabled) ||
+      (input.delivery === "pickup" && !settings.pickupEnabled && !negotiatedShipping) ||
       (input.delivery === "delivery" &&
         ((!settings.deliveryEnabled && !shippingOption) || !address))
     )
@@ -606,6 +637,7 @@ export async function createCommerceOrder(
       )
     ).rows[0];
     const snapshot = {
+      ...(imported ? { pricingQuoteId: imported.quoteId, pricingQuoteBuyerId: imported.buyerQuoteId, quoteDiscountCents: imported.discountCents } : {}),
       items: calculated.items,
       lines: current.cart,
       products: products.filter((p) =>
@@ -625,7 +657,7 @@ export async function createCommerceOrder(
       production: deliveryEstimate(current.cart.reduce((sum, line) => sum + line.quantity, 0), input.delivery === "pickup" ? 0 : shippingOption?.transitDays ?? settings.deliveryTransitDays ?? null, settings.production),
     };
     const result = await client.query<{ id: string }>(
-      `insert into commerce_orders(tenant_id,customer_id,session_id,cart_revision,snapshot,subtotal_cents,shipping_cents,total_cents,provider,payment_environment) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+      `insert into commerce_orders(tenant_id,customer_id,session_id,cart_revision,snapshot,subtotal_cents,shipping_cents,total_cents,provider,payment_environment,source_pricing_quote_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::uuid) returning id`,
       [
         store.tenant_id,
         current.customer_id,
@@ -637,8 +669,10 @@ export async function createCommerceOrder(
         calculated.totalCents + shipping,
         input.provider,
         environment,
+        imported?.quoteId ?? null,
       ],
     );
+    if (imported) await client.query("update quotes set status='accepted',public_accepted_at=coalesce(public_accepted_at,now()),updated_at=now() where tenant_id=$1 and id=$2 and status in ('draft','sent')", [store.tenant_id, imported.quoteId]);
     await client.query(
       "insert into commerce_order_events(tenant_id,order_id,type) values($1,$2,'order.created')",
       [store.tenant_id, result.rows[0].id],
@@ -668,7 +702,12 @@ export function matchesOrderGeometryHash(product: CommerceProduct, hash: unknown
     margins: { bleedMm: product.margins.bleedMm, safeMarginMm: product.margins.safeMarginMm }
   });
 }
-export async function calculateCommerceCart(tenantId: string, sessionId: string | null, lines: CartLine[], products: CommerceProduct[], client: Pick<PoolClient, "query"> = getPool()) {
+export async function calculateCommerceCart(tenantId: string, sessionId: string | null, lines: CartLine[], products: CommerceProduct[], client: Pick<PoolClient, "query"> = getPool()): Promise<CommerceCalculation> {
+  const imported = sessionId ? await readPricingQuoteCart(tenantId, sessionId, client) : null;
+  if (imported) {
+    if (lines.some(line => !products.some(product => product.id === line.productId))) throw new CommerceError("Um produto deste orçamento foi retirado da loja. Fale com a equipe antes de pagar.", 409);
+    return pricingQuoteCalculation(imported, lines);
+  }
   const keys = new Set<string>();
   if (sessionId && lines.some(line => lineArtworkIds(line).length)) {
     const ids = lines.flatMap(lineArtworkIds);
@@ -732,6 +771,7 @@ export async function buyerOrders(tenantId: string, customerId: string) {
       ...(extra.has(id) ? { additionalDelivery: publicAdditionalDelivery(extra.get(id)!) } : {}),
       production: snapshot.production ?? null,
       artworkDiscountCents: snapshot.artworkDiscountCents ?? 0,
+      ...(snapshot.quoteDiscountCents ? { quoteDiscountCents: snapshot.quoteDiscountCents } : {}),
       hasTerms: Boolean(snapshot.terms),
       termsVersion: snapshot.termsVersion ?? null,
     }),

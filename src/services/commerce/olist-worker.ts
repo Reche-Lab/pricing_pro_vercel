@@ -53,6 +53,13 @@ export async function processCommerceOlistOrder(tenantId: string, orderId: strin
       if (order.deleted_at || order.cancelled_at || order.payment_status !== "paid" || order.payment_environment !== "production") {
         await client.query("update commerce_olist_orders set status='stopped',updated_at=now() where tenant_id=$1 and order_id=$2", [tenantId, orderId]); return;
       }
+      if (order.snapshot.pricingQuoteId && !job.sales_order_id) {
+        const source = (await client.query("select external_olist_order_id,external_olist_invoice_id from quotes where tenant_id=$1 and id=$2", [tenantId, order.snapshot.pricingQuoteId])).rows[0];
+        if (source?.external_olist_order_id || source?.external_olist_invoice_id) {
+          await client.query("update commerce_olist_orders set status='blocked',error_code='olist_data_required',last_error='O orçamento original já possui pedido ou nota no Olist. Confira os registros existentes com a equipe antes de sincronizar esta compra.',updated_at=now() where tenant_id=$1 and order_id=$2", [tenantId, orderId]);
+          return;
+        }
+      }
       const stage = nextCommerceOlistStage(order, job, settings);
       if (!stage) {
         const status = job.invoice_id && [6, 7].includes(job.invoice_status ?? 0) ? "done" : "waiting";
@@ -271,6 +278,8 @@ async function persistStage(client: PoolClient, tenantId: string, orderId: strin
   await client.query("begin");
   try {
     await client.query(`update commerce_olist_orders set ${entries.length ? entries.map(([key], index) => `${key}=$${index + 3}`).join(",") + "," : ""}attempt_stage=null,last_error=null,error_code=null,updated_at=now() where tenant_id=$1 and order_id=$2 and status<>'stopped'`, [tenantId, orderId, ...entries.map(([, value]) => value)]);
+    if (patch.sales_order_id || patch.invoice_id) await client.query(`update quotes q set external_olist_order_id=coalesce($3::text,q.external_olist_order_id),external_olist_invoice_id=coalesce($4::text,q.external_olist_invoice_id),updated_at=now()
+      from commerce_orders o where o.tenant_id=$1 and o.id=$2 and q.tenant_id=o.tenant_id and q.id::text=o.snapshot->>'pricingQuoteId'`, [tenantId, orderId, patch.sales_order_id ?? null, patch.invoice_id ?? null]);
     await client.query("insert into commerce_order_events(tenant_id,order_id,type,metadata) values($1,$2,$3,$4)", [tenantId, orderId, `olist.${stage}`, JSON.stringify({ debugId, note: stage === "invoice_status" && ![6, 7].includes(Number(patch.invoice_status)) ? "Olist processando a autorização fiscal." : `Etapa Olist concluída: ${stage}.`, ...patch })]);
     if (emailConsent) await client.query("insert into commerce_order_events(tenant_id,order_id,type,metadata) values($1,$2,'olist.email_recipient_bound',$3)", [tenantId, orderId, JSON.stringify({ debugId, actor: emailConsent.actorId, customer_id: emailConsent.customerId, invoice_id: emailConsent.invoiceId, note: "Autorização de destinatário vinculada à nota gerada.", consent_encrypted: encryptTenantSecret(emailConsent) })]);
     await client.query("commit");

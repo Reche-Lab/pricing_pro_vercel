@@ -27,6 +27,7 @@ export type PriceProduct = {
   artworkOptions?: CommerceArtworkOptions;
 };
 export const COMMERCE_MAX_TOTAL_CENTS = 100000000;
+export type CommercePriceItem = { id: string; productId: string; name: string; quantity: number; artworkName: string; unitCents: number; totalCents: number; artworkDiscountCents: number; quoteDiscountCents?: number };
 export function artworkLimit(quantity: number, configured = 10) {
   return Math.max(0, Math.min(Number.isFinite(quantity) ? Math.floor(quantity) : 0, configured, 10));
 }
@@ -112,7 +113,7 @@ export function calculateCart(lines: CartLine[], products: PriceProduct[], ready
     pricingRule: "per_item",
     platform: byId.get(lines[0].productId)!.platform,
   });
-  const items = result.items.map((item) => ({
+  const items: CommercePriceItem[] = result.items.map((item) => ({
     id: item.id,
     productId: item.productVariantId,
     name: item.description,

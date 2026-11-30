@@ -17,8 +17,9 @@ export async function checkoutDelivery(request: Request, slug: string) {
     if (input.revision !== session.revision || !session.cart.length) throw new CommerceError("O carrinho mudou. Atualize antes de calcular o frete.", 409);
     const products = await commerceProducts(store.tenant_id);
     const calculation = await calculateCommerceCart(store.tenant_id, session.id, session.cart, products);
+    const imported = Boolean(calculation.sourceQuoteId);
     // Validate every product using the same rules as the product inquiry, without assuming a single-product cart.
-    for (const id of new Set(session.cart.map(line => line.productId)))
+    for (const id of imported ? [] : new Set(session.cart.map(line => line.productId)))
       commerceDeliveryEstimate(store.settings, input.postalCode, session.cart.filter(line => line.productId === id), products);
     let options: StoreShippingOption[] = [];
     if (store.settings.deliveryEnabled) options.push({ id: "delivery", name: "Entrega", priceCents: store.settings.deliveryCents, description: store.settings.deliveryDescription, transitDays: store.settings.deliveryTransitDays });
