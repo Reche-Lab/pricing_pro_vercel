@@ -11,6 +11,7 @@ import { estimatePackagingWithClient } from "@/repositories/packaging";
 import { commerceShippingConnection, commerceShippingRequest } from "./shipping-client";
 import type { PoolClient } from "pg";
 import { addressSchema } from "@/domain/commerce/schemas";
+import { filterMelhorEnvioServices } from "@/domain/shipping/melhor-envio-services";
 type Input = z.infer<typeof additionalDeliverySchema>;
 async function unlockedShipping(client: Pick<PoolClient, "query">, order: CommerceOrder) {
   const shipment = await client.query("select id from commerce_order_shipments where tenant_id=$1 and order_id=$2", [order.tenant_id, order.id]);
@@ -41,8 +42,9 @@ export async function performAdditionalDelivery(tenantId: string, orderId: strin
     const count = box.boxesNeeded;
     const carrier = carrierSnapshotSchema.parse({ originPostalCode: origin, destinationPostalCode: input.address.postalCode, insuranceValueCents: order.subtotal_cents,
       volumes: Array.from({ length: count }, (_, index) => ({ width: box.box.widthCm, height: box.box.heightCm, length: box.box.lengthCm, weight: box.grossWeightPerBoxKg, insurance: (Math.floor(order.subtotal_cents / count) + (index < order.subtotal_cents % count ? 1 : 0)) / 100 })) });
-    const response = await commerceShippingRequest<unknown>(tenantId, "/me/shipment/calculate", "POST", { from: { postal_code: origin }, to: { postal_code: input.address.postalCode }, volumes: carrier.volumes,
+    const quoted = await commerceShippingRequest<unknown>(tenantId, "/me/shipment/calculate", "POST", { from: { postal_code: origin }, to: { postal_code: input.address.postalCode }, volumes: carrier.volumes,
       options: { receipt: false, own_hand: false }, ...(connection.settings.services?.length ? { services: connection.settings.services.join(",") } : {}) });
+    const response = filterMelhorEnvioServices(quoted, connection.settings.services);
     const options: StoreShippingOption[] = sortShippingOptions((Array.isArray(response) ? response : []).flatMap(row => {
       if (!row || row.error || !/^[1-9]\d*$/.test(String(row.id))) return [];
       const price = row.custom_price ?? row.price;

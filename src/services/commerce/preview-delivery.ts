@@ -10,6 +10,7 @@ import type { IntegrationConnectionRow } from "@/repositories/integrations";
 import type { SelectedPackage } from "@/domain/shipping/types";
 import type { StoreShippingOption } from "@/domain/commerce/shipping-options";
 import { withManagedMelhorEnvio } from "@/services/melhor-envio/managed-connection";
+import { filterMelhorEnvioServices } from "@/domain/shipping/melhor-envio-services";
 
 // Only invoked after admin preview authorization; never impersonate an owner for public buyers.
 export async function previewCarrierDelivery(userId: string, tenantId: string, postalCode: string, lines: CartLine[], products: CommerceProduct[]) {
@@ -51,7 +52,7 @@ export async function carrierDelivery(tenantId: string, connection: IntegrationC
     throw new CommerceError("A consulta suporta até 50 volumes. Ajuste a quantidade ou as embalagens.", 409);
   if (![packaging.box.widthCm, packaging.box.heightCm, packaging.box.lengthCm, packaging.grossWeightPerBoxKg, packaging.netWeightKg].every(value => Number.isFinite(value) && value > 0))
     throw new CommerceError("Confira as dimensões da caixa e os pesos cadastrados no produto e na embalagem.", 409);
-  const settings = connection.settings as MelhorEnvioSettings;
+  let allowedServices = (connection.settings as MelhorEnvioSettings).services;
   // Distribute insurance in cents so multiple packages do not multiply the order's declared value.
   const volumes = Array.from({ length: count }, (_, index) => ({
     width: packaging.box.widthCm, height: packaging.box.heightCm, length: packaging.box.lengthCm,
@@ -60,16 +61,20 @@ export async function carrierDelivery(tenantId: string, connection: IntegrationC
   }));
   let response: unknown;
   try {
-    response = await withManagedMelhorEnvio(tenantId, (activeSettings, credentials) => melhorEnvioRequest({ method: "POST", path: "/me/shipment/calculate", settings: activeSettings, credentials,
+    response = await withManagedMelhorEnvio(tenantId, (activeSettings, credentials) => {
+      allowedServices = activeSettings.services;
+      return melhorEnvioRequest({ method: "POST", path: "/me/shipment/calculate", settings: activeSettings, credentials,
       signal: AbortSignal.timeout(15000),
       body: { from: { postal_code: origin }, to: { postal_code: postalCode }, volumes,
-        options: { receipt: false, own_hand: false }, services: settings.services?.length ? settings.services.join(",") : undefined },
-    }));
+        options: { receipt: false, own_hand: false }, services: activeSettings.services?.length ? activeSettings.services.join(",") : undefined },
+      });
+    });
   } catch (error) {
     if (error instanceof MelhorEnvioRequestError && [401, 403].includes(error.status))
       throw new CommerceError("O Melhor Envio recusou o acesso. Revise a conexão e a permissão de cotação em Configurações > Melhor Envio.", 409);
     throw new CommerceError("Não foi possível obter a cotação no Melhor Envio. Confira os dados de envio e tente novamente.", 502);
   }
+  response = filterMelhorEnvioServices(response, allowedServices);
   const options = Array.isArray(response) ? response.flatMap(row => {
     if (!row || typeof row !== "object" || row.error || !row.id) return [];
     const amount = numeric(row.custom_price) ?? numeric(row.price);

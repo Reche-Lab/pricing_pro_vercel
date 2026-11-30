@@ -28,6 +28,10 @@ beforeEach(() => {
   vi.mocked(melhorEnvioRequest).mockResolvedValue([{ id: 1, name: "PAC", company: { name: "Correios" }, price: "20.00", custom_price: "18.50", delivery_time: 6, custom_delivery_time: 5 }, { id: 2, error: "Indisponível" }]);
 });
 describe("preview tenant carrier quote", () => {
+  it("does not return Mini or other disabled services even if the provider includes them", async () => {
+    vi.mocked(melhorEnvioRequest).mockResolvedValue([{ id: 1, name: "PAC", price: "20.00" }, { id: 2, name: "SEDEX", price: "30.00" }, { id: 17, name: "Mini", price: "10.00" }]);
+    expect((await call())?.options.map(option => option.id)).toEqual(["melhor_envio:1", "melhor_envio:2"]);
+  });
   it("uses the discounted authoritative merchandise value as insurance and preserves every cent across volumes", async () => {
     const connection = await getIntegrationConnection("user", "tenant", "melhor_envio");
     const result = await carrierDelivery("tenant", connection, "87654321", "12345678", lines as never, [product] as never, async () => packaging as never, 4501);

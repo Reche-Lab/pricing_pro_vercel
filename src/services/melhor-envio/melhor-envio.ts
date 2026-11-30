@@ -5,6 +5,7 @@ import type {
   MelhorEnvioRequestOptions,
   MelhorEnvioSettings
 } from "./types";
+import { filterMelhorEnvioServices, selectedMelhorEnvioServices } from "@/domain/shipping/melhor-envio-services";
 
 const DEFAULT_API_BASE_URL = "https://www.melhorenvio.com.br/api/v2";
 const DEFAULT_APP_BASE_URL = "https://www.melhorenvio.com.br";
@@ -94,7 +95,9 @@ export async function exchangeMelhorEnvioAuthorizationCode(
 }
 
 export function buildMelhorEnvioQuotePayload(input: MelhorEnvioQuoteInput, settings: MelhorEnvioSettings) {
-  const services = input.serviceIds ?? settings.services ?? [];
+  const services = selectedMelhorEnvioServices(settings, input.serviceIds);
+  if (settings.services?.length && input.serviceIds?.length && !services.length)
+    throw new MelhorEnvioRequestError("Este serviço não está liberado para o tenant. Atualize a cotação e escolha um serviço habilitado.", 409, null);
   return {
     from: {
       postal_code: onlyDigits(input.originPostalCode)
@@ -127,13 +130,15 @@ export async function quoteMelhorEnvioShipping(
   settings: MelhorEnvioSettings,
   credentials: MelhorEnvioCredentials
 ) {
-  return melhorEnvioRequest({
+  const payload = buildMelhorEnvioQuotePayload(input, settings);
+  const result = await melhorEnvioRequest({
     method: "POST",
     path: "/me/shipment/calculate",
     settings,
     credentials,
-    body: buildMelhorEnvioQuotePayload(input, settings)
+    body: payload
   });
+  return filterMelhorEnvioServices(result, selectedMelhorEnvioServices(settings, input.serviceIds));
 }
 
 export async function addMelhorEnvioCartItem(

@@ -11,13 +11,14 @@ import type { MelhorEnvioCredentials, MelhorEnvioSettings } from "@/services/mel
 import { carrierIntegrationProfile } from "@/services/melhor-envio/access";
 import { readCarrierHealth, invalidateCarrierHealth } from "@/repositories/melhor-envio-health";
 import { checkCommerceOrigin, commerceFailure } from "@/services/commerce/http";
+import { melhorEnvioServiceIdSchema } from "@/domain/shipping/melhor-envio-services";
 
 const melhorEnvioSchema = z.object({
   environment: z.enum(["sandbox", "production"]).default("sandbox"),
   clientId: z.string().trim().min(1),
   clientSecret: z.string().trim().min(1),
   userAgent: z.string().trim().optional().nullable(),
-  services: z.array(z.string()).optional()
+  services: z.array(melhorEnvioServiceIdSchema).max(200).optional()
 });
 
 export async function GET() {
@@ -76,8 +77,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const settings = buildSettings(parsed.data.environment, parsed.data.userAgent ?? undefined, parsed.data.services);
   const previous = await getIntegrationConnection(session.userId, session.tenantId, "melhor_envio");
+  const settings = { ...previous?.settings, ...buildSettings(parsed.data.environment, parsed.data.userAgent ?? undefined, parsed.data.services ?? previous?.settings.services as string[] | undefined) };
   let previousCredentials: MelhorEnvioCredentials = {};
   if (previous?.credentials_encrypted) {
     try {

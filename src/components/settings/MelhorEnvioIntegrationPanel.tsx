@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, KeyRound, LinkIcon, Save } from "lucide-react";
 import { MelhorEnvioHealthPreferences } from "@/components/shipping/MelhorEnvioHealthBanner";
 import { MELHOR_ENVIO_HEALTH_EVENT } from "@/lib/melhor-envio/browser-request";
+import { MelhorEnvioServices } from "./MelhorEnvioServices";
 
 type IntegrationState = {
   configured: boolean;
@@ -125,6 +126,7 @@ export function MelhorEnvioIntegrationPanel({
             <label className="block">
               <span className="mb-1 block text-sm font-medium text-zinc-300">Ambiente</span>
               <select
+                key={integration?.environment ?? "loading"}
                 className="focus-ring w-full rounded-md border border-zinc-700 px-3 py-2"
                 defaultValue={integration?.environment ?? "sandbox"}
                 name="environment"
@@ -204,6 +206,7 @@ export function MelhorEnvioIntegrationPanel({
         </div>
       </div>
 
+      <MelhorEnvioServices key={integration?.environment} authorized={Boolean(integration?.authorized)}/>
       <MelhorEnvioHealthPreferences/>
 
       {message ? (

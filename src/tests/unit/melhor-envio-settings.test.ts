@@ -28,6 +28,11 @@ describe("carrier configuration and verified status", () => {
     expect(carrierIntegrationProfile).toHaveBeenCalledWith("user", "tenant", true);
     expect(upsertIntegrationConnection).toHaveBeenCalledWith("user", "tenant", expect.objectContaining({ credentials: expect.objectContaining({ accessToken: "private-access", accessTokenExpiresAt: "2027-01-01T12:00:00Z" }) }));
   });
+  it("preserves selected delivery services when saving credentials again", async () => {
+    vi.mocked(getIntegrationConnection).mockResolvedValue({ status: "active", settings: { environment: "production", services: ["1", "2"] }, credentials_encrypted: "cipher" } as never);
+    await POST(request());
+    expect(upsertIntegrationConnection).toHaveBeenCalledWith("user", "tenant", expect.objectContaining({ settings: expect.objectContaining({ services: ["1", "2"] }) }));
+  });
   it.each([["sandbox", "client"], ["production", "different-client"]])("does not carry production tokens into another OAuth configuration (%s, %s)", async (environment, id) => {
     await POST(request(environment, id));
     const credentials = vi.mocked(upsertIntegrationConnection).mock.calls[0][2].credentials;
