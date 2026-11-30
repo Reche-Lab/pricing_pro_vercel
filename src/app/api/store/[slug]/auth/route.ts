@@ -2,6 +2,7 @@ import { z } from "zod";
 import { cookies } from "next/headers";
 import { getPool } from "@/lib/db/client";
 import { enforcePublicRateLimit } from "@/lib/security/public-rate-limit";
+import { getStoreEmailSender } from "@/services/email/store-email";
 import {
   buyerContext,
   buyerCookieName,
@@ -32,6 +33,15 @@ const schema = z.discriminatedUnion("action", [
     .strict(),
   z.object({ action: z.literal("logout") }).strict(),
 ]);
+export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
+  try {
+    const blocked = await enforcePublicRateLimit(request, "commerce", { action: "buyer.auth.sender", limit: 60, windowSeconds: 60 });
+    if (blocked) return blocked;
+    const { slug } = await params;
+    const { store } = await buyerContext(slug, false, true);
+    return commerceJson({ senderEmail: await getStoreEmailSender(store.tenant_id) });
+  } catch (error) { return commerceFailure(error, "buyer.auth.sender"); }
+}
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ slug: string }> },

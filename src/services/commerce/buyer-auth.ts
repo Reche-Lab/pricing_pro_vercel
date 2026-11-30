@@ -56,7 +56,7 @@ export async function requestBuyerCode(
       503,
     );
   }
-  return { challengeId: id };
+  return { challengeId: id, senderEmail: delivery.senderEmail ?? null };
 }
 export async function verifyBuyerCode(
   store: CommerceStore,

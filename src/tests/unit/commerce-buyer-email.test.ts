@@ -13,12 +13,13 @@ const session = { id: "session" } as BuyerSession;
 beforeEach(() => {
   vi.clearAllMocks(); query.mockResolvedValue({ rows: [], rowCount: 1 });
   vi.mocked(getPool).mockReturnValue({ query } as never);
-  vi.mocked(sendStoreEmail).mockResolvedValue({ sent: true, provider: "smtp", message: "accepted" });
+  vi.mocked(sendStoreEmail).mockResolvedValue({ sent: true, provider: "smtp", message: "accepted", senderEmail: "remetente@example.com" });
 });
 
 describe("buyer login email", () => {
   it("brands the code message and stores only its hash with the original tenant/session scope", async () => {
-    const { challengeId } = await requestBuyerCode(store, session, "ana@example.com", "Ana <Cliente>");
+    const { challengeId, senderEmail } = await requestBuyerCode(store, session, "ana@example.com", "Ana <Cliente>");
+    expect(senderEmail).toBe("remetente@example.com");
     const mail = vi.mocked(sendStoreEmail).mock.calls[0][1];
     const code = /Seu código de acesso: (\d{6})/.exec(mail.text)![1];
     expect(mail.subject).toBe("Seu código de acesso - Loja & Companhia"); expect(mail.subject).not.toContain(code);

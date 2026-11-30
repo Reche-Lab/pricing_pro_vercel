@@ -3,8 +3,15 @@ import { decryptTenantSecret } from "@/lib/crypto/secrets";
 import { loadStoreEmailConnection, type StoreEmailRow } from "@/repositories/commerce-store-email";
 import { resolveSmtpAddress } from "./smtp-network";
 import { sendEmail, type InviteEmailResult } from "./invite-email";
+import { getServerEnv } from "@/lib/env/server";
 
 type Email = Parameters<typeof sendEmail>[0];
+function senderEmail(row: StoreEmailRow | null): string | null {
+  return row?.enabled ? row.from_email : getServerEnv().SMTP_USER || null;
+}
+export async function getStoreEmailSender(tenantId: string): Promise<string | null> {
+  return senderEmail(await loadStoreEmailConnection(tenantId));
+}
 function smtpFailure(error: unknown) {
   const code = error && typeof error === "object" && "code" in error ? String(error.code) : "connection";
   return { code, message: code === "EAUTH" ? "O SMTP recusou o acesso. Confira o usuário e a senha de aplicativo." : code === "EENVELOPE" ? "O SMTP recusou o remetente ou destinatário. Confira o e-mail autorizado no provedor." : "Não foi possível enviar pelo SMTP da empresa. Confira host público, porta, TLS e credenciais." };
@@ -31,8 +38,9 @@ export async function sendCustomStoreEmail(row: StoreEmailRow, input: Email): Pr
     return { sent: false, provider: "smtp", message: failure.message };
   } finally { transport?.close(); }
 }
-export async function sendStoreEmail(tenantId: string, input: Email): Promise<InviteEmailResult> {
+export async function sendStoreEmail(tenantId: string, input: Email): Promise<InviteEmailResult & { senderEmail?: string | null }> {
   const row = await loadStoreEmailConnection(tenantId);
   // Once selected, the company's sender must not silently fall back to the platform's sender.
-  return row?.enabled ? sendCustomStoreEmail(row, input) : sendEmail(input);
+  const result = await (row?.enabled ? sendCustomStoreEmail(row, input) : sendEmail(input));
+  return { ...result, senderEmail: senderEmail(row) };
 }

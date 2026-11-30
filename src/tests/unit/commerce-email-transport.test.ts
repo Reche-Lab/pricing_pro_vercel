@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { sendStoreEmail } from "@/services/email/store-email";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getStoreEmailSender, sendStoreEmail } from "@/services/email/store-email";
 import { loadStoreEmailConnection } from "@/repositories/commerce-store-email";
 import { sendEmail } from "@/services/email/invite-email";
 import { resolveSmtpAddress } from "@/services/email/smtp-network";
@@ -13,11 +13,21 @@ vi.mock("@/services/email/invite-email", () => ({ sendEmail: vi.fn() }));
 const row = { tenant_id: "tenant", host: "smtp.example.com", port: 587 as const, username: "user", from_name: "Ground Shop", from_email: "loja@example.com", reply_to: "atendimento@example.com", password_encrypted: "encrypted", enabled: true, revision: 1, tested_revision: 1, tested_at: "2026-11-12" };
 const email = { to: "buyer@example.com", subject: "Acesso", html: "<p>Código</p>", text: "Código" };
 beforeEach(() => {
+  vi.stubEnv("SMTP_USER", "platform@example.com");
   vi.clearAllMocks(); smtp.create.mockReturnValue(smtp); smtp.sendMail.mockResolvedValue({ accepted: [email.to] });
   vi.mocked(loadStoreEmailConnection).mockResolvedValue(row); vi.mocked(resolveSmtpAddress).mockResolvedValue("8.8.8.8");
   vi.mocked(sendEmail).mockResolvedValue({ sent: true, provider: "smtp", message: "platform" });
 });
+afterEach(() => vi.unstubAllEnvs());
 describe("tenant sender routing", () => {
+  it("reports only the active sender, never a disabled custom sender or SMTP credentials", async () => {
+    expect(await getStoreEmailSender("tenant")).toBe("loja@example.com");
+    vi.mocked(loadStoreEmailConnection).mockResolvedValueOnce({ ...row, enabled: false });
+    expect(await getStoreEmailSender("tenant")).toBe("platform@example.com");
+    const sent = await sendStoreEmail("tenant", email);
+    expect(sent.senderEmail).toBe("loja@example.com");
+    expect(JSON.stringify(sent)).not.toContain("private-test-password");
+  });
   it("uses the platform only when custom SMTP is absent or disabled", async () => {
     vi.mocked(loadStoreEmailConnection).mockResolvedValueOnce(null).mockResolvedValueOnce({ ...row, enabled: false });
     await sendStoreEmail("one", email); await sendStoreEmail("two", email);

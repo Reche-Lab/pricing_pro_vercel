@@ -1,5 +1,6 @@
 "use client";
-import React, { useState, type FormEvent } from "react";
+import React, { useEffect, useState, type FormEvent } from "react";
+import { Mail } from "lucide-react";
 import { storeRequest } from "./store-http";
 import styles from "./store.module.css";
 import { useStoreAnalytics } from "./StoreAnalytics";
@@ -21,6 +22,21 @@ export function BuyerLogin({
   const [challenge, setChallenge] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [configuredSender, setConfiguredSender] = useState<string | null>(null);
+  const [deliverySender, setDeliverySender] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setConfiguredSender(null);
+    async function loadSender() {
+      try {
+        const result = await storeRequest(`${api}/auth`);
+        if (active) setConfiguredSender(typeof result?.senderEmail === "string" ? result.senderEmail : null);
+      } catch { /* Sender lookup must not prevent the customer from requesting a code. */ }
+    }
+    void loadSender();
+    return () => { active = false; };
+  }, [api]);
+  const senderEmail = challenge ? deliverySender : configuredSender;
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -40,6 +56,7 @@ export function BuyerLogin({
           name,
           email,
         });
+        setDeliverySender(typeof result.senderEmail === "string" ? result.senderEmail : null);
         setChallenge(result.challengeId);
       }
     } catch (e) {
@@ -98,6 +115,13 @@ export function BuyerLogin({
           />
         </label>
       )}
+      <aside aria-label="Sobre o e-mail de verificação" className="flex min-w-0 items-start gap-3 border-l-2 border-current/20 pl-3 text-sm leading-6">
+        <Mail size={18} aria-hidden="true" className="mt-1 shrink-0 opacity-60"/>
+        <div className="min-w-0">
+          {senderEmail ? <p className={styles.muted}>Remetente do código: <strong className="break-all font-medium">{senderEmail}</strong></p> : null}
+          <p className={styles.muted}>Não recebeu o e-mail? Confira as pastas <strong>Spam</strong> ou <strong>Lixo eletrônico</strong>.</p>
+        </div>
+      </aside>
       {error ? (
         <p role="alert" className="text-sm text-red-700">
           {error}
@@ -114,6 +138,7 @@ export function BuyerLogin({
           onClick={() => {
             setChallenge("");
             setCode("");
+            setDeliverySender(null);
           }}
         >
           Trocar e-mail ou solicitar outro código
