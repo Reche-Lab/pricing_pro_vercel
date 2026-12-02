@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LibraryResult } from "@/domain/commerce/library";
 import { storeRequest } from "./store-http";
 export function useCommerceLibrary(
@@ -7,26 +7,24 @@ export function useCommerceLibrary(
   query: string,
   initial?: LibraryResult,
 ) {
-  const [data, setData] = useState<LibraryResult | null>(initial ?? null);
+  const seeded = useRef(initial ? { api, query, data: initial } : null);
+  const [state, setState] = useState({ api, query, data: initial ?? null as LibraryResult | null });
+  const data = state.api === api && state.query === query ? state.data : null;
   const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
+    if (revision === 0 && seeded.current?.api === api && seeded.current.query === query) { setState(seeded.current); setLoading(false); setError(""); return; }
     setLoading(true);
     setError("");
     const timer = setTimeout(() => {
       void storeRequest(`${api}${query ? `?${query}` : ""}`)
         .then((result) => {
-          if (active) setData(result);
+          if (active) setState({ api, query, data: result });
         })
-        .catch((error) => {
-          if (active)
-            setError(
-              error instanceof Error
-                ? error.message
-                : "Não foi possível carregar a biblioteca.",
-            );
+        .catch(() => {
+          if (active) setError("Não foi possível atualizar as artes agora. Tente novamente em instantes.");
         })
         .finally(() => {
           if (active) setLoading(false);

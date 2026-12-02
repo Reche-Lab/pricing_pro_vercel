@@ -46,7 +46,7 @@ export default async function CommercePreviewPage({
   const valid = blogRequested || libraryPath || Boolean(page) ||
     path.length === 0 ||
     (path.length === 1 && ["catalogo", "condicoes", "carrinho", "checkout"].includes(path[0])) ||
-    (path.length === 2 && path[0] === "produto");
+    (path.length === 2 && ["produto", "categoria"].includes(path[0]));
   if (!valid) notFound();
   const store = await previewStore(slug).catch((error: unknown) => {
     if (error instanceof CommerceError) {
@@ -64,6 +64,7 @@ export default async function CommercePreviewPage({
   const products = (await commerceProducts(store.tenant_id)).map(
     publicCommerceProduct,
   );
+  if (path[0] === "categoria" && !products.some(product => product.category === path[1])) notFound();
   if (path[0] === "produto") {
     const product = findCommerceProduct(products, path[1]);
     if (!product) notFound();

@@ -9,7 +9,7 @@ import type { StoreProduct } from "./StoreHome";
 import { useStudioMotion } from "./use-studio-motion";
 import styles from "./studio.module.css";
 
-export function StudioHero({ settings, products, base, preview = false, quoting = false, onOpenPreview }: { settings: StoreSettings; products: StoreProduct[]; base: string; preview?: boolean; quoting?: boolean; onOpenPreview?: () => void }) {
+export function StudioHero({ settings, products, base, heading, description, preview = false, quoting = false, onOpenPreview }: { settings: StoreSettings; products: StoreProduct[]; base: string; heading?: string; description?: string; preview?: boolean; quoting?: boolean; onOpenPreview?: () => void }) {
   const [selected, setSelected] = useState(products[0]?.id), [paused, setPaused] = useState(false);
   const product = products.find(product => product.id === selected) ?? products[0];
   const { ref, active } = useStudioMotion(settings.experience?.motion !== false && !paused, {
@@ -25,7 +25,13 @@ export function StudioHero({ settings, products, base, preview = false, quoting 
   return <section ref={ref} className={styles.hero} data-moving={active} data-photo={Boolean(photo)} aria-label={`Estúdio ${settings.name}`}>
     <img className={styles.backdrop} src={photo || "/studio/paper-v1.webp"} alt="" aria-hidden="true" fetchPriority="high" width={1600} height={670}/>
     <div className={styles.inner}>
-      <div className={styles.copy}><p className={styles.eyebrow}><ScanLine size={15} aria-hidden="true"/>{products.some(product => product.personalized) ? "Sua ideia ganha forma" : "Escolhas com personalidade"}</p><h1>{settings.name}</h1><p className={styles.description}>{settings.description || "Pequenos detalhes. Novas possibilidades."}</p><div className={styles.actions}><Link className={styles.primary} href={`${base}/catalogo`}>{quoting ? "Produtos para meu orçamento" : "Explorar produtos"}<ArrowRight size={17}/></Link>{onOpenPreview ? <button type="button" className={`${styles.secondary} ${styles.studioCta}`} onClick={onOpenPreview}><Paintbrush size={17}/>Crie sua arte aqui<ArrowRight size={16}/></button> : null}</div>{!preview ? <Link href={`${base}/orcamento`} className={styles.quote}><FileText size={15}/>{quoting ? "Ver meu orçamento" : "Solicitar orçamento"}<ArrowRight size={14}/></Link> : null}</div>
+      <div className={styles.copy}>
+        <p className={styles.eyebrow}><ScanLine size={15} aria-hidden="true"/>{products.some(product => product.personalized) ? "Sua ideia ganha forma" : "Escolhas com personalidade"}</p>
+        <h1 className={heading && heading !== settings.name ? styles.commercialHeading : undefined}>{heading && heading !== settings.name ? <><span>{settings.name}</span>{" "}{heading}</> : settings.name}</h1>
+        <p className={styles.description}>{description || settings.description || "Pequenos detalhes. Novas possibilidades."}</p>
+        <div className={styles.actions}><Link className={styles.primary} href={`${base}/catalogo`}>{quoting ? "Produtos para meu orçamento" : "Explorar produtos"}<ArrowRight size={17}/></Link>{onOpenPreview ? <button type="button" className={`${styles.secondary} ${styles.studioCta}`} onClick={onOpenPreview}><Paintbrush size={17}/>Crie sua arte aqui<ArrowRight size={16}/></button> : null}</div>
+        {!preview ? <Link href={`${base}/orcamento`} className={styles.quote}><FileText size={15}/>{quoting ? "Ver meu orçamento" : "Solicitar orçamento"}<ArrowRight size={14}/></Link> : null}
+      </div>
       {product ? (
         <div className={styles.productStage}>
           <Link className={styles.productImage} href={commerceProductPath(base, product)} aria-label={`${product.personalized ? "Personalizar" : "Ver"} ${product.name}`}>

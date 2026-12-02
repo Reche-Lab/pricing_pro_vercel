@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { commerceProductPath } from "@/domain/commerce/product-urls";
+import { commerceCategoryPath } from "@/domain/commerce/store-content";
 import { ArrowRight, BookOpen, ChevronDown, ChevronLeft, FileText, Grid2X2, Megaphone, Package, X } from "lucide-react";
 import { blogPath, type BlogCard } from "@/domain/commerce/blog";
 import type { publicCommerceProduct } from "@/repositories/commerce";
@@ -107,7 +108,7 @@ export function StoreCategoryNavigation({ products, base, preview, view, activeC
     {selected ? <section ref={panel} id={`${id}-panel-${categories.indexOf(selected)}`} aria-label={selected.kind === "products" ? `Produtos de ${selected.name}` : `${selected.name} da loja`} className={styles.categoryDropdown}>
       <div className={styles.categoryDropdownHeading}>
         <div><h2>{selected.kind === "blog" ? blogTitle : selected.name}</h2><span>{selected.kind === "products" ? `${selected.items.length} ${selected.items.length === 1 ? "produto" : "produtos"}` : selected.kind === "blog" ? `${selected.items.length} ${selected.items.length === 1 ? "artigo" : "artigos"}` : library.data ? `${campaigns.length} ${campaigns.length === 1 ? "campanha" : "campanhas"}` : "Biblioteca da loja"}</span></div>
-        <Link prefetch={false} className={styles.categoryViewAll} href={selected.kind === "products" ? `${base}/catalogo?categoria=${encodeURIComponent(selected.name)}` : selected.kind === "blog" ? blogPath(base) : `${base}/campanhas`} onClick={() => close()}>{selected.kind === "products" ? "Ver categoria completa" : selected.kind === "blog" ? "Ver todos os artigos" : "Ver todas as campanhas"}<ArrowRight size={15} aria-hidden="true"/></Link>
+        <Link prefetch={false} className={styles.categoryViewAll} href={selected.kind === "products" ? commerceCategoryPath(base, selected.name) : selected.kind === "blog" ? blogPath(base) : `${base}/campanhas`} onClick={() => close()}>{selected.kind === "products" ? "Ver categoria completa" : selected.kind === "blog" ? "Ver todos os artigos" : "Ver todas as campanhas"}<ArrowRight size={15} aria-hidden="true"/></Link>
         <button type="button" aria-label="Fechar categorias" title="Fechar categorias" className={styles.categoryClose} onClick={() => close(true)}><X size={18}/></button>
       </div>
       {selected.kind === "products" ? <div className={styles.categoryProductGrid}>

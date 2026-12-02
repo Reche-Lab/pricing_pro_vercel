@@ -30,6 +30,10 @@ export const storeSettingsSchema = z
   .object({
     name: z.string().trim().min(2).max(100),
     description: z.string().trim().max(500),
+    seo: z.object({
+      homeHeading: z.string().trim().max(100).optional(), homeDescription: z.string().trim().max(500).optional(),
+      catalogHeading: z.string().trim().max(100).optional(), catalogDescription: z.string().trim().max(500).optional(),
+    }).strict().optional(),
     logoUrl: safeImageUrl,
     faviconUrl: safeImageUrl.optional(),
     bannerUrl: safeImageUrl,

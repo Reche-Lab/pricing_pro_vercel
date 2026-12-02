@@ -11,7 +11,8 @@ import { Storefront } from "@/components/commerce/Storefront";
 import React, { cache } from "react";
 import { storeInstitutionalPage, storeInstitutionalPages } from "@/domain/commerce/institutional";
 import { StoreInstitutionalPage } from "@/components/commerce/StoreInstitutionalPage";
-import { institutionalStructuredData, serializeStructuredData, storePageMetadata, storeIdentityStructuredData } from "@/services/commerce/store-seo";
+import { institutionalStructuredData, serializeStructuredData, storePageMetadata, storeIdentityStructuredData, storeCategoryMetadata, storeCatalogStructuredData } from "@/services/commerce/store-seo";
+import { commerceCategoryNames, commerceCategoryPath } from "@/domain/commerce/store-content";
 import { purchaseConditionsPage } from "@/domain/commerce/purchase-conditions";
 import { readCommerceLibrary } from "@/repositories/commerce-library";
 import { libraryQuerySchema } from "@/domain/commerce/library";
@@ -28,11 +29,20 @@ const loadBlog = cache(readPublicBlog);
 const loadProducts = cache(async (tenantId: string) => (await commerceProducts(tenantId)).map(publicCommerceProduct));
 const loadLibrary = cache(async (tenantId: string, campaign?: string) => readCommerceLibrary(tenantId, libraryQuerySchema.parse({ ...(campaign ? { campaign } : {}) })));
 type Props = { params: Promise<{ slug: string; path?: string[] }>; searchParams?: Promise<Record<string, string | string[] | undefined>> };
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug, path = [] } = await params;
   const store = await loadStore(slug, true);
   if (!store) return { title: "Loja indisponível", robots: { index: false } };
   const metadata = storePageMetadata(slug, path, store.settings, store.status === "published");
+  if (path[0] === "categoria") {
+    const categories = commerceCategoryNames(await loadProducts(store.tenant_id));
+    const query = await searchParams ?? {};
+    return path.length === 2 && categories.includes(path[1]) ? storeCategoryMetadata(slug, path[1], store.settings, store.status === "published" && !query.q) : { title: "Categoria não encontrada", robots: { index: false, follow: false } };
+  }
+  if (path[0] === "catalogo") {
+    const query = await searchParams ?? {};
+    if (query.q || query.categoria) return { ...metadata, robots: { index: false, follow: true } };
+  }
   if (path[0] === "proposta") return { title: `Seu orçamento | ${store.settings.name}`, robots: { index: false, follow: false }, referrer: "no-referrer" };
   if (path[0] === "blog") {
     const blog = await loadBlog(store.tenant_id, slug, store.settings.name);
@@ -79,7 +89,7 @@ export default async function StorePage({ params, searchParams }: Props) {
         "pedidos",
         "condicoes",
       ].includes(path[0])) ||
-    (path.length === 2 && ["produto", "pedidos", "orcamentos"].includes(path[0])) ||
+    (path.length === 2 && ["produto", "categoria", "pedidos", "orcamentos"].includes(path[0])) ||
     (path.length === 2 && path[0] === "proposta" && /^[A-Za-z0-9_-]{20,200}$/.test(path[1]));
   if (!supported) notFound();
   const library = libraryPath ? await loadLibrary(store.tenant_id, path[1]) : undefined;
@@ -87,6 +97,12 @@ export default async function StorePage({ params, searchParams }: Props) {
   const products = await loadProducts(store.tenant_id);
   const product = path[0] === "produto" ? findCommerceProduct(products, path[1]) : undefined;
   const query = await searchParams ?? {};
+  if (path[0] === "categoria" && !products.some(product => product.category === path[1])) notFound();
+  if (path[0] === "catalogo" && typeof query.categoria === "string" && !query.q && products.some(product => product.category === query.categoria)) {
+    const remaining = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (key !== "categoria" && value !== undefined) for (const part of Array.isArray(value) ? value : [value]) remaining.append(key, part);
+    permanentRedirect(`${commerceCategoryPath(customDomain ? "" : `/loja/${slug}`, query.categoria)}${remaining.size ? `?${remaining}` : ""}`);
+  }
   if (path[0] === "produto") {
     if (!product) notFound();
     if (product.slug && path[1] !== product.slug) permanentRedirect(productRedirectUrl(customDomain ? "" : `/loja/${slug}`, product, query));
@@ -95,6 +111,7 @@ export default async function StorePage({ params, searchParams }: Props) {
     <>
     {path.length === 0 && store.status === "published" ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(storeIdentityStructuredData(slug, store.settings)) }} /> : null}
     {product && store.status === "published" ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(storeProductStructuredData(slug, product, store.settings, undefined, typeof query.quantidade === "string" ? query.quantidade : undefined)) }} /> : null}
+    {store.status === "published" && ["categoria", "catalogo"].includes(path[0]) && !query.q && !query.categoria ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(storeCatalogStructuredData(slug, store.settings, path[0] === "categoria" ? products.filter(product => product.category === path[1]) : products, path[0] === "categoria" ? path[1] : undefined)) }} /> : null}
     <Storefront
       analytics={store.payment_environment === "test" || path[0] === "proposta" ? undefined : publicAnalyticsSettings(store.analytics_settings)}
       slug={slug}

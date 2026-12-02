@@ -4,6 +4,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { commerceProductPath } from "@/domain/commerce/product-urls";
+import { commerceCategoryPath, storeHomeContent } from "@/domain/commerce/store-content";
 import {
   ArrowLeft,
   ArrowRight,
@@ -125,7 +126,7 @@ export function ProductCarousel({
         </div>
         <div className={styles.railActions}>
           <Link
-            href={`${base}/catalogo${category ? `?categoria=${encodeURIComponent(category)}` : ""}`}
+            href={category ? commerceCategoryPath(base, category) : `${base}/catalogo`}
           >
             Ver todos <ArrowRight size={15} />
           </Link>
@@ -169,10 +170,12 @@ export function BannerCarousel({
   settings,
   base,
   secondary = false,
+  heading,
 }: {
   settings: StoreSettings;
   base: string;
   secondary?: boolean;
+  heading?: string;
 }) {
   const Heading = secondary ? "h2" : "h1";
   const slides = settings.banners?.length
@@ -228,7 +231,7 @@ export function BannerCarousel({
     return (
       <section className={styles.homeIntro}>
         <p className={styles.eyebrow}>IDEIAS QUE GANHAM FORMA</p>
-        <Heading>{settings.name}</Heading>
+        <Heading>{heading || settings.name}</Heading>
         <p>{settings.description}</p>
         <Link className={styles.primary} href={`${base}/catalogo`}>
           Explorar produtos <ArrowRight size={18} />
@@ -283,7 +286,7 @@ export function BannerCarousel({
       ))}
       {slides[current].showText === false ? (
         <>
-          <Heading className="sr-only">{settings.name}</Heading>
+          <Heading className="sr-only">{heading || settings.name}</Heading>
           <Link
             className={styles.bannerImageLink}
             aria-label={
@@ -297,7 +300,7 @@ export function BannerCarousel({
       ) : (
         <div className={styles.heroText}>
           <p className={styles.eyebrow}>SUA IDEIA. SEU ESTILO.</p>
-          <Heading>{settings.name}</Heading>
+          <Heading>{heading || settings.name}</Heading>
           <div
             className={styles.heroCopy}
             aria-live={playing ? "off" : "polite"}
@@ -383,16 +386,17 @@ export function StoreHome({
   useEffect(() => { if (openStudio) setDemoOpen(true); }, [openStudio]);
   const categories = [...new Set(products.map((p) => p.category))];
   const personalized = products.some((p) => p.personalized);
+  const content = storeHomeContent(slug, settings);
   return (
     <>
-      {isStudio ? <StudioHero settings={settings} products={products} base={base} preview={preview} quoting={quoting} onOpenPreview={demoProducts.length ? openDemo : undefined}/> : <BannerCarousel settings={settings} base={base} />}
+      {isStudio ? <StudioHero settings={settings} products={products} base={base} heading={content.heading} description={content.description} preview={preview} quoting={quoting} onOpenPreview={demoProducts.length ? openDemo : undefined}/> : <BannerCarousel settings={settings} base={base} heading={content.heading === settings.name ? settings.name : `${settings.name}: ${content.heading}`} />}
       <div className={styles.homeContent}>
         {categories.length ? (
           <section className={styles.categorySection} aria-label="Coleções">
             <div className={styles.sectionHeading}><h2>Explore por categoria</h2></div>
             <div className={styles.categoryRail}>
               {categories.map(category => (
-                <Link key={category} href={`${base}/catalogo?categoria=${encodeURIComponent(category)}`}>
+                <Link key={category} href={commerceCategoryPath(base, category)}>
                   <img src={products.find(product => product.category === category)!.imageUrl} alt="" loading="lazy" width={140} height={140} />
                   <span>{category}</span>
                 </Link>

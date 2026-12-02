@@ -69,6 +69,7 @@ import { pendingCartArtworks } from "@/domain/commerce/artwork-readiness";
 import { useQuoteJourney } from "./use-quote-journey";
 import { StoreQuoteJourney } from "./StoreQuoteJourney";
 import { findCommerceProduct } from "@/domain/commerce/product-urls";
+import { commerceCategoryPath, commerceProductHeading, storeCategoryContent, storeHomeContent } from "@/domain/commerce/store-content";
 import { quantitySelection } from "@/domain/commerce/quantity-pricing";
 import { StoreQuantityPricing, StoreProductQuestions } from "./StoreQuantityPricing";
 import { StoreQuoteOverview } from "./StoreQuoteOverview";
@@ -147,9 +148,9 @@ function StorefrontContent({
     if (preview || children) return;
     await refreshBuyerCart();
   }, [preview, children, refreshBuyerCart]);
-  const view = path[0] ?? "home";
-  const accountView = ["conta", "orcamentos", "pedidos"].includes(view);
-  const visibleError = error || (!accountView ? cartError : "");
+  const categoryPage = path[0] === "categoria" ? path[1] : undefined;
+  const view = categoryPage ? "catalogo" : path[0] ?? "home";
+  const visibleError = error || (["checkout", "carrinho", "orcamento", "proposta"].includes(view) ? cartError : "");
   const { quoting, setQuoteMode } = useQuoteJourney(api, view, preview);
   const quoteDetails = view === "orcamento" && searchParams.get("etapa") === "dados";
   const [quoteStep, setQuoteStep] = useState<"details" | "review">("details");
@@ -226,7 +227,7 @@ function StorefrontContent({
     view === "produto" ? findCommerceProduct(products, path[1]) : undefined;
   const categoryNavigation = (layout: "bar" | "drawer") => <StoreCategoryNavigation products={products} base={base} preview={preview} view={view}
     blogEnabled={blogEnabled} blogTitle={blogTitle} blogArticles={blogArticles} activeBlogSlug={view === "blog" ? path[1] : undefined}
-    activeCategory={selectedProduct?.category ?? (view === "catalogo" ? searchParams.get("categoria") : null)}
+    activeCategory={selectedProduct?.category ?? categoryPage ?? (view === "catalogo" ? searchParams.get("categoria") : null)}
     quoteActive={quoting} libraryEnabled={libraryEnabled} libraryApi={`${api}/library`} navigationKey={`${base}/${path.join("/")}?${searchParams.toString()}`} layout={layout}/>;
   const pendingCartControls = !preview && cart?.pendingOrder ? <StoreCartControls api={api} base={base} revision={cart.revision} orderId={cart.pendingOrder.id} onChanged={async () => { setQuoteMode(false); await refresh(); }} disabled={busy} showPaymentLink analyticsPayload={cart.payments.payment_environment === "test" ? undefined : analyticsCommercePayload(cart.calculation?.items ?? [])}/> : null;
   return (
@@ -385,9 +386,12 @@ function StorefrontContent({
         {libraryInitial && ["artes", "campanhas"].includes(view) ? <StoreLibrary key={`${view}/${path[1] ?? ""}?${searchParams.toString()}`} slug={slug} preview={preview} base={base} products={products} initial={libraryInitial} campaignSlug={view === "campanhas" ? path[1] : undefined} campaignsOnly={view === "campanhas" && !path[1]} initialCategoryId={libraryFilters.success ? libraryFilters.data.category : undefined} initialArtworkId={libraryFilters.success ? libraryFilters.data.artwork : undefined}/> : null}
         {view === "catalogo" ? (
           <Catalog
+            key={categoryPage ?? "catalog"}
             products={products}
             base={base}
-            title="Encontre a sua próxima ideia"
+            title={categoryPage ? storeCategoryContent(slug, categoryPage).heading : storeHomeContent(slug, settings).catalogHeading}
+            description={categoryPage ? storeCategoryContent(slug, categoryPage).description : storeHomeContent(slug, settings).catalogDescription}
+            fixedCategory={categoryPage}
           />
         ) : null}
         {selectedProduct ? (
@@ -557,21 +561,26 @@ function Catalog({
   products,
   base,
   title,
+  description,
+  fixedCategory,
 }: {
   products: Product[];
   base: string;
   title: string;
+  description: string;
+  fixedCategory?: string;
 }) {
   const analytics = useStoreAnalytics();
+  const router = useRouter();
   const params = useSearchParams();
   const [query, setQuery] = useState(params.get("q") ?? "");
-  const [category, setCategory] = useState(params.get("categoria") ?? "");
+  const [category, setCategory] = useState(fixedCategory ?? params.get("categoria") ?? "");
   const [sort, setSort] = useState("featured");
   useEffect(() => {
     setQuery(params.get("q") ?? "");
-    setCategory(params.get("categoria") ?? "");
+    setCategory(fixedCategory ?? params.get("categoria") ?? "");
     setPage(1);
-  }, [params]);
+  }, [params, fixedCategory]);
   const [page, setPage] = useState(1);
   const categories = [...new Set(products.map((p) => p.category))];
   const filtered = products.filter(
@@ -592,10 +601,12 @@ function Catalog({
   }, [analytics, listed, query, filtered.length]);
   return (
     <>
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-4">
         <h1 className={`${styles.title} !mb-0`}>{title}</h1>
         <p className={styles.muted}>{filtered.length} produtos</p>
       </div>
+      <p className={`${styles.muted} mb-5 max-w-3xl leading-6`}>{description}</p>
+      <nav className="mb-5 flex flex-wrap gap-x-4 gap-y-2 text-sm" aria-label="Explorar categorias"><Link href={`${base}/catalogo`}>Todos os produtos</Link>{categories.map(name => <Link key={name} href={commerceCategoryPath(base, name)} className="underline underline-offset-4" aria-current={name === fixedCategory ? "page" : undefined}>{name}</Link>)}</nav>
       <div className={styles.catalogToolbar}>
         <label className="relative">
           <span className="sr-only">Pesquisar produtos</span>
@@ -612,6 +623,7 @@ function Catalog({
           aria-label="Categoria"
           value={category}
           onChange={(e) => {
+            if (fixedCategory) { router.push(e.target.value ? commerceCategoryPath(base, e.target.value) : `${base}/catalogo`); return; }
             setCategory(e.target.value);
             setPage(1);
           }}
@@ -812,7 +824,7 @@ function ProductDetail({
         />
         <section className="min-w-0">
           <p className="mb-3 text-sm text-zinc-500">{product.category}</p>
-          <h1 className={styles.title}>{product.name}</h1>
+          <h1 className={styles.title}>{commerceProductHeading(product)}</h1>
           <p className="whitespace-pre-wrap text-zinc-600">
             {product.description}
           </p>

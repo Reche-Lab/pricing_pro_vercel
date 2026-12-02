@@ -69,7 +69,7 @@ describe("storefront merchandising", () => {
     const featured = screen.getByRole("region", { name: "Encontre o seu próximo favorito" });
     expect(categories.compareDocumentPosition(featured) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(featured.compareDocumentPosition(screen.getByText("Você aprova primeiro")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Bottons" })).toHaveAttribute("href", "/commerce/ground-shop/preview/catalogo?categoria=Bottons");
+    expect(screen.getByRole("link", { name: "Bottons" })).toHaveAttribute("href", "/commerce/ground-shop/preview/categoria/Bottons");
     expect(categories.querySelector("img")).toHaveAttribute("width", "140");
     expect(categories.querySelector("img")).toHaveAttribute("height", "140");
   });

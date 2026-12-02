@@ -416,6 +416,13 @@ export function CommerceAdmin({
                 />
               </label>
             </section>
+            <details className="border-t border-zinc-800 pt-4">
+              <summary className="min-h-11 cursor-pointer text-sm font-medium">Títulos e descrições para buscas</summary>
+              <div className="grid min-w-0 gap-4 py-4 sm:grid-cols-2">
+                {([{ key: "homeHeading", label: "Título principal da página inicial", max: 100 }, { key: "catalogHeading", label: "Título principal do catálogo", max: 100 }, { key: "homeDescription", label: "Descrição da página inicial", max: 500 }, { key: "catalogDescription", label: "Descrição do catálogo", max: 500 }] as const).map(item => <label key={item.key} className="grid min-w-0 content-start gap-2 text-sm">{item.label}{item.max === 100 ? <input className={field} value={settings.seo?.[item.key] ?? ""} maxLength={item.max} placeholder="Usar o texto padrão da loja" onChange={event => updateSetting("seo", { ...settings.seo, [item.key]: event.target.value })}/> : <textarea className={field} rows={3} value={settings.seo?.[item.key] ?? ""} maxLength={item.max} placeholder="Usar a descrição padrão da loja" onChange={event => updateSetting("seo", { ...settings.seo, [item.key]: event.target.value })}/>}</label>)}
+              </div>
+              <p className="pb-4 text-xs leading-5 text-zinc-400">Os textos aparecem na loja e nos metadados de busca. Deixe em branco para usar o padrão. Salve a loja e o catálogo para aplicar.</p>
+            </details>
             <StoreBannersEditor
               banners={settings.banners ?? []}
               onChange={(banners) => updateSetting("banners", banners)}

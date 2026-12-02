@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe("discoverable real price conditions", () => {
   it("describes progressive discounts without advertising a conditional starting unit price", () => {
     const metadata = storeProductMetadata("shop", product, settings, true);
-    expect(metadata.title).toEqual({ absolute: "Botton - 3,5 cm com desconto por quantidade | Ground Shop" });
+    expect(metadata.title).toEqual({ absolute: "Botton - 3,5 cm personalizado com desconto por quantidade | Ground Shop" });
     expect(metadata.description).toContain("Desconto progressivo por quantidade");
     expect(metadata.description).toContain("dependendo da quantidade selecionada");
     expect(metadata.description).toContain("quantidade de uma mesma arte");

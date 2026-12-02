@@ -6,13 +6,15 @@ import { commerceProductPath, type CommerceProductLink } from "@/domain/commerce
 import { blogPath, storeBlogEnabled } from "@/domain/commerce/blog";
 import { groundShopArticles } from "@/content/ground-shop-blog";
 import type { PublicBlog } from "@/domain/commerce/blog-settings";
+import { commerceCategoryNames, commerceCategoryPath } from "@/domain/commerce/store-content";
 
-export function commerceSitemapEntries(slug: string, products: (CommerceProductLink | string)[], origin = commerceSiteOrigin(), library?: { campaigns: string[] }, blog?: PublicBlog): MetadataRoute.Sitemap {
+export function commerceSitemapEntries(slug: string, products: ((CommerceProductLink & { category?: string }) | string)[], origin = commerceSiteOrigin(), library?: { campaigns: string[] }, blog?: PublicBlog): MetadataRoute.Sitemap {
   const base = commerceStoreUrl(slug, origin);
   const articles = blog ? blog.settings.enabled ? blog.articles : [] : storeBlogEnabled(slug) ? groundShopArticles : [];
   const latest = articles.reduce((value, article) => Date.parse(article.updated) > Date.parse(value) ? article.updated : value, blog?.updated ?? articles[0]?.updated ?? "1970-01-01T00:00:00Z");
   return [
     { url: base }, { url: `${base}/catalogo` },
+    ...commerceCategoryNames(products.filter((product): product is CommerceProductLink & { category?: string } => typeof product !== "string")).map(category => ({ url: commerceCategoryPath(base, category) })),
     ...(articles.length ? [{ url: blogPath(base), lastModified: latest }, ...articles.map(article => ({ url: blogPath(base, article.slug), lastModified: article.updated }))] : []),
     ...(library ? [{ url: `${base}/artes` }, { url: `${base}/campanhas` }, ...library.campaigns.map(campaign => ({ url: `${base}/campanhas/${encodeURIComponent(campaign)}` }))] : []),
     ...storeInstitutionalPages(slug).map(page => ({ url: `${base}/${page.slug}`, lastModified: INSTITUTIONAL_UPDATED })),

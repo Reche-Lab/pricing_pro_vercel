@@ -65,10 +65,10 @@ export function LibraryGallery({
     ...(productId ? { product: productId } : {}),
     ...(requestedArt ? { artwork: requestedArt } : {}),
   }).toString();
-  const { data, error, loading } = useCommerceLibrary(
+  const { data, error, loading, reload } = useCommerceLibrary(
     libraryApi(slug, preview),
     query,
-    initial,
+    !productId && !initialCategoryId && !initialArtworkId ? initial : undefined,
   );
   const api = libraryApi(slug, preview);
   return (
@@ -143,9 +143,11 @@ export function LibraryGallery({
       ) : null}
       {error ? (
         <p role="alert" className={styles.error}>
-          {error}
+          {data ? "Não foi possível atualizar as artes. Mantivemos os resultados já carregados." : error}
+          {" "}<button type="button" className="underline" onClick={reload}>Tentar novamente</button>
         </p>
-      ) : (
+      ) : null}
+      {!error || data ? (
         <div className={styles.grid} aria-busy={loading}>
           {data?.artworks.map((art) => (
             <article key={art.id} className={styles.card}>
@@ -176,7 +178,7 @@ export function LibraryGallery({
             </article>
           ))}
         </div>
-      )}
+      ) : null}
       {!loading && !error && !data?.total ? (
         <div className={styles.empty}>
           <Images size={32} />

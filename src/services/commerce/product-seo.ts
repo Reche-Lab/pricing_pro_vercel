@@ -6,6 +6,7 @@ import { commerceStoreUrl } from "@/domain/commerce/domains";
 import { commerceSiteOrigin, storePageMetadata } from "./store-seo";
 import { quantityPriceDescription, quantitySelection, publicPriceMoney } from "@/domain/commerce/quantity-pricing";
 import { commerceMerchantSchema } from "@/domain/commerce/merchant";
+import { commerceProductHeading } from "@/domain/commerce/store-content";
 
 type Product = ReturnType<typeof publicCommerceProduct>;
 function productSeo(slug: string, product: Product, settings: StoreSettings, origin: string) {
@@ -18,7 +19,7 @@ function productSeo(slug: string, product: Product, settings: StoreSettings, ori
 
 export function storeProductMetadata(slug: string, product: Product, settings: StoreSettings, published: boolean, origin = commerceSiteOrigin()): Metadata {
   const { url, description, images } = productSeo(slug, product, settings, origin);
-  const title = `${product.name}${(product.quantityPricing?.bestPrice.discountPercent ?? 0) > 0 ? " com desconto por quantidade" : ""} | ${settings.name}`;
+  const title = `${commerceProductHeading(product)}${(product.quantityPricing?.bestPrice.discountPercent ?? 0) > 0 ? " com desconto por quantidade" : ""} | ${settings.name}`;
   return {
     ...storePageMetadata(slug, ["produto", product.slug || product.id], settings, published, origin),
     title: { absolute: title }, description, alternates: { canonical: url },
@@ -38,7 +39,7 @@ export function storeProductStructuredData(slug: string, product: Product, setti
   return {
     "@context": "https://schema.org",
     "@graph": [
-      { "@type": "Product", "@id": `${url}#product`, url, name: product.name, description, category: product.category,
+      { "@type": "Product", "@id": `${url}#product`, url, name: commerceProductHeading(product), description, category: product.category,
         ...(images.length ? { image: images } : {}),
         ...(configured?.brand ? { brand: { "@type": "Brand", name: configured.brand } } : {}),
         ...(configured?.gtin ? { gtin: configured.gtin } : {}), ...(configured?.mpn ? { mpn: configured.mpn } : {}),

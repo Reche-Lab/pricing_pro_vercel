@@ -4,6 +4,8 @@ import { INSTITUTIONAL_UPDATED, storeInstitutionalPage } from "@/domain/commerce
 import { commerceStoreUrl } from "@/domain/commerce/domains";
 import { purchaseConditionsPage } from "@/domain/commerce/purchase-conditions";
 import { storeBrandMetadata } from "./store-branding";
+import { storeHomeContent, storeCategoryContent, commerceCategoryPath, commerceProductHeading } from "@/domain/commerce/store-content";
+import { commerceProductPath } from "@/domain/commerce/product-urls";
 
 export function commerceSiteOrigin(appUrl = process.env.APP_URL || "https://liaflow-calcula.vercel.app") {
   const url = new URL(appUrl);
@@ -14,8 +16,10 @@ export function commerceSiteOrigin(appUrl = process.env.APP_URL || "https://liaf
 export function storePageMetadata(slug: string, path: string[], settings: StoreSettings, published: boolean, origin = commerceSiteOrigin()): Metadata {
   const page = storeInstitutionalPage(slug, path) ?? (path.length === 1 && path[0] === "condicoes" ? purchaseConditionsPage(slug, settings) : undefined);
   const url = `${commerceStoreUrl(slug, origin)}${path.length ? `/${path.map(encodeURIComponent).join("/")}` : ""}`;
-  const title = page ? `${page.title} | ${settings.name}` : settings.name;
-  const description = page?.description ?? settings.description;
+  const home = storeHomeContent(slug, settings);
+  const heading = path.length === 0 ? home.heading : path[0] === "catalogo" ? home.catalogHeading : settings.name;
+  const title = page ? `${page.title} | ${settings.name}` : heading === settings.name ? settings.name : `${heading} | ${settings.name}`;
+  const description = page?.description ?? (path.length === 0 ? home.description : path[0] === "catalogo" ? home.catalogDescription : settings.description);
   const image = settings.bannerUrl || settings.logoUrl;
   const images = image ? [{ url: image, alt: settings.name }] : [];
   const index = published && (path.length === 0 || path[0] === "produto" || path[0] === "catalogo" || Boolean(page));
@@ -30,6 +34,24 @@ export function storePageMetadata(slug: string, path: string[], settings: StoreS
     twitter: { card: image ? "summary_large_image" : "summary", title, description, images: images.map(item => item.url) },
     robots: { index, follow: true },
   };
+}
+
+export function storeCategoryMetadata(slug: string, category: string, settings: StoreSettings, published: boolean, origin = commerceSiteOrigin()): Metadata {
+  const base = storePageMetadata(slug, ["catalogo"], settings, published, origin), copy = storeCategoryContent(slug, category);
+  const url = commerceCategoryPath(commerceStoreUrl(slug, origin), category), title = `${copy.heading} | ${settings.name}`;
+  return { ...base, title: { absolute: title }, description: copy.description, alternates: { canonical: url },
+    openGraph: { ...base.openGraph, title, description: copy.description, url }, twitter: { ...base.twitter, title, description: copy.description } };
+}
+
+export function storeCatalogStructuredData(slug: string, settings: StoreSettings, products: readonly { id: string; slug?: string; name: string; personalized: boolean }[], category?: string, origin = commerceSiteOrigin()) {
+  const base = commerceStoreUrl(slug, origin), url = category ? commerceCategoryPath(base, category) : `${base}/catalogo`;
+  const home = storeHomeContent(slug, settings);
+  const copy = category ? storeCategoryContent(slug, category) : { heading: home.catalogHeading, description: home.catalogDescription };
+  return { "@context": "https://schema.org", "@graph": [
+    { "@type": "CollectionPage", "@id": `${url}#webpage`, url, name: copy.heading, description: copy.description, inLanguage: "pt-BR", mainEntity: { "@id": `${url}#products` } },
+    { "@type": "ItemList", "@id": `${url}#products`, numberOfItems: products.length, itemListElement: products.slice(0, 12).map((product, index) => ({ "@type": "ListItem", position: index + 1, name: commerceProductHeading(product), url: commerceProductPath(base, product) })) },
+    { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: settings.name, item: base }, { "@type": "ListItem", position: 2, name: "Produtos", item: `${base}/catalogo` }, ...(category ? [{ "@type": "ListItem", position: 3, name: copy.heading, item: url }] : [])] },
+  ] };
 }
 
 export function institutionalStructuredData(slug: string, pageSlug: string, settings: StoreSettings, origin = commerceSiteOrigin()) {

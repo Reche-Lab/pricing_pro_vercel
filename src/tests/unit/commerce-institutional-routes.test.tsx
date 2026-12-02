@@ -17,7 +17,7 @@ vi.mock("@/repositories/commerce", () => ({ commerceProducts: vi.fn(), getCommer
 vi.mock("@/services/commerce/preview", () => ({ requireCommercePreview: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("@/repositories/commerce-blog", () => ({ readPublicBlog: vi.fn() }));
-vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); }, redirect: () => { throw new Error("REDIRECT"); } }));
+vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); }, redirect: () => { throw new Error("REDIRECT"); }, permanentRedirect: (url: string) => { throw new Error(`PERMANENT_REDIRECT:${url}`); } }));
 vi.mock("@/components/commerce/Storefront", () => ({ Storefront: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 const settings = storeSettingsSchema.parse({ name: "Ground Shop", description: "Loja", logoUrl: "", bannerUrl: "", accent: "#047857", contactEmail: "loja@example.test", contactPhone: "", pickupEnabled: false, pickupAddress: "", deliveryEnabled: false, deliveryCents: 0, deliveryDescription: "", terms: "Condições" });
@@ -32,6 +32,18 @@ function setup(slug = "ground-shop") {
   return store;
 }
 describe("institutional storefront routes", () => {
+  it("serves only existing categories, exposes matching collection schema and redirects old category filters", async () => {
+    setup();
+    vi.mocked(commerceProducts).mockResolvedValue([{ id: "one", slug: "botton", name: "Botton", category: "Botton", personalized: true }, { id: "two", slug: "mirror", name: "Espelho", category: "Espelho", personalized: true }] as never);
+    const params = Promise.resolve({ slug: "ground-shop", path: ["categoria", "Botton"] });
+    const html = renderToStaticMarkup(await StorePage({ params }));
+    expect(html).toContain("CollectionPage"); expect(html).toContain("Bottons personalizados"); expect(html).not.toContain("/produto/mirror");
+    expect((await generateMetadata({ params })).alternates?.canonical).toBe("https://shop.example.test/loja/ground-shop/categoria/Botton");
+    await expect(StorePage({ params: Promise.resolve({ slug: "ground-shop", path: ["categoria", "missing"] }) })).rejects.toThrow("NOT_FOUND");
+    await expect(StorePage({ params: Promise.resolve({ slug: "ground-shop", path: ["catalogo"] }), searchParams: Promise.resolve({ categoria: "Botton", utm_source: "newsletter" }) })).rejects.toThrow("PERMANENT_REDIRECT:/loja/ground-shop/categoria/Botton?utm_source=newsletter");
+    expect((await generateMetadata({ params, searchParams: Promise.resolve({ q: "search" }) })).robots).toMatchObject({ index: false });
+    expect((await generateMetadata({ params: Promise.resolve({ slug: "ground-shop", path: ["catalogo"] }), searchParams: Promise.resolve({ q: "search" }) })).robots).toMatchObject({ index: false });
+  });
   it("uses tenant edits in public HTML, metadata and sitemap and hides withdrawn posts", async () => {
     setup();
     const article = { ...groundShopArticles[0], title: "Título editado no painel", image: "https://media.test/nova.webp", intro: "Introdução revisada no painel." };

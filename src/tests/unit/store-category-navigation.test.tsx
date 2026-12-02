@@ -68,7 +68,7 @@ describe("store category navigation", () => {
     expect(within(panel).queryByText("Espelho personalizado")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Espelhos & presentes" }));
     expect(screen.queryByRole("region", { name: "Produtos de Bottons" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver categoria completa" })).toHaveAttribute("href", "/loja/ground-shop/catalogo?categoria=Espelhos%20%26%20presentes");
+    expect(screen.getByRole("link", { name: "Ver categoria completa" })).toHaveAttribute("href", "/loja/ground-shop/categoria/Espelhos%20%26%20presentes");
     fireEvent.click(screen.getByRole("button", { name: "Espelhos & presentes" }));
     expect(screen.queryByRole("region")).not.toBeInTheDocument();
   });
