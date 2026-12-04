@@ -23,6 +23,7 @@ import { readPublicBlog } from "@/repositories/commerce-blog";
 import { blogCard } from "@/domain/commerce/blog";
 import { StoreBlog, StoreBlogTeaser } from "@/components/commerce/blog/StoreBlog";
 import { storeBlogMetadata, storeBlogStructuredData } from "@/services/commerce/blog-seo";
+import { storeLegacyDestination, storeLegacyRedirectUrl, storeLegacyTargetAvailable } from "@/domain/commerce/legacy-urls";
 export const dynamic = "force-dynamic";
 const loadStore = cache(getCommerceStore);
 const loadBlog = cache(readPublicBlog);
@@ -70,6 +71,16 @@ export default async function StorePage({ params, searchParams }: Props) {
   const store = await loadStore(slug, true);
   if (!store) notFound();
   const customDomain = commerceHostSlug((await headers()).get("host")) === slug;
+  const legacy = storeLegacyDestination(slug, path);
+  if (legacy) {
+    const products = ["product", "category"].includes(legacy.kind) ? await loadProducts(store.tenant_id) : [];
+    const needsLibrary = legacy.kind === "campaign" || legacy.kind === "page" && legacy.reference === "campanhas";
+    const library = needsLibrary && store.art_library_enabled && store.status === "published"
+      ? await loadLibrary(store.tenant_id, legacy.kind === "campaign" ? legacy.reference : undefined)
+      : undefined;
+    if (!storeLegacyTargetAvailable(legacy, { products, campaigns: library?.campaigns ?? [] })) notFound();
+    permanentRedirect(storeLegacyRedirectUrl(customDomain ? "" : `/loja/${slug}`, legacy, await searchParams ?? {}));
+  }
   const blog = await loadBlog(store.tenant_id, slug, store.settings.name);
   const hasBlog = blog.settings.enabled && blog.articles.length > 0;
   const blogArticle = path.length === 2 && path[0] === "blog" ? blog.articles.find(a => a.slug === path[1]) : undefined;

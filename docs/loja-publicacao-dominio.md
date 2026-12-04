@@ -164,6 +164,96 @@ No domínio comercial, APIs de outros tenants e o painel administrativo não sã
 expostos; mutações exigem mesma origem e o slug correto. A prévia continua privada
 na URL do painel. Não habilite o mapeamento antes de validar propriedade e DNS.
 
+## Migração SEO da Nuvemshop Ground Shop
+
+O mapa auditado em `src/domain/commerce/legacy-urls.ts` trata somente o tenant
+`ground-shop`, na rota pública da loja. As URLs antigas conhecidas recebem
+redirecionamento permanente **308** para produtos, categorias, campanhas e páginas
+institucionais equivalentes. Não há migration, nova variável ou alteração de DNS.
+O host principal/www continua sendo definido por `COMMERCE_CUSTOM_DOMAINS`.
+O painel e os demais tenants não herdam esse mapa.
+
+Exemplos:
+
+| Caminho antigo | Destino atual |
+|---|---|
+| `/produtos/botton-35mm-personalizado/` | `/produto/botton-3-5-cm` |
+| `/bottons-personalizados/` | `/categoria/Botton` |
+| `/produtos/` | `/catalogo` |
+| `/termosdeuso/` | `/termos-de-uso` |
+| `/outubro-rosa-e-novembro-azul/outubro-rosa/` | `/campanhas/outubro-rosa` |
+
+O destino é conferido no catálogo público do próprio tenant a cada requisição.
+Produto inativo/retirado ou categoria sem produtos não recebe redirect. Campanhas
+precisam estar publicadas, disponíveis na biblioteca pública e dentro da vigência;
+a biblioteca também precisa estar habilitada e a loja publicada. A categoria antiga
+de Outubro Rosa/Novembro Azul aponta para o índice de campanhas somente enquanto
+esse índice tiver campanhas públicas. Não se criam produtos, artes ou compras para
+atender a uma URL antiga.
+
+Parâmetros de variantes e quantidades da Nuvemshop, seleções antigas de arte,
+contatos e parâmetros de ação/retorno são descartados. Somente UTM e identificadores
+de campanhas publicitárias conhecidos são preservados, com tamanho limitado e sem
+caracteres de controle. O comprador seleciona novamente quantidade, arte e condições;
+um pacote antigo não congela seu preço na loja atual. URLs atuais com seleção de
+arte e a jornada normal de compra não são alteradas por esse tratamento.
+
+### Cobertura das exportações de 4 de dezembro de 2026
+
+Comparação offline com o sitemap público consultado durante a implementação:
+
+| Exportação | Entradas | Com redirect no mapa | URL atual | Arquivos técnicos | Revisão/sem equivalente |
+|---|---:|---:|---:|---:|---:|
+| 404 (`Tabela.csv`) | 140 | 96 | 1 | 0 | 43 |
+| Soft 404 (`Tabela(1).csv`) | 9 | 0 | 0 | 0 | 9 |
+| Rastreada, não indexada (`Tabela(2).csv`) | 206 | 138 | 1 | 24 | 43 |
+| Cópia sem canônica (`Tabela(3).csv`) | 3 | 2 | 0 | 0 | 1 |
+| Google escolheu outra canônica (`Tabela(4).csv`) | 15 | 13 | 0 | 0 | 2 |
+
+São contagens de linhas dos arquivos, não de pessoas nem necessariamente de URLs
+distintas entre exportações. Os 249 redirects candidatos tinham destinos presentes
+no sitemap consultado; a rota continua verificando sua disponibilidade real.
+O `/blog/` já resolvia para o blog atual. O artigo
+`/blog/historia-bottons-pequenos-objetos-grandes-mensagens` estava acessível com HTML,
+canônica própria, indexação permitida e dados estruturados de artigo. Sua inclusão
+nos resultados depende do Google, não de um redirect ou de criar outra cópia.
+
+Continuam deliberadamente sem redirect automático:
+
+- Ímãs de 3,5 cm: o catálogo consultado só publicava o ímã de 5,5 cm. Não substituir tamanho.
+- Chaveiros genéricos/dupla face antigos: há versões com aro preto, branco e uma face; os IDs antigos de variante não comprovam a equivalência.
+- Produtos sem tamanho/modelo inequívoco, como `/produtos/abridorcomima` e `/produtos/imascomfoto`.
+- Artes e temas antigos não publicados atualmente: CIPA, brigada, bandeiras, religiosos, Congresso 2025, autismo, casamento e outros. Recuperar a campanha/arte antes de definir um equivalente.
+- O artigo antigo de aniversário de 15 anos: recuperar seu texto ou definir substituto editorial realmente equivalente, sem encaminhar para outro artigo apenas por tratar de bottons.
+- Rotas técnicas da plataforma anterior, como `/stats/record_visit`, `/stats/web_vitals`, `/fb-capi` e `/cdn-cgi/l/email-protection`.
+
+Esses endereços mantêm 404. Os nove exemplos antes classificados como soft 404 já
+retornavam 404 verdadeiro na consulta pública realizada; não se inventa uma página
+válida para eliminá-los do relatório. CSS, favicon e manifesto não precisam ser
+indexados como páginas, mas seus acessos necessários à renderização não são bloqueados.
+O sitemap segue emitindo apenas URLs atuais, sem aliases, variantes antigas ou privadas.
+
+### Auditoria e publicação
+
+`scripts/commerce-legacy-url-audit.mjs` compara CSVs com uma cópia local do sitemap.
+É uma leitura offline: não consulta banco, não usa credenciais nem modifica produção.
+Usa o parser CSV para respeitar campos entre aspas, vírgulas e quebras de linha dos
+arquivos do Search Console. Sem `--summary`, também lista a decisão por caminho.
+
+```bash
+node scripts/commerce-legacy-url-audit.mjs --summary --sitemap /tmp/groundshop-sitemap.xml "/caminho/Tabela.csv"
+```
+
+1. Faça deploy do código. Não é preciso mudar os cadastros ou as canônicas atuais.
+2. Confira uma URL antiga de cada família e seu destino final. A versão www e a barra final podem passar pela normalização existente antes do 308 da migração. O destino não deve apontar novamente para outro alias antigo.
+3. No Search Console, confira o sitemap atual e inspecione os destinos de produtos/categorias e o artigo atual citado acima. Solicite indexação das páginas importantes, não das URLs antigas de redirect ou dos arquivos CSS.
+4. Use **Validar correção** somente para problemas efetivamente corrigidos. URLs antigas redirecionadas deixam de ser 404 e podem aparecer como **Página com redirecionamento**, o que é esperado; isso não garante indexação imediata do destino.
+5. Não espere zerar a lista: os endereços sem equivalente continuam 404 legítimos. Reavalie os pendentes quando recuperar artes/produtos e acrescente somente relações confirmadas ao mapa. Se renomear/remover o slug de um destino, revise seu mapeamento; não há aproximação automática por nome ou SKU.
+
+Referências: [migração de URLs](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes),
+[tratamento de 404 e soft 404](https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors)
+e [redirecionamentos permanentes](https://developers.google.com/search/docs/crawling-indexing/301-redirects).
+
 ## Homologação Pendente
 
 - Compra real controlada/teste conforme as regras Mercado Pago, incluindo Pix,
@@ -172,5 +262,5 @@ na URL do painel. Não habilite o mapeamento antes de validar propriedade e DNS.
 - Login por e-mail, armazenamento, artes aprovadas e produção.
 - Conferência comercial/jurídica das condições antes da divulgação.
 - Alteração de DNS e verificação HTTPS do domínio desejado, a cargo do operador.
-- Mapeamento das URLs antigas de produtos/categorias da loja anterior e respectivos
-  redirecionamentos permanentes antes da troca do domínio, para preservar links e SEO.
+- Revisão comercial dos produtos/artes antigos sem equivalente no mapa de migração
+  acima, e acompanhamento dos destinos no Search Console após o deploy.
