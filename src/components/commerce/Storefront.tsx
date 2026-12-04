@@ -69,7 +69,9 @@ import { pendingCartArtworks } from "@/domain/commerce/artwork-readiness";
 import { useQuoteJourney } from "./use-quote-journey";
 import { StoreQuoteJourney } from "./StoreQuoteJourney";
 import { findCommerceProduct } from "@/domain/commerce/product-urls";
-import { commerceCategoryPath, commerceProductHeading, storeCategoryContent, storeHomeContent } from "@/domain/commerce/store-content";
+import { commerceCategoryPath, commerceCategoryLinkLabel, commerceProductHeading, storeCategoryContent, storeHomeContent } from "@/domain/commerce/store-content";
+import { groundShopBotton } from "@/domain/commerce/ground-shop-bottons";
+import { GroundShopBottonsGuide } from "./GroundShopBottonsGuide";
 import { quantitySelection } from "@/domain/commerce/quantity-pricing";
 import { StoreQuantityPricing, StoreProductQuestions } from "./StoreQuantityPricing";
 import { StoreQuoteOverview } from "./StoreQuoteOverview";
@@ -225,7 +227,7 @@ function StorefrontContent({
   }
   const selectedProduct =
     view === "produto" ? findCommerceProduct(products, path[1]) : undefined;
-  const categoryNavigation = (layout: "bar" | "drawer") => <StoreCategoryNavigation products={products} base={base} preview={preview} view={view}
+  const categoryNavigation = (layout: "bar" | "drawer") => <StoreCategoryNavigation products={products} base={base} preview={preview} view={view} storeSlug={slug}
     blogEnabled={blogEnabled} blogTitle={blogTitle} blogArticles={blogArticles} activeBlogSlug={view === "blog" ? path[1] : undefined}
     activeCategory={selectedProduct?.category ?? categoryPage ?? (view === "catalogo" ? searchParams.get("categoria") : null)}
     quoteActive={quoting} libraryEnabled={libraryEnabled} libraryApi={`${api}/library`} navigationKey={`${base}/${path.join("/")}?${searchParams.toString()}`} layout={layout}/>;
@@ -388,9 +390,14 @@ function StorefrontContent({
           <Catalog
             key={categoryPage ?? "catalog"}
             products={products}
+            slug={slug}
+            settings={settings}
+            preview={preview}
+            blogEnabled={blogEnabled}
+            blogArticles={blogArticles}
             base={base}
             title={categoryPage ? storeCategoryContent(slug, categoryPage).heading : storeHomeContent(slug, settings).catalogHeading}
-            description={categoryPage ? storeCategoryContent(slug, categoryPage).description : storeHomeContent(slug, settings).catalogDescription}
+            description={categoryPage ? storeCategoryContent(slug, categoryPage).introduction : storeHomeContent(slug, settings).catalogDescription}
             fixedCategory={categoryPage}
           />
         ) : null}
@@ -551,7 +558,7 @@ function StorefrontContent({
         {!preview && ["carrinho", "checkout", "orcamento", "pedidos"].includes(view) ? <StoreSupportButton api={api} context={{ location: view === "carrinho" ? "cart" : view === "checkout" ? "checkout" : view === "orcamento" ? "quote" : "order", ...(view === "pedidos" && path[1] ? { orderId: path[1] } : {}) }}/> : null}
       </div>
       {view === "home" && editorial ? <div className={styles.wrap}>{editorial}</div> : null}
-      <StoreFooter settings={settings} products={products} base={base} preview={preview} blogEnabled={blogEnabled} blogTitle={blogTitle} libraryEnabled={libraryEnabled} institutionalLinks={institutionalLinks} payments={cart?.payments} view={view}/>
+      <StoreFooter settings={settings} products={products} base={base} storeSlug={slug} preview={preview} blogEnabled={blogEnabled} blogTitle={blogTitle} libraryEnabled={libraryEnabled} institutionalLinks={institutionalLinks} payments={cart?.payments} view={view}/>
       <StoreAnalyticsConsent/>
       {!preview ? <StoreAssistantLauncher api={api} base={base} settings={settings} buyerId={cart?.customer?.id} onCartChanged={refresh} context={{ location: view === "home" ? "home" : view === "produto" ? "product" : view === "carrinho" ? "cart" : view === "checkout" ? "checkout" : view === "orcamento" ? "quote" : view === "pedidos" ? "order" : "other", ...(view === "pedidos" && path[1] ? { orderId: path[1] } : {}) }}/>: null}
     </main>
@@ -559,12 +566,22 @@ function StorefrontContent({
 }
 function Catalog({
   products,
+  slug,
+  settings,
+  preview,
+  blogEnabled,
+  blogArticles = [],
   base,
   title,
   description,
   fixedCategory,
 }: {
   products: Product[];
+  slug: string;
+  settings: StoreSettings;
+  preview: boolean;
+  blogEnabled: boolean;
+  blogArticles?: BlogCard[];
   base: string;
   title: string;
   description: string;
@@ -606,7 +623,7 @@ function Catalog({
         <p className={styles.muted}>{filtered.length} produtos</p>
       </div>
       <p className={`${styles.muted} mb-5 max-w-3xl leading-6`}>{description}</p>
-      <nav className="mb-5 flex flex-wrap gap-x-4 gap-y-2 text-sm" aria-label="Explorar categorias"><Link href={`${base}/catalogo`}>Todos os produtos</Link>{categories.map(name => <Link key={name} href={commerceCategoryPath(base, name)} className="underline underline-offset-4" aria-current={name === fixedCategory ? "page" : undefined}>{name}</Link>)}</nav>
+      <nav className="mb-5 flex flex-wrap gap-x-4 gap-y-2 text-sm" aria-label="Explorar categorias"><Link href={`${base}/catalogo`}>Todos os produtos</Link>{categories.map(name => <Link key={name} href={commerceCategoryPath(base, name)} className="underline underline-offset-4" aria-current={name === fixedCategory ? "page" : undefined}>{commerceCategoryLinkLabel(slug, name)}</Link>)}</nav>
       <div className={styles.catalogToolbar}>
         <label className="relative">
           <span className="sr-only">Pesquisar produtos</span>
@@ -658,6 +675,7 @@ function Catalog({
           Mostrar mais produtos
         </button>
       ) : null}
+      {fixedCategory && !query ? <GroundShopBottonsGuide slug={slug} category={fixedCategory} products={products} settings={settings} base={base} preview={preview} blogEnabled={blogEnabled} blogArticles={blogArticles}/> : null}
     </>
   );
 }
@@ -689,6 +707,7 @@ function ProductDetail({
   quoting?: boolean;
 }) {
   const analytics = useStoreAnalytics(), viewedProduct = useRef(""), internallyViewedProduct = useRef("");
+  const botton = groundShopBotton(slug, product);
   const productSearch = useSearchParams();
   const quantityInput = useRef<HTMLInputElement>(null);
   const quantityQuery = productSearch.getAll("quantidade");
@@ -845,11 +864,12 @@ function ProductDetail({
           media={product.media}
         />
         <section className="min-w-0">
-          <p className="mb-3 text-sm text-zinc-500">{product.category}</p>
-          <h1 className={styles.title}>{commerceProductHeading(product)}</h1>
+          <p className="mb-3 text-sm text-zinc-500">{botton ? <Link href={commerceCategoryPath(base, product.category)} className="underline underline-offset-4">Bottons personalizados</Link> : product.category}</p>
+          <h1 className={styles.title}>{commerceProductHeading(product, slug)}</h1>
           <p className="whitespace-pre-wrap text-zinc-600">
             {product.description}
           </p>
+          {botton ? <p className="mt-3 leading-7" style={{ color: "var(--muted)" }}>{botton.description}</p> : null}
           {product.merchant?.enabled ? <p className="mt-2 text-xs text-zinc-500">Disponível para compra · produção e entrega conforme os prazos do pedido.</p> : null}
           <StoreQuantityPricing product={product} disabled={adding || artworkBusy} onSelect={value => { changePricing(String(value), "1", "quantity_table"); quantityInput.current?.focus({ preventScroll: true }); quantityInput.current?.scrollIntoView?.({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); }}/>
           <div className={`${styles.form} mt-7 sm:grid-cols-2`}>

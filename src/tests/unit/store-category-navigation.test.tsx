@@ -22,6 +22,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("store category navigation", () => {
+  it("uses a descriptive Ground Shop category link without renaming other tenants", () => {
+    const { rerender } = render(<StoreCategoryNavigation {...props} storeSlug="ground-shop"/>);
+    fireEvent.click(screen.getByRole("button", { name: "Bottons" }));
+    expect(screen.getByRole("link", { name: "Ver bottons personalizados" })).toHaveAttribute("href", "/loja/ground-shop/categoria/Bottons");
+    rerender(<StoreCategoryNavigation {...props} storeSlug="another"/>);
+    expect(screen.getByRole("link", { name: "Ver categoria completa" })).toHaveAttribute("href", "/loja/ground-shop/categoria/Bottons");
+  });
   it("opens the blog in the same dropdown pattern without fetching the artwork library", () => {
     render(<StoreCategoryNavigation {...props} blogEnabled blogTitle="Blog Ground Shop" blogArticles={groundShopArticles.map(blogCard)} libraryEnabled libraryApi="/api/store/ground-shop/library" view="blog" activeBlogSlug={groundShopArticles[0].slug}/>);
     const trigger = screen.getByRole("button", { name: "Blog" });

@@ -11,6 +11,7 @@ import { Storefront } from "@/components/commerce/Storefront";
 import { storeRequest } from "@/components/commerce/store-http";
 import { storeSettingsSchema } from "@/domain/commerce/schemas";
 import type { LibraryResult } from "@/domain/commerce/library";
+import { groundShopBottonProducts } from "../fixtures/ground-shop-bottons";
 import { discoveryProduct as product, discoverySettings as settings } from "../fixtures/commerce-discovery";
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
@@ -21,7 +22,8 @@ describe("store content and public crawlability", () => {
   it("uses commercial Ground Shop copy without imposing that business on another tenant", () => {
     expect(storeHomeContent("ground-shop", settings).heading).toBe("Bottons e brindes personalizados");
     expect(storeHomeContent("other", { ...settings, name: "Outra marca" }).heading).toBe("Outra marca");
-    expect(storeCategoryContent("ground-shop", "Botton").description).toContain("broches");
+    expect(storeCategoryContent("ground-shop", "Botton").introduction).toContain("broches");
+    expect(storeCategoryContent("ground-shop", "Botton").title).toBe("Bottons personalizados com sua arte");
     expect(storeCategoryContent("other", "Botton").description).not.toContain("empresas");
     expect(JSON.stringify(storeCategoryContent("ground-shop", "Botton"))).not.toMatch(/PVC|fotográfico|alfinete|2010/);
   });
@@ -65,6 +67,15 @@ describe("store content and public crawlability", () => {
     const html = renderToStaticMarkup(<StoreLibrary slug="ground-shop" base="" products={[]} initial={data} campaignsOnly/>);
     expect(html).toContain('href="/campanhas/outubro-rosa"');
     expect(html).toContain("Uma campanha de conscientização.");
+    expect(storeRequest).not.toHaveBeenCalled();
+  });
+  it("keeps the commercial guide below the initial product grid without depending on cart/login requests", () => {
+    const doc = new DOMParser().parseFromString(renderToStaticMarkup(<Storefront slug="ground-shop" settings={settings} products={groundShopBottonProducts} path={["categoria", "Botton"]} paused={false} basePath=""/>), "text/html");
+    const cards = doc.querySelectorAll("[data-product-card]"), guide = doc.querySelector("[data-bottons-guide]")!;
+    expect(cards).toHaveLength(4);
+    expect(cards[3].compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(doc.querySelectorAll("h1")).toHaveLength(1);
+    expect(doc.querySelector("h1")?.textContent).toBe("Bottons personalizados");
     expect(storeRequest).not.toHaveBeenCalled();
   });
   it("keeps a cart connection failure out of the public catalog", async () => {

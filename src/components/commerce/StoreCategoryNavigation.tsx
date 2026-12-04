@@ -12,16 +12,18 @@ import { storeMoney } from "./store-http";
 import { useMenuLibrary } from "./use-menu-library";
 import { StoreLibraryMenuContent } from "./StoreLibraryMenuContent";
 import styles from "./store.module.css";
+import { commerceCategoryLinkLabel } from "@/domain/commerce/store-content";
 
 type MenuProduct = Pick<ReturnType<typeof publicCommerceProduct>, "id" | "slug" | "name" | "category" | "imageUrl" | "unitCents" | "personalized">;
 type MenuGroup = { key: string; name: string; kind: "products"; items: MenuProduct[] } | { key: string; name: string; kind: "campaigns" } | { key: string; name: string; kind: "blog"; items: BlogCard[] };
 const noArticles: BlogCard[] = [];
 
-export function StoreCategoryNavigation({ products, base, preview, view, activeCategory, libraryEnabled = false, libraryApi = "", navigationKey = "", quoteActive = false, blogEnabled = false, blogArticles = noArticles, blogTitle = "Blog", activeBlogSlug, layout = "bar" }: {
+export function StoreCategoryNavigation({ products, base, preview, view, storeSlug, activeCategory, libraryEnabled = false, libraryApi = "", navigationKey = "", quoteActive = false, blogEnabled = false, blogArticles = noArticles, blogTitle = "Blog", activeBlogSlug, layout = "bar" }: {
   products: MenuProduct[]; base: string; preview: boolean; view: string; activeCategory?: string | null;
   libraryEnabled?: boolean; libraryApi?: string; navigationKey?: string; quoteActive?: boolean;
   blogEnabled?: boolean; blogArticles?: BlogCard[]; blogTitle?: string; activeBlogSlug?: string;
   layout?: "bar" | "drawer";
+  storeSlug?: string;
 }) {
   const categories = useMemo(() => {
     const grouped = new Map<string, MenuProduct[]>();
@@ -108,7 +110,7 @@ export function StoreCategoryNavigation({ products, base, preview, view, activeC
     {selected ? <section ref={panel} id={`${id}-panel-${categories.indexOf(selected)}`} aria-label={selected.kind === "products" ? `Produtos de ${selected.name}` : `${selected.name} da loja`} className={styles.categoryDropdown}>
       <div className={styles.categoryDropdownHeading}>
         <div><h2>{selected.kind === "blog" ? blogTitle : selected.name}</h2><span>{selected.kind === "products" ? `${selected.items.length} ${selected.items.length === 1 ? "produto" : "produtos"}` : selected.kind === "blog" ? `${selected.items.length} ${selected.items.length === 1 ? "artigo" : "artigos"}` : library.data ? `${campaigns.length} ${campaigns.length === 1 ? "campanha" : "campanhas"}` : "Biblioteca da loja"}</span></div>
-        <Link prefetch={false} className={styles.categoryViewAll} href={selected.kind === "products" ? commerceCategoryPath(base, selected.name) : selected.kind === "blog" ? blogPath(base) : `${base}/campanhas`} onClick={() => close()}>{selected.kind === "products" ? "Ver categoria completa" : selected.kind === "blog" ? "Ver todos os artigos" : "Ver todas as campanhas"}<ArrowRight size={15} aria-hidden="true"/></Link>
+        <Link prefetch={false} className={styles.categoryViewAll} href={selected.kind === "products" ? commerceCategoryPath(base, selected.name) : selected.kind === "blog" ? blogPath(base) : `${base}/campanhas`} onClick={() => close()}>{selected.kind === "products" ? commerceCategoryLinkLabel(storeSlug, selected.name) === "Bottons personalizados" ? "Ver bottons personalizados" : "Ver categoria completa" : selected.kind === "blog" ? "Ver todos os artigos" : "Ver todas as campanhas"}<ArrowRight size={15} aria-hidden="true"/></Link>
         <button type="button" aria-label="Fechar categorias" title="Fechar categorias" className={styles.categoryClose} onClick={() => close(true)}><X size={18}/></button>
       </div>
       {selected.kind === "products" ? <div className={styles.categoryProductGrid}>

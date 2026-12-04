@@ -38,7 +38,7 @@ export function storePageMetadata(slug: string, path: string[], settings: StoreS
 
 export function storeCategoryMetadata(slug: string, category: string, settings: StoreSettings, published: boolean, origin = commerceSiteOrigin()): Metadata {
   const base = storePageMetadata(slug, ["catalogo"], settings, published, origin), copy = storeCategoryContent(slug, category);
-  const url = commerceCategoryPath(commerceStoreUrl(slug, origin), category), title = `${copy.heading} | ${settings.name}`;
+  const url = commerceCategoryPath(commerceStoreUrl(slug, origin), category), title = `${copy.title} | ${settings.name}`;
   return { ...base, title: { absolute: title }, description: copy.description, alternates: { canonical: url },
     openGraph: { ...base.openGraph, title, description: copy.description, url }, twitter: { ...base.twitter, title, description: copy.description } };
 }
@@ -49,7 +49,7 @@ export function storeCatalogStructuredData(slug: string, settings: StoreSettings
   const copy = category ? storeCategoryContent(slug, category) : { heading: home.catalogHeading, description: home.catalogDescription };
   return { "@context": "https://schema.org", "@graph": [
     { "@type": "CollectionPage", "@id": `${url}#webpage`, url, name: copy.heading, description: copy.description, inLanguage: "pt-BR", mainEntity: { "@id": `${url}#products` } },
-    { "@type": "ItemList", "@id": `${url}#products`, numberOfItems: products.length, itemListElement: products.slice(0, 12).map((product, index) => ({ "@type": "ListItem", position: index + 1, name: commerceProductHeading(product), url: commerceProductPath(base, product) })) },
+    { "@type": "ItemList", "@id": `${url}#products`, numberOfItems: products.length, itemListElement: products.slice(0, 12).map((product, index) => ({ "@type": "ListItem", position: index + 1, name: commerceProductHeading(product, slug), url: commerceProductPath(base, product) })) },
     { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: settings.name, item: base }, { "@type": "ListItem", position: 2, name: "Produtos", item: `${base}/catalogo` }, ...(category ? [{ "@type": "ListItem", position: 3, name: copy.heading, item: url }] : [])] },
   ] };
 }

@@ -20,6 +20,7 @@ describe("audited Ground Shop migration URLs", () => {
     ["/produtos/botton-25-mm-personalizado", "/produto/botton-2-5-cm"],
     ["/produtos/botton-35mm-personalizado", "/produto/botton-3-5-cm"],
     ["/bottons-personalizados/45mm-bottons-medio-grande-personalizados", "/produto/botton-4-5-cm"],
+    ["/produtos/botton-45mm-personalizado", "/produto/botton-4-5-cm"],
     ["/produtos/botton-55-cm-personalizado", "/produto/botton-5-5-cm"],
     ["/bottons-personalizados", "/categoria/Botton"],
     ["/imas", "/categoria/Im%C3%A3"],
@@ -30,6 +31,11 @@ describe("audited Ground Shop migration URLs", () => {
     const destination = storeLegacyDestination("ground-shop", segments(source))!;
     expect(storeLegacyRedirectUrl("", destination)).toBe(expected);
     expect(storeLegacyTargetAvailable(destination, catalog)).toBe(true);
+  });
+
+  it("recognizes reviewed pathnames with or without a trailing slash, without accepting URL or query injection", () => {
+    expect(storeLegacyDestination("ground-shop", "/produtos/botton-45mm-personalizado/")).toEqual(storeLegacyDestination("ground-shop", ["produtos", "botton-45mm-personalizado"]));
+    for (const path of ["https://evil.test/produtos", "//evil.test/produtos", "/produtos?next=evil", "/produtos//botton-45mm-personalizado", "/produtos%2fbotton-45mm-personalizado"]) expect(storeLegacyDestination("ground-shop", path)).toBeUndefined();
   });
 
   it("has unique sources, no redirect chains, and only current destinations in the sitemap", () => {

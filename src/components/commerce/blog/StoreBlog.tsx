@@ -10,8 +10,10 @@ import { groundShopArticles } from "@/content/ground-shop-blog";
 import { BlogArticleCard,BlogIndex } from "./BlogIndex";
 import { ArticleTools,SaveArticle } from "./BlogInteractions";
 import styles from "./blog.module.css";
+import { commerceCategoryPath } from "@/domain/commerce/store-content";
+import { groundShopBotton } from "@/domain/commerce/ground-shop-bottons";
 
-export function StoreBlog({ base,article,products,preview=false,blog,name="Ground Shop" }: { base: string; article?: BlogArticle; products: ReturnType<typeof publicCommerceProduct>[]; preview?: boolean; blog?: PublicBlog; name?: string }) {
+export function StoreBlog({ base,article,products,preview=false,blog,name="Ground Shop",slug }: { base: string; article?: BlogArticle; products: ReturnType<typeof publicCommerceProduct>[]; preview?: boolean; blog?: PublicBlog; name?: string; slug?: string }) {
   const articles = blog?.articles ?? groundShopArticles;
   const settings = blog?.settings ?? defaultBlogSettings("ground-shop", name);
   const featured = articles.find(a => a.slug === settings.featuredSlug) ?? articles[0];
@@ -40,6 +42,7 @@ export function StoreBlog({ base,article,products,preview=false,blog,name="Groun
     <BlogIndex articles={articles.map(blogCard)} base={base} />
   </div>;
   const matchingProducts=products.filter(product => article.productTerms.some(term => normalizeBlogSearch(product.name).includes(normalizeBlogSearch(term)))).slice(0,3);
+  const bottonCategory = article.productTerms.some(term => /botton|boton/i.test(term)) ? products.find(product => groundShopBotton(slug, product))?.category : undefined;
   const related=articles.filter(a => a.slug!==article.slug).sort((a,b) => Number(b.category===article.category)-Number(a.category===article.category)).slice(0,3);
   return <div className={styles.blog} data-store-blog>
     <nav className={styles.breadcrumb} aria-label="Caminho da página">
@@ -116,7 +119,7 @@ export function StoreBlog({ base,article,products,preview=false,blog,name="Groun
         <h2 id="blog-next">Que tal dar forma à sua ideia?</h2>
         <p>Compare modelos, escolha as quantidades e prepare a arte no seu tempo.</p>
       </div>
-      <div>{matchingProducts.map(product => <Link key={product.id} href={commerceProductPath(base,product)} prefetch={false}>{product.imageUrl? <img src={product.imageUrl} alt="" width={56} height={56} loading="lazy" />:null}<span>{product.name}</span>
+      <div>{bottonCategory ? <Link href={commerceCategoryPath(base, bottonCategory)}>Bottons personalizados<ArrowRight size={16} aria-hidden="true"/></Link> : null}{matchingProducts.map(product => <Link key={product.id} href={commerceProductPath(base,product)} prefetch={false}>{product.imageUrl? <img src={product.imageUrl} alt="" width={56} height={56} loading="lazy" />:null}<span>{product.name}</span>
         <ArrowUpRight size={17} />
       </Link>)}<Link href={`${base}/catalogo`}>Explorar o catálogo<ArrowRight size={16} />
         </Link>{!preview? <Link href={`${base}/orcamento`}>Montar um orçamento<ArrowRight size={16} />

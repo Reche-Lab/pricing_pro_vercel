@@ -1,8 +1,11 @@
 import type { StoreSettings } from "./schemas";
+import { groundShopBotton } from "./ground-shop-bottons";
 
 export const commerceCategoryPath = (base: string, category: string) => `${base}/categoria/${encodeURIComponent(category)}`;
 export const commerceCategoryNames = (products: readonly { category?: string }[]) => [...new Set(products.map(product => product.category).filter((name): name is string => Boolean(name?.trim())))];
-export function commerceProductHeading(product: { name: string; personalized: boolean }) {
+export function commerceProductHeading(product: { name: string; personalized: boolean; slug?: string }, slug?: string) {
+  const botton = groundShopBotton(slug, product);
+  if (botton) return `Botton personalizado ${botton.size}`;
   return product.personalized && !/personalizad[oa]s?/i.test(product.name) ? `${product.name} personalizado` : product.name;
 }
 export function storeHomeContent(slug: string, settings: StoreSettings) {
@@ -26,5 +29,15 @@ export function storeCategoryContent(slug: string, category: string) {
   };
   const aliases: Record<string, string> = { bottons: "botton", botons: "botton", chaveiros: "chaveiro", espelhos: "espelho", imas: "ima", abridores: "abridor" };
   const copy = groundShop ? known[aliases[key] ?? key] : undefined;
-  return { heading: copy?.[0] ?? category, description: copy?.[1] ?? `Conheça os produtos da categoria ${category}. Compare modelos, quantidades e condições de compra no catálogo.` };
+  const bottons = groundShop && (aliases[key] ?? key) === "botton";
+  return {
+    heading: copy?.[0] ?? category,
+    title: bottons ? "Bottons personalizados com sua arte" : copy?.[0] ?? category,
+    description: bottons ? "Escolha bottons personalizados com sua arte, compare tamanhos e descontos por quantidade. Prepare sua imagem ou solicite um orçamento online na Ground Shop." : copy?.[1] ?? `Conheça os produtos da categoria ${category}. Compare modelos, quantidades e condições de compra no catálogo.`,
+    introduction: bottons ? copy![1] : copy?.[1] ?? `Conheça os produtos da categoria ${category}. Compare modelos, quantidades e condições de compra no catálogo.`,
+  };
+}
+
+export function commerceCategoryLinkLabel(slug: string | undefined, category: string) {
+  return slug === "ground-shop" && /^(botton|bottons|botons)$/i.test(category.trim()) ? "Bottons personalizados" : category;
 }

@@ -1,6 +1,6 @@
 import { notFound, permanentRedirect } from "next/navigation";
 import { headers } from "next/headers";
-import { commerceHostSlug } from "@/domain/commerce/domains";
+import { commerceHostSlug, commercePrimaryHost } from "@/domain/commerce/domains";
 import type { Metadata } from "next";
 import {
   commerceProducts,
@@ -79,7 +79,8 @@ export default async function StorePage({ params, searchParams }: Props) {
       ? await loadLibrary(store.tenant_id, legacy.kind === "campaign" ? legacy.reference : undefined)
       : undefined;
     if (!storeLegacyTargetAvailable(legacy, { products, campaigns: library?.campaigns ?? [] })) notFound();
-    permanentRedirect(storeLegacyRedirectUrl(customDomain ? "" : `/loja/${slug}`, legacy, await searchParams ?? {}));
+    const primaryHost = commercePrimaryHost(slug);
+    permanentRedirect(storeLegacyRedirectUrl(primaryHost ? `https://${primaryHost}` : `/loja/${slug}`, legacy, await searchParams ?? {}));
   }
   const blog = await loadBlog(store.tenant_id, slug, store.settings.name);
   const hasBlog = blog.settings.enabled && blog.articles.length > 0;
@@ -141,7 +142,7 @@ export default async function StorePage({ params, searchParams }: Props) {
     >
       {blogPath ? <>
         {store.status === "published" ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(storeBlogStructuredData(slug, store.settings, blogArticle, undefined, blog)) }} /> : null}
-        <StoreBlog base={customDomain ? "" : `/loja/${slug}`} article={blogArticle} products={products} blog={blog} name={store.settings.name}/>
+        <StoreBlog base={customDomain ? "" : `/loja/${slug}`} article={blogArticle} products={products} blog={blog} name={store.settings.name} slug={slug}/>
       </> : institutional ? <>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(institutionalStructuredData(slug, institutional.slug, store.settings)) }} />
         <StoreInstitutionalPage slug={slug} page={institutional} settings={store.settings} basePath={customDomain ? "" : undefined} featuredProduct={products.find(product => Boolean(product.imageUrl))} />

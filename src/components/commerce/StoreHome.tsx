@@ -4,7 +4,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { commerceProductPath } from "@/domain/commerce/product-urls";
-import { commerceCategoryPath, storeHomeContent } from "@/domain/commerce/store-content";
+import { commerceCategoryPath, commerceCategoryLinkLabel, storeHomeContent } from "@/domain/commerce/store-content";
 import {
   ArrowLeft,
   ArrowRight,
@@ -398,7 +398,7 @@ export function StoreHome({
               {categories.map(category => (
                 <Link key={category} href={commerceCategoryPath(base, category)}>
                   <img src={products.find(product => product.category === category)!.imageUrl} alt="" loading="lazy" width={140} height={140} />
-                  <span>{category}</span>
+                  <span>{commerceCategoryLinkLabel(slug, category)}</span>
                 </Link>
               ))}
             </div>

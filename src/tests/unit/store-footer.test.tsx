@@ -11,6 +11,13 @@ const links = [{ slug: "quem-somos", title: "Quem somos" }, { slug: "politica-de
 beforeEach(() => vi.stubGlobal("matchMedia", vi.fn(query => ({ matches: query.includes("min-width"), addEventListener: vi.fn(), removeEventListener: vi.fn() }))));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("store footer", () => {
+  it("links the Ground Shop botton category without changing other tenants", () => {
+    const catalog = [{ ...products[0], category: "Botton" }];
+    const { rerender } = render(<StoreFooter settings={settings} products={catalog} base="" storeSlug="ground-shop"/>);
+    expect(screen.getByRole("link", { name: "Bottons personalizados" })).toHaveAttribute("href", "/categoria/Botton");
+    rerender(<StoreFooter settings={settings} products={catalog} base="/loja/another" storeSlug="another"/>);
+    expect(screen.queryByRole("link", { name: "Bottons personalizados" })).not.toBeInTheDocument();
+  });
   it("uses tenant branding, real catalog images and eligible creation links", () => {
     render(<StoreFooter settings={settings} products={products} base="/loja/tenant-a" libraryEnabled institutionalLinks={links}/>);
     expect(screen.getByRole("img", { name: "Logo Loja do tenant" })).toHaveAttribute("src", settings.logoUrl);

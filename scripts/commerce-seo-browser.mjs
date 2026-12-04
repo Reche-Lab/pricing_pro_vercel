@@ -8,13 +8,16 @@ import postcss from "postcss";
 import tailwind from "tailwindcss";
 
 const root = process.cwd();
-const products = ["Botton", "Espelho", "Chaveiro"].map((category, index) => ({
-  id: `00000000-0000-4000-8000-00000000000${index + 1}`, slug: `produto-${index}`, category, name: `${category} - 3,5 cm`, description: "Produto personalizado.",
-  imageUrl: `/mockups/${["botton-25mm-v1", "espelho-redondo-v1", "botton-25mm-v1"][index]}/base-verso.png`, personalized: true, unitCents: 500, minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, geometry: null, margins: { bleedMm: 2, safeMarginMm: 2 },
-  offer: { originalUnitCents: 500, minimumUnitCents: 300, maxDiscountPercent: 40, discountQuantity: 100 },
+const models = [["Botton", "2,5", "botton-2-5-cm"], ["Botton", "3,5", "botton-3-5-cm"], ["Botton", "4,5", "botton-4-5-cm"], ["Botton", "5,5", "botton-5-5-cm"], ["Espelho", "5,5", "espelho"], ["Chaveiro", "3,5", "chaveiro"]];
+const rows = [1, 10, 100, 1000].map(quantity => ({ quantity, unitCents: quantity < 10 ? 500 : quantity < 100 ? 400 : quantity < 1000 ? 300 : 200, totalCents: quantity * (quantity < 10 ? 500 : quantity < 100 ? 400 : quantity < 1000 ? 300 : 200), savingsCents: quantity * (quantity < 10 ? 0 : quantity < 100 ? 100 : quantity < 1000 ? 200 : 300), discountPercent: quantity < 10 ? 0 : quantity < 100 ? 20 : quantity < 1000 ? 40 : 60 }));
+const products = models.map(([category, size, slug], index) => ({
+  id: `00000000-0000-4000-8000-00000000000${index + 1}`, slug, category, name: `${category} - ${size} cm`, description: "Produto personalizado.",
+  imageUrl: `/mockups/${category === "Espelho" ? "espelho-redondo-v1" : "botton-25mm-v1"}/base-verso.png`, personalized: true, unitCents: 500, minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, geometry: null, margins: { bleedMm: 2, safeMarginMm: 2 },
+  offer: { originalUnitCents: 500, minimumUnitCents: 200, maxDiscountPercent: 60, discountQuantity: 1000 },
+  quantityPricing: { originalUnitCents: 500, mode: "step", minimumPurchase: rows[0], bestPrice: rows.at(-1), rows },
 }));
-const settings = { name: "Ground Shop", description: "Personalizados", logoUrl: "", bannerUrl: "", accent: "#047857", experience: { style: "studio", motion: false }, contactEmail: "loja@example.test", contactPhone: "", pickupEnabled: false, deliveryEnabled: false, deliveryCents: 0, terms: "" };
-const bundle = await build({ stdin: { loader: "tsx", resolveDir: root, contents: `import React from'react';import{createRoot}from'react-dom/client';import{Storefront}from'./src/components/commerce/Storefront';const query=new URLSearchParams(location.search);localStorage.setItem('commerce-theme:ground-shop',query.get('theme')||'light');createRoot(document.getElementById('root')).render(<Storefront slug="ground-shop" basePath="" products={${JSON.stringify(products)}} settings={${JSON.stringify(settings)}} path={query.has('category')?['categoria','Botton']:[]} paused={false}/>);` },
+const settings = { name: "Ground Shop", description: "Personalizados", logoUrl: "", bannerUrl: "", accent: "#047857", experience: { style: "studio", motion: false }, contactEmail: "loja@example.test", contactPhone: "", pickupEnabled: false, carrierEnabled: true, deliveryEnabled: false, deliveryCents: 0, terms: "" };
+const bundle = await build({ stdin: { loader: "tsx", resolveDir: root, contents: `import React from'react';import{createRoot}from'react-dom/client';import{Storefront}from'./src/components/commerce/Storefront';const query=new URLSearchParams(location.search);localStorage.setItem('commerce-theme:ground-shop',query.get('theme')||'light');createRoot(document.getElementById('root')).render(<Storefront slug="ground-shop" basePath="" products={${JSON.stringify(products)}} settings={${JSON.stringify(settings)}} path={location.pathname.startsWith('/produto/')?location.pathname.slice(1).split('/'):query.has('category')?['categoria','Botton']:[]} paused={false}/>);` },
   bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", loader: { ".module.css": "local-css" }, alias: { "@": resolve(root, "src") }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [{ name: "isolated-next", setup(builder) {
     builder.onResolve({ filter: /^next\/(link|navigation|dynamic)$/ }, args => ({ path: args.path, namespace: "fixture" }));
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ loader: "js", resolveDir: root, contents: args.path === "next/link"
@@ -27,7 +30,17 @@ const utility = await postcss([tailwind({ content: ["./src/components/commerce/*
 const assets = new Map(bundle.outputFiles.map(file => [`/${file.path.split("/").at(-1)}`, file.contents]));
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
-  if (path.startsWith("/api/")) { res.setHeader("content-type", "application/json"); if (path.endsWith("/cart")) { res.statusCode = 503; return res.end(JSON.stringify({ error: "Failed to fetch" })); } return res.end(JSON.stringify({ enabled: false })); }
+  if (path.startsWith("/api/")) {
+    res.setHeader("content-type", "application/json");
+    if (path.endsWith("/cart")) { res.statusCode = 503; return res.end(JSON.stringify({ error: "Failed to fetch" })); }
+    if (path.endsWith("/price")) {
+      let body = ""; for await (const chunk of req) body += chunk;
+      const { lines } = JSON.parse(body);
+      const items = lines.map(line => ({ quantity: line.quantity, artworkName: line.artworkName, unitCents: [...rows].reverse().find(row => row.quantity <= line.quantity)?.unitCents ?? 500 }));
+      return res.end(JSON.stringify({ items, totalCents: items.reduce((sum, item) => sum + item.unitCents * item.quantity, 0) }));
+    }
+    return res.end(JSON.stringify({ enabled: false }));
+  }
   if (path === "/utilities.css") { res.setHeader("content-type", "text/css"); return res.end(utility.css); }
   if (assets.has(path)) { res.setHeader("content-type", path.endsWith(".js") ? "text/javascript" : "text/css"); return res.end(assets.get(path)); }
   if (path.startsWith("/mockups/") || path.startsWith("/studio/")) {
@@ -38,22 +51,51 @@ const server = createServer(async (req, res) => {
 await new Promise((done, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", done); });
 const base = `http://127.0.0.1:${server.address().port}`;
 const require = createRequire(import.meta.url), { chromium } = require(process.env.COMMERCE_PLAYWRIGHT_PATH || "playwright");
-let browser;
+let browser, page;
+const errors = [];
 try {
   browser = await chromium.launch({ executablePath: process.env.COMMERCE_BROWSER_EXECUTABLE || undefined, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--renderer-process-limit=1", "--js-flags=--max-old-space-size=128"] });
-  const page = await browser.newPage(), errors = []; page.on("pageerror", error => errors.push(error.message));
+  page = await browser.newPage(); page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-  for (const width of [1440, 390, 320]) for (const theme of ["light", "dark"]) for (const category of [false, true]) {
+  if (!process.argv.includes("--products-only")) for (const width of [1440, 390, 320]) for (const theme of ["light", "dark"]) for (const category of [false, true]) {
     await page.setViewportSize({ width, height: 950 }); await page.goto(`${base}/?theme=${theme}${category ? "&category=1" : ""}`, { waitUntil: "networkidle" });
     assert.match(await page.getByRole("heading", { level: 1 }).textContent(), category ? /Bottons personalizados/ : /Ground Shop.*Bottons e brindes personalizados/);
     assert.equal(await page.getByRole("alert").count(), 0);
     assert.equal(await page.getByText("Failed to fetch", { exact: true }).count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${theme} ${width}: overflow`);
     assert.ok(await page.locator('a[href="/categoria/Botton"]').count() > 0);
-    if (category) assert.equal(await page.locator("[data-product-card]").count(), 1);
+    if (category) {
+      assert.equal(await page.locator("[data-product-card]").count(), 4);
+      const guide = page.locator("[data-bottons-guide]");
+      assert.equal(await guide.getByRole("listitem").count(), 4);
+      for (const image of await guide.locator("img").all()) {
+        await image.scrollIntoViewIfNeeded();
+        await image.evaluate(image => image.decode());
+      }
+      assert.equal(await guide.locator("img").evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0)), true);
+      assert.ok((await guide.boundingBox()).y > (await page.locator("[data-product-card]").last().boundingBox()).y);
+    }
     else assert.equal(await page.getByRole("region", { name: "Estúdio Ground Shop" }).locator("img").evaluateAll(images => images.filter(image => image.alt).every(image => image.complete && image.naturalWidth > 0)), true);
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: `/tmp/commerce-seo-${category ? "category" : "home"}-${theme}-${width}.png`, fullPage: true });
     console.log(`${category ? "Category" : "Home"}: visible commercial heading, public content despite cart failure, category links and no overflow at ${width}px (${theme}).`);
   }
+  for (const [width, theme] of [[1440, "light"], [390, "dark"]]) for (const product of products.slice(0, 4)) {
+    await page.setViewportSize({ width, height: 950 });
+    await page.goto(`${base}/produto/${product.slug}?theme=${theme}`, { waitUntil: "networkidle" });
+    assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), `Botton personalizado ${models.find(model => model[2] === product.slug)[1]} cm`);
+    assert.equal(await page.getByRole("region", { name: "Preços por quantidade", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("region", { name: "Consultar frete do produto", exact: true }).count(), 1);
+    assert.ok(await page.locator('a[href="/categoria/Botton"]').count() > 0);
+    await page.getByText("Ver tabela de preços", { exact: true }).click();
+    assert.equal(await page.getByRole("region", { name: "Tabela de preços por quantidade", exact: true }).isVisible(), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `Product ${product.slug} ${width}: overflow`);
+    await page.screenshot({ path: `/tmp/commerce-seo-${product.slug}-${theme}-${width}.png`, fullPage: true });
+    console.log(`Product ${product.slug}: size heading, price table, delivery form, category navigation and no overflow at ${width}px (${theme}).`);
+  }
   assert.deepEqual(errors, []);
+} catch (error) {
+  console.error("Storefront client errors:", errors);
+  await page?.screenshot({ path: "/tmp/commerce-seo-failure.png", fullPage: true }).catch(() => {});
+  throw error;
 } finally { await browser?.close(); await new Promise(done => server.close(done)); }

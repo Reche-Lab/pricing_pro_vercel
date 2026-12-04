@@ -13,6 +13,7 @@ import { commerceQuantityPricing } from "@/domain/commerce/quantity-pricing";
 import { defaultBlogSettings } from "@/domain/commerce/blog-settings";
 import { readPublicBlog } from "@/repositories/commerce-blog";
 import { readCommerceLibrary } from "@/repositories/commerce-library";
+import { groundShopBottonProducts } from "../fixtures/ground-shop-bottons";
 
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("@/repositories/commerce-blog", () => ({ readPublicBlog: vi.fn() }));
@@ -41,7 +42,7 @@ describe("product page routing and SEO", () => {
     expect(doc.querySelector("main")?.getAttribute("data-has-children")).toBe("false");
     const script = doc.querySelector('script[type="application/ld+json"]')!;
     const structuredProduct = JSON.parse(script.textContent!)["@graph"][0];
-    expect(structuredProduct.name).toBe("Botton - 3,5 cm personalizado");
+    expect(structuredProduct.name).toBe("Botton personalizado 3,5 cm");
     expect(structuredProduct.offers.price).toBe((product.unitCents * product.minQuantity / 100).toFixed(2));
     expect(structuredProduct.offers.priceCurrency).toBe("BRL");
     expect(doc.querySelector("main script")).toBeNull();
@@ -86,13 +87,27 @@ describe("product page routing and SEO", () => {
 describe("legacy storefront redirect route", () => {
   const legacy = (path: string[], query: Record<string, string> = {}, slug = "ground-shop") => ({ params: Promise.resolve({ slug, path }), searchParams: Promise.resolve(query) });
 
+  it.each([
+    ["botton-25-mm-personalizado", "botton-2-5-cm"],
+    ["botton-35mm-personalizado", "botton-3-5-cm"],
+    ["botton-45mm-personalizado", "botton-4-5-cm"],
+    ["botton-55-mm-personalizado", "botton-5-5-cm"],
+  ])("sends the reviewed alias %s directly to the canonical host/product %s", async (source, target) => {
+    vi.stubEnv("COMMERCE_CUSTOM_DOMAINS", '{"groundshop.com.br":"ground-shop","www.groundshop.com.br":"ground-shop"}');
+    vi.mocked(commerceProducts).mockResolvedValue(groundShopBottonProducts as never);
+    for (const host of ["groundshop.com.br", "www.groundshop.com.br", "panel.test"]) {
+      vi.mocked(headers).mockResolvedValue(new Headers({ host }) as never);
+      await expect(StorePage(legacy(["produtos", source], { variant: "old" }))).rejects.toThrow(`308:https://groundshop.com.br/produto/${target}`);
+    }
+  });
+
   it.each([false, true])("uses a permanent redirect to the active product without starting a buyer session (custom domain: %s)", async customDomain => {
     if (customDomain) {
       vi.stubEnv("COMMERCE_CUSTOM_DOMAINS", '{"groundshop.com.br":"ground-shop"}');
       vi.mocked(headers).mockResolvedValue(new Headers({ host: "groundshop.com.br" }) as never);
     }
     const args = legacy(["produtos", "botton-35mm-personalizado"], { variant: "1475015459", utm_source: "google", next: "https://evil.test" });
-    await expect(StorePage(args)).rejects.toThrow(`308:${customDomain ? "" : "/loja/ground-shop"}/produto/botton-3-5-cm?utm_source=google`);
+    await expect(StorePage(args)).rejects.toThrow(`308:${customDomain ? "https://groundshop.com.br" : "/loja/ground-shop"}/produto/botton-3-5-cm?utm_source=google`);
     expect(commerceProducts).toHaveBeenCalledOnce();
     expect(commerceProducts).toHaveBeenCalledWith("tenant-a");
     expect(readPublicBlog).not.toHaveBeenCalled();

@@ -30,6 +30,7 @@ export const groundShopLegacyUrls: readonly { destination: LegacyDestination; so
   {
     destination: { kind: "product", reference: "botton-4-5-cm" },
     sources: [
+      "/produtos/botton-45mm-personalizado",
       "/produtos/botton-45-cm-personalizado",
       "/produtos/botton-45cm-personalizado-com-sua-arte-buttons-butons-botoms-botons-tamanho-grande-escolha-a-quantidade-ov7l3",
       "/bottons-personalizados/45mm-bottons-medio-grande-personalizados",
@@ -70,9 +71,11 @@ export const groundShopLegacyUrls: readonly { destination: LegacyDestination; so
 ];
 
 const destinations = new Map(groundShopLegacyUrls.flatMap(entry => entry.sources.map(source => [source, entry.destination] as const)));
-export function storeLegacyDestination(slug: string, path: readonly string[]): LegacyDestination | undefined {
-  if (slug !== "ground-shop" || path.some(part => /[/\\?#\u0000-\u001f\u007f]/.test(part))) return;
-  return destinations.get(`/${path.join("/")}`);
+export function storeLegacyDestination(slug: string, path: readonly string[] | string): LegacyDestination | undefined {
+  if (typeof path === "string" && (!path.startsWith("/") || path.startsWith("//"))) return;
+  const parts = typeof path === "string" ? path.replace(/\/$/, "").slice(1).split("/") : path;
+  if (slug !== "ground-shop" || parts.some(part => /[/\\?#\u0000-\u001f\u007f]/.test(part))) return;
+  return destinations.get(`/${parts.join("/")}`);
 }
 
 export function storeLegacyTargetAvailable(destination: LegacyDestination, catalog: {

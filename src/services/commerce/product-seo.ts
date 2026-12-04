@@ -7,11 +7,13 @@ import { commerceSiteOrigin, storePageMetadata } from "./store-seo";
 import { quantityPriceDescription, quantitySelection, publicPriceMoney } from "@/domain/commerce/quantity-pricing";
 import { commerceMerchantSchema } from "@/domain/commerce/merchant";
 import { commerceProductHeading } from "@/domain/commerce/store-content";
+import { groundShopBotton } from "@/domain/commerce/ground-shop-bottons";
 
 type Product = ReturnType<typeof publicCommerceProduct>;
 function productSeo(slug: string, product: Product, settings: StoreSettings, origin: string) {
   const base = commerceStoreUrl(slug, origin), url = commerceProductPath(base, product);
-  const description = [quantityPriceDescription(product), product.description.trim() || `${product.name} na ${settings.name}.`].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 500);
+  const botton = groundShopBotton(slug, product);
+  const description = [botton ? `${commerceProductHeading(product, slug)}.` : undefined, quantityPriceDescription(product), botton?.description, product.description.trim() || `${product.name} na ${settings.name}.`].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 500);
   const images = [product.imageUrl, ...(product.media ?? []).filter(media => media.kind === "image").map(media => media.url)]
     .filter(Boolean).map(image => new URL(image, `${base}/`).href);
   return { base, url, description, images: [...new Set(images)] };
@@ -19,7 +21,7 @@ function productSeo(slug: string, product: Product, settings: StoreSettings, ori
 
 export function storeProductMetadata(slug: string, product: Product, settings: StoreSettings, published: boolean, origin = commerceSiteOrigin()): Metadata {
   const { url, description, images } = productSeo(slug, product, settings, origin);
-  const title = `${commerceProductHeading(product)}${(product.quantityPricing?.bestPrice.discountPercent ?? 0) > 0 ? " com desconto por quantidade" : ""} | ${settings.name}`;
+  const title = `${commerceProductHeading(product, slug)}${(product.quantityPricing?.bestPrice.discountPercent ?? 0) > 0 ? " com desconto por quantidade" : ""} | ${settings.name}`;
   return {
     ...storePageMetadata(slug, ["produto", product.slug || product.id], settings, published, origin),
     title: { absolute: title }, description, alternates: { canonical: url },
@@ -39,7 +41,7 @@ export function storeProductStructuredData(slug: string, product: Product, setti
   return {
     "@context": "https://schema.org",
     "@graph": [
-      { "@type": "Product", "@id": `${url}#product`, url, name: commerceProductHeading(product), description, category: product.category,
+      { "@type": "Product", "@id": `${url}#product`, url, name: commerceProductHeading(product, slug), description, category: product.category,
         ...(images.length ? { image: images } : {}),
         ...(configured?.brand ? { brand: { "@type": "Brand", name: configured.brand } } : {}),
         ...(configured?.gtin ? { gtin: configured.gtin } : {}), ...(configured?.mpn ? { mpn: configured.mpn } : {}),
@@ -56,7 +58,8 @@ export function storeProductStructuredData(slug: string, product: Product, setti
       { "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: [
         { "@type": "ListItem", position: 1, name: settings.name, item: base },
         { "@type": "ListItem", position: 2, name: "Produtos", item: `${base}/catalogo` },
-        { "@type": "ListItem", position: 3, name: product.name, item: url },
+        ...(groundShopBotton(slug, product) && product.category ? [{ "@type": "ListItem", position: 3, name: "Bottons personalizados", item: `${base}/categoria/${encodeURIComponent(product.category)}` }] : []),
+        { "@type": "ListItem", position: groundShopBotton(slug, product) && product.category ? 4 : 3, name: groundShopBotton(slug, product) ? commerceProductHeading(product, slug) : product.name, item: url },
       ] },
     ] as const,
   };

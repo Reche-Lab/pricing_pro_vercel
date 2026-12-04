@@ -245,7 +245,7 @@ node scripts/commerce-legacy-url-audit.mjs --summary --sitemap /tmp/groundshop-s
 ```
 
 1. Faça deploy do código. Não é preciso mudar os cadastros ou as canônicas atuais.
-2. Confira uma URL antiga de cada família e seu destino final. A versão www e a barra final podem passar pela normalização existente antes do 308 da migração. O destino não deve apontar novamente para outro alias antigo.
+2. Confira uma URL antiga de cada família e seu destino final. Aliases legados conhecidos agora são resolvidos diretamente para o host principal pela aplicação, após conferir o catálogo. A barra final e uma regra externa de www na Vercel ainda podem acrescentar saltos. O destino não deve apontar novamente para outro alias antigo.
 3. No Search Console, confira o sitemap atual e inspecione os destinos de produtos/categorias e o artigo atual citado acima. Solicite indexação das páginas importantes, não das URLs antigas de redirect ou dos arquivos CSS.
 4. Use **Validar correção** somente para problemas efetivamente corrigidos. URLs antigas redirecionadas deixam de ser 404 e podem aparecer como **Página com redirecionamento**, o que é esperado; isso não garante indexação imediata do destino.
 5. Não espere zerar a lista: os endereços sem equivalente continuam 404 legítimos. Reavalie os pendentes quando recuperar artes/produtos e acrescente somente relações confirmadas ao mapa. Se renomear/remover o slug de um destino, revise seu mapeamento; não há aproximação automática por nome ou SKU.
@@ -253,6 +253,165 @@ node scripts/commerce-legacy-url-audit.mjs --summary --sitemap /tmp/groundshop-s
 Referências: [migração de URLs](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes),
 [tratamento de 404 e soft 404](https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors)
 e [redirecionamentos permanentes](https://developers.google.com/search/docs/crawling-indexing/301-redirects).
+
+## Revisão Orgânica dos Bottons: 4 de Dezembro de 2026
+
+### Avaliação e escopo implementado
+
+A revisão confirmou que a categoria já tinha H1, canonical, permissão de indexação,
+sitemap e HTML inicial. Não foi necessário reconstruir a loja ou alterar as URLs.
+O problema concreto da migração era a ausência do alias de 4,5 cm sem hífen entre
+o número e `mm`. Ele foi acrescentado ao mapa confirmado, sem redirect genérico
+para a home e preservando a conferência de disponibilidade do catálogo.
+
+Somente a Ground Shop recebe os novos textos dos quatro modelos conhecidos:
+
+- Categoria `/categoria/Botton`: title **Bottons personalizados com sua arte | Ground Shop**,
+  H1 **Bottons personalizados**, introdução e guia abaixo da grade, sem deslocar os produtos.
+- Comparação de 2,5/3,5/4,5/5,5 cm com imagens do catálogo publicado, orientação de
+  uso, links aos modelos e quantidade mínima calculada dos produtos disponíveis.
+- Explicações sobre arte, descontos por quantidade/arte, orçamento em PDF e frete
+  por CEP, respeitando as opções de preparação, entrega e retirada da loja.
+- H1, title e descrições próprios para os quatro tamanhos; links HTML da home,
+  menu, rodapé, produtos e artigos relevantes para a categoria. Os artigos
+  relacionados só são oferecidos quando efetivamente disponíveis no blog.
+- Breadcrumb dos quatro produtos inclui a categoria. `Product`/`Offer`, moeda,
+  disponibilidade e preços reais continuam calculados pelas regras existentes:
+  o preço condicionado à quantidade não se torna o preço de uma unidade.
+
+Não foram inventados materiais, avaliações, fotos de pedidos, entrega nacional
+garantida ou prazos. As imagens são as já cadastradas, sem alegar que um mockup é
+uma fotografia real. Não se alteram nomes salvos, slugs, SKUs, preços, carrinho,
+checkout, enquadramento, aprovação ou PDF. Nenhuma migration, variável, DNS,
+configuração externa ou publicação foi executada nesta revisão.
+
+### Auditoria HTTP antes da publicação
+
+Consulta pública por GET em **04/12/2026 às 15h48 (Brasília)**, antes das alterações
+locais. `G` significa `https://groundshop.com.br`; `W`, `https://www.groundshop.com.br`.
+Cada linha mostra os códigos até o último retorno, inclusive o HTTP final.
+
+| URL legada testada em produção | Códigos | Saltos | Destino final observado |
+|---|---|---:|---|
+| G`/produtos/botton-25-mm-personalizado` | 308 → 200 | 1 | G`/produto/botton-2-5-cm` |
+| G`/produtos/botton-25-mm-personalizado/` | 308 → 308 → 200 | 2 | G`/produto/botton-2-5-cm` |
+| W`/produtos/botton-25-mm-personalizado` | 307 → 308 → 200 | 2 | G`/produto/botton-2-5-cm` |
+| W`/produtos/botton-25-mm-personalizado/` | 307 → 308 → 308 → 200 | 3 | G`/produto/botton-2-5-cm` |
+| G`/produtos/botton-35mm-personalizado` | 308 → 200 | 1 | G`/produto/botton-3-5-cm` |
+| G`/produtos/botton-35mm-personalizado/` | 308 → 308 → 200 | 2 | G`/produto/botton-3-5-cm` |
+| W`/produtos/botton-35mm-personalizado` | 307 → 308 → 200 | 2 | G`/produto/botton-3-5-cm` |
+| W`/produtos/botton-35mm-personalizado/` | 307 → 308 → 308 → 200 | 3 | G`/produto/botton-3-5-cm` |
+| G`/produtos/botton-45mm-personalizado` | 404 | 0 | G`/produtos/botton-45mm-personalizado` |
+| G`/produtos/botton-45mm-personalizado/` | 308 → 404 | 1 | G`/produtos/botton-45mm-personalizado` |
+| W`/produtos/botton-45mm-personalizado` | 307 → 404 | 1 | G`/produtos/botton-45mm-personalizado` |
+| W`/produtos/botton-45mm-personalizado/` | 307 → 308 → 404 | 2 | G`/produtos/botton-45mm-personalizado` |
+| G`/produtos/botton-55-mm-personalizado` | 308 → 200 | 1 | G`/produto/botton-5-5-cm` |
+| G`/produtos/botton-55-mm-personalizado/` | 308 → 308 → 200 | 2 | G`/produto/botton-5-5-cm` |
+| W`/produtos/botton-55-mm-personalizado` | 307 → 308 → 200 | 2 | G`/produto/botton-5-5-cm` |
+| W`/produtos/botton-55-mm-personalizado/` | 307 → 308 → 308 → 200 | 3 | G`/produto/botton-5-5-cm` |
+
+### Validação HTTP do código local
+
+Consulta GET ao Next em desenvolvimento em **04/12/2026 às 16h15 (Brasília)**,
+usando apenas leitura de catálogo/blog públicos, sem carrinho, autenticação,
+pagamentos ou gravações. Prefixo `L`: `http://127.0.0.1:3012/loja/ground-shop`.
+O mapeamento de domínios foi desabilitado somente no processo local; não no `.env`.
+
+| URL local testada | Códigos | Saltos | Destino final |
+|---|---|---:|---|
+| L`/produtos/botton-25-mm-personalizado` | 308 → 200 | 1 | L`/produto/botton-2-5-cm` |
+| L`/produtos/botton-25-mm-personalizado/` | 308 → 308 → 200 | 2 | L`/produto/botton-2-5-cm` |
+| L`/produtos/botton-35mm-personalizado` | 308 → 200 | 1 | L`/produto/botton-3-5-cm` |
+| L`/produtos/botton-35mm-personalizado/` | 308 → 308 → 200 | 2 | L`/produto/botton-3-5-cm` |
+| L`/produtos/botton-45mm-personalizado` | 308 → 200 | 1 | L`/produto/botton-4-5-cm` |
+| L`/produtos/botton-45mm-personalizado/` | 308 → 308 → 200 | 2 | L`/produto/botton-4-5-cm` |
+| L`/produtos/botton-55-mm-personalizado` | 308 → 200 | 1 | L`/produto/botton-5-5-cm` |
+| L`/produtos/botton-55-mm-personalizado/` | 308 → 308 → 200 | 2 | L`/produto/botton-5-5-cm` |
+
+Nenhum loop nos oito casos. A normalização padrão de barra final do Next foi
+preservada para não alterar toda a plataforma apenas para economizar um salto.
+Testes de rota/middleware cobrem também host principal, www e URL da plataforma,
+incluindo o destino absoluto final, descarte de parâmetros legados e produtos
+indisponíveis. Isso não substitui a verificação do domínio real após o deploy.
+
+Categoria e quatro produtos locais retornaram 200, um único H1, metadados e dados
+estruturados presentes **no HTML inicial**, canonical próprio e `index, follow`.
+`robots.txt` e sitemap retornaram 200. O sitemap continha 36 URLs atuais, incluindo
+categoria e quatro modelos, sem os aliases antigos. O canonical local usa o
+prefixo local; o domínio público correto é coberto nos testes de metadados.
+
+O script reproduz a consulta sem credenciais, executando apenas GET público:
+
+```bash
+node scripts/commerce-seo-http-audit.mjs --live --output /tmp/groundshop-seo-production.json
+node scripts/commerce-seo-http-audit.mjs --local http://127.0.0.1:3012/loja/ground-shop --output /tmp/groundshop-seo-local.json
+```
+
+### Dependência externa: www na Vercel
+
+O primeiro **307** de www foi observado em produção e ocorre antes da aplicação.
+O código do projeto usa **308**. Em **Vercel → Settings → Domains**, há duas opções:
+
+1. Alterar o redirect externo de www de 307 para **308 permanente**. Mantém um
+   salto adicional antes da resolução da URL antiga, mas deixa de ser temporário.
+2. Para reduzir a cadeia, conectar também www diretamente ao ambiente Production
+   deste mesmo projeto, sem redirect externo. Com ambos os hosts no mapeamento
+   autorizado, a aplicação normaliza URLs atuais e envia aliases antigos
+   diretamente ao destino canônico depois de conferir o catálogo.
+
+Preserve a ordem de `COMMERCE_CUSTOM_DOMAINS` com o domínio sem www primeiro para
+Ground Shop. Não altere o domínio do painel, outros tenants, `APP_URL`, DNS ou
+registros de e-mail por causa desta revisão. Nenhuma dessas configurações foi
+mudada automaticamente. O status real deve ser conferido novamente após o deploy.
+
+### Arquivos e testes
+
+Conteúdo editorial: `src/domain/commerce/ground-shop-bottons.ts`,
+`src/domain/commerce/store-content.ts`, `GroundShopBottonsGuide.tsx` e
+`ground-shop-bottons.module.css`. Integração visual: `Storefront.tsx`, `StoreHome.tsx`,
+`StoreCategoryNavigation.tsx`, `StoreFooter.tsx`, `blog/StoreBlog.tsx` em
+`src/components/commerce/`, além das páginas pública e preview que renderizam o blog.
+Metadados: `src/services/commerce/product-seo.ts` e `store-seo.ts`.
+Roteamento: `src/domain/commerce/domains.ts`, `legacy-urls.ts` e a página pública
+`src/app/loja/[slug]/[[...path]]/page.tsx`.
+
+Os testes focados incluem `ground-shop-bottons-guide`, `commerce-product-routes`,
+`commerce-product-urls`, `commerce-domain-middleware`, `commerce-legacy-urls`,
+`commerce-store-content`, menu/rodapé e a fixture dos quatro bottons. Os scripts
+`commerce-seo-browser.mjs` e `commerce-seo-http-audit.mjs` permitem repetir a
+conferência visual/HTML/HTTP.
+
+Validação final local: **190 testes distintos em 21 arquivos**, executados em dois
+lotes com um worker e limite de heap; TypeScript focado sem diagnósticos, ESLint
+dos arquivos alterados sem erros/avisos e `git diff --check` aprovado. As regressões
+cobrem também carrinho, checkout, frete, preços por quantidade, artes, blog,
+institucionais e PDF de orçamento. Não houve teste de compra real.
+
+Playwright verificou **20 cenários**: home/categoria em 1440/390/320 px nos dois
+temas e quatro produtos em 1440 px claro/390 px escuro. Imagens carregadas,
+conteúdo público preservado mesmo quando a API simulada do carrinho falha,
+grade antes do guia, links e formulários presentes e ausência de overflow
+horizontal. Capturas desktop/mobile também foram inspecionadas visualmente.
+Esses testes de navegador usam catálogo/API simulados; a auditoria HTTP local
+descrita acima usa o catálogo público real somente para leitura.
+
+Não foi executado build completo nesta rodada para evitar o consumo elevado de
+memória já observado nesta máquina. Integrações externas, regras do painel Vercel,
+indexação e rastreamento pós-deploy continuam dependendo da homologação indicada.
+
+### Checklist do Search Console após publicar
+
+1. Repetir a auditoria HTTP em produção e conferir a leitura de
+   `https://groundshop.com.br/sitemap.xml`, sem URLs legadas ou redirecionadas.
+2. Inspecionar `/categoria/Botton` e os quatro `/produto/botton-X-Y-cm` listados
+   acima; executar o teste ao vivo e conferir conteúdo e dados estruturados.
+3. Comparar canonical declarado e canonical selecionado pelo Google. Solicitar
+   indexação dos destinos atuais importantes, não dos aliases redirecionados.
+4. Acompanhar impressões, cliques e posição média de “botton personalizado”,
+   “bottons personalizados” e buscas por tamanho, com filtro das páginas atuais.
+
+HTML válido, 308 e sitemap não comprovam indexação nem garantem posição. Esses
+resultados só podem ser confirmados no Search Console após novo rastreamento.
 
 ## Homologação Pendente
 

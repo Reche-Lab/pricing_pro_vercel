@@ -1,3 +1,5 @@
+import { storeLegacyDestination } from "./legacy-urls";
+
 // Only the platform operator can authorize host-to-tenant bindings, after Vercel/DNS verification.
 export function commerceDomains(raw = process.env.COMMERCE_CUSTOM_DOMAINS || ""): Record<string, string> {
   if (!raw.trim()) return {};
@@ -16,16 +18,21 @@ export function commerceHostSlug(host: string | null, domains = commerceDomains(
   return Object.hasOwn(domains, host.toLowerCase()) ? domains[host.toLowerCase()] : null;
 }
 
+export function commercePrimaryHost(slug: string, domains = commerceDomains()) {
+  return Object.keys(domains).find(host => domains[host] === slug);
+}
+
 export function commerceStoreUrl(slug: string, appUrl = process.env.APP_URL || "http://localhost:3000", domains = commerceDomains()) {
-  const host = Object.keys(domains).find(key => domains[key] === slug);
+  const host = commercePrimaryHost(slug, domains);
   return host ? `https://${host}` : `${new URL(appUrl).origin}/loja/${encodeURIComponent(slug)}`;
 }
 
 export function commerceDomainRoute(host: string | null, path: string, domains = commerceDomains()) {
   const slug = commerceHostSlug(host, domains);
   if (!slug) return null;
-  const primaryHost = Object.keys(domains).find(key => domains[key] === slug)!;
-  if (host?.toLowerCase() !== primaryHost) return { slug, type: "redirect" as const, path, host: primaryHost };
+  const primaryHost = commercePrimaryHost(slug, domains)!;
+  // A known legacy URL is checked against the current catalog before redirecting straight to the primary host.
+  if (host?.toLowerCase() !== primaryHost && !storeLegacyDestination(slug, path)) return { slug, type: "redirect" as const, path, host: primaryHost };
   if (path === "/favicon.ico") return { slug, type: "rewrite" as const, path: `/loja/${slug}/icon.png` };
   if (path === "/site.webmanifest") return { slug, type: "rewrite" as const, path: `/loja/${slug}/site.webmanifest` };
   if (path.startsWith("/_next/") || /^\/(?:mockups\/|brands\/|studio\/)/.test(path)) return { slug, type: "next" as const };
@@ -40,6 +47,7 @@ export function commerceDomainRoute(host: string | null, path: string, domains =
 export function commercePlatformRedirect(path: string, domains = commerceDomains()) {
   const match = path.match(/^\/loja\/([a-z0-9][a-z0-9-]{0,99})(\/.*)?$/);
   if (!match) return null;
-  const host = Object.keys(domains).find(key => domains[key] === match[1]);
+  if (storeLegacyDestination(match[1], match[2] || "/")) return null;
+  const host = commercePrimaryHost(match[1], domains);
   return host ? { host, path: match[2] || "/" } : null;
 }

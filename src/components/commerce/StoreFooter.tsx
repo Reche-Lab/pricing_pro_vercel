@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { commerceProductPath } from "@/domain/commerce/product-urls";
+import { commerceCategoryPath, commerceCategoryLinkLabel } from "@/domain/commerce/store-content";
 import { ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, CreditCard, FileText, Mail, MapPin, MessageCircle, Paintbrush, Phone } from "lucide-react";
 import type { StoreSettings } from "@/domain/commerce/schemas";
 import type { StoreProduct } from "./StoreHome";
@@ -13,6 +14,7 @@ type FooterLink = { href: string; label: string };
 type Payments = { mp_enabled?: boolean; manual_enabled?: boolean; payment_environment?: string };
 type Props = {
   settings: StoreSettings; products: StoreProduct[]; base: string; preview?: boolean;
+  storeSlug?: string;
   libraryEnabled?: boolean; blogEnabled?: boolean; blogTitle?: string; institutionalLinks?: { slug: string; title: string }[];
   payments?: Payments | null; view?: string;
 };
@@ -38,7 +40,7 @@ function phoneLinks(value: string) {
   return /^[1-9]\d{9,14}$/.test(international) ? { tel: `tel:+${international}`, whatsapp: `https://wa.me/${international}` } : null;
 }
 
-export function StoreFooter({ settings, products, base, preview = false, libraryEnabled = false, blogEnabled = false, blogTitle = "Blog e ideias", institutionalLinks = [], payments, view = "home" }: Props) {
+export function StoreFooter({ settings, products, base, storeSlug, preview = false, libraryEnabled = false, blogEnabled = false, blogTitle = "Blog e ideias", institutionalLinks = [], payments, view = "home" }: Props) {
   const [logoFailed, setLogoFailed] = useState(false), [entered, setEntered] = useState(false);
   const footer = useRef<HTMLElement>(null);
   const personalized = products.some(product => product.personalized);
@@ -56,6 +58,7 @@ export function StoreFooter({ settings, products, base, preview = false, library
   }, [canMove]);
   const explore: FooterLink[] = [
     { href: `${base}/catalogo`, label: "Todos os produtos" },
+    ...[...new Set(products.map(product => product.category))].filter(category => commerceCategoryLinkLabel(storeSlug, category) === "Bottons personalizados").map(category => ({ href: commerceCategoryPath(base, category), label: "Bottons personalizados" })),
     ...(blogEnabled ? [{ href: `${base}/blog`, label: blogTitle }] : []),
     ...(libraryEnabled ? [{ href: `${base}/campanhas`, label: "Campanhas" }, { href: `${base}/artes`, label: "Artes prontas" }] : []),
     ...(!preview ? [{ href: `${base}/pedidos`, label: "Acompanhar pedido" }, { href: `${base}/orcamentos`, label: "Meus orçamentos" }] : []),

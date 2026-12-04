@@ -35,19 +35,20 @@ describe("stable tenant-scoped product URLs", () => {
   it("gives each product a unique title, description, social image and canonical URL", () => {
     vi.stubEnv("COMMERCE_CUSTOM_DOMAINS", JSON.stringify({ "groundshop.com.br": "ground-shop" }));
     const metadata = storeProductMetadata("ground-shop", product, settings, true);
-    expect(metadata.title).toEqual({ absolute: "Botton - 3,5 cm personalizado | Ground Shop" });
-    expect(metadata.description).toBe(product.description);
+    expect(metadata.title).toEqual({ absolute: "Botton personalizado 3,5 cm | Ground Shop" });
+    expect(metadata.description).toContain(product.description);
+    expect(metadata.description).toContain("Botton personalizado 3,5 cm");
     expect(metadata.alternates?.canonical).toBe("https://groundshop.com.br/produto/botton-3-5-cm");
-    expect(metadata.openGraph).toMatchObject({ title: "Botton - 3,5 cm personalizado | Ground Shop", images: [{ url: "https://groundshop.com.br/mockups/botton-25mm-v1/base-verso.png", alt: product.name }] });
+    expect(metadata.openGraph).toMatchObject({ title: "Botton personalizado 3,5 cm | Ground Shop", images: [{ url: "https://groundshop.com.br/mockups/botton-25mm-v1/base-verso.png", alt: product.name }] });
     expect(storeProductMetadata("ground-shop", product, settings, false).robots).toMatchObject({ index: false });
   });
   it("publishes accurate product and breadcrumb JSON-LD without invented stock or reviews", () => {
     const data = storeProductStructuredData("ground-shop", product, settings, "https://platform.example.test");
     const item = data["@graph"][0];
-    expect(item).toMatchObject({ "@type": "Product", name: `${product.name} personalizado`, category: "Bottons", offers: { "@type": "Offer", priceSpecification: { price: "5.00" }, priceCurrency: "BRL", eligibleQuantity: { minValue: 1, maxValue: 1 } } });
+    expect(item).toMatchObject({ "@type": "Product", name: "Botton personalizado 3,5 cm", category: "Bottons", offers: { "@type": "Offer", priceSpecification: { price: "5.00" }, priceCurrency: "BRL", eligibleQuantity: { minValue: 1, maxValue: 1 } } });
     expect(item).not.toHaveProperty("aggregateRating");
     expect(item.offers).not.toHaveProperty("availability");
-    expect(data["@graph"][1]).toMatchObject({ "@type": "BreadcrumbList", itemListElement: [{ position: 1 }, { position: 2 }, { position: 3, item: "https://platform.example.test/loja/ground-shop/produto/botton-3-5-cm" }] });
+    expect(data["@graph"][1]).toMatchObject({ "@type": "BreadcrumbList", itemListElement: [{ position: 1 }, { position: 2 }, { position: 3, item: "https://platform.example.test/loja/ground-shop/categoria/Bottons" }, { position: 4, item: "https://platform.example.test/loja/ground-shop/produto/botton-3-5-cm" }] });
     expect(serializeStructuredData(storeProductStructuredData("ground-shop", { ...product, name: "</script><script>" }, settings))).not.toContain("<");
   });
 });

@@ -43,4 +43,15 @@ describe("custom storefront host middleware", () => {
     expect(response.headers.get("x-middleware-request-x-commerce-custom-slug")).toBeNull();
     expect(response.headers.get("x-middleware-rewrite")).toBeNull();
   });
+  it("lets known legacy paths reach the catalog check before redirecting to the canonical product, even through www", async () => {
+    for (const host of ["groundshop.com.br", "www.groundshop.com.br"]) {
+      const response = await middleware(request(host, "/produtos/botton-45mm-personalizado?variant=old&utm_source=google"));
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("x-middleware-rewrite")).toBe(`https://${host}/loja/ground-shop/produtos/botton-45mm-personalizado?variant=old&utm_source=google`);
+    }
+    const platform = await middleware(request("panel.test", "/loja/ground-shop/produtos/botton-45mm-personalizado"));
+    expect(platform.headers.get("location")).toBeNull();
+    expect(platform.headers.get("x-middleware-next")).toBe("1");
+    expect((await middleware(request("www.groundshop.com.br", "/produtos/unknown"))).headers.get("location")).toBe("https://groundshop.com.br/produtos/unknown");
+  });
 });

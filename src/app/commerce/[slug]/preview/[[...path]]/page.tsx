@@ -86,7 +86,7 @@ export default async function CommercePreviewPage({
       editorial={path.length === 0 && blog.articles.length > 0 ? <StoreBlogTeaser base={`/commerce/${slug}/preview`} blog={blog}/> : undefined}
       institutionalLinks={storeInstitutionalPages(slug).map(({ slug, title }) => ({ slug, title }))}
     >
-      {blogRequested ? <StoreBlog base={`/commerce/${slug}/preview`} article={blogArticle} products={products} blog={blog} name={store.settings.name} preview/> : institutional ? <StoreInstitutionalPage slug={slug} page={institutional} settings={store.settings} preview featuredProduct={products.find(product => Boolean(product.imageUrl))} /> : null}
+      {blogRequested ? <StoreBlog base={`/commerce/${slug}/preview`} article={blogArticle} products={products} blog={blog} name={store.settings.name} slug={slug} preview/> : institutional ? <StoreInstitutionalPage slug={slug} page={institutional} settings={store.settings} preview featuredProduct={products.find(product => Boolean(product.imageUrl))} /> : null}
     </Storefront>
   );
 }
