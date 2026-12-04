@@ -1,4 +1,5 @@
 import Link from "next/link";
+import React from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -11,14 +12,23 @@ import {
   Sparkles,
   Truck,
   UserPlus,
-  Users
+  Users,
+  CalendarDays,
+  ChevronDown,
+  Activity,
+  LayoutDashboard,
+  Store
 } from "lucide-react";
 import type { BillingOverview } from "@/repositories/billing";
 import type { DashboardOverview as DashboardOverviewData } from "@/repositories/dashboard";
+import type { DashboardStore } from "@/repositories/dashboard-commerce";
+import { DashboardCommerce } from "./DashboardCommerce";
+import styles from "./dashboard.module.css";
 
 type DashboardOverviewProps = {
   data: DashboardOverviewData;
   billing: BillingOverview | null;
+  store?: DashboardStore | null;
 };
 
 const moneyFormatter = new Intl.NumberFormat("pt-BR", {
@@ -32,7 +42,7 @@ const numberFormatter = new Intl.NumberFormat("pt-BR");
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
   month: "2-digit",
-  year: "numeric"
+  year: "numeric", timeZone: "America/Sao_Paulo"
 });
 
 const statusLabels: Record<string, string> = {
@@ -61,7 +71,7 @@ const statusStyles: Record<string, string> = {
   blocked: "border-rose-500/30 bg-rose-500/10 text-rose-200"
 };
 
-export function DashboardOverview({ data, billing }: DashboardOverviewProps) {
+export function DashboardOverview({ data, billing, store = null }: DashboardOverviewProps) {
   const conversionBase = data.metrics.accepted_month + data.metrics.rejected_month + data.metrics.pending_month;
   const conversionRate = conversionBase > 0 ? (data.metrics.accepted_month / conversionBase) * 100 : 0;
   const melhorEnvio = getIntegrationStatus(data, "melhor_envio");
@@ -85,8 +95,12 @@ export function DashboardOverview({ data, billing }: DashboardOverviewProps) {
   const completedSetup = setupItems.filter((item) => item.done).length;
 
   return (
-    <div className="space-y-5">
-      <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <div className={styles.dashboard}>
+      <header className={styles.intro}><div><h2>Visão do negócio</h2><p>{data.tenantProfile?.name ?? "Sua operação"}</p></div><div className={styles.introMeta}><CalendarDays size={16}/>{new Intl.DateTimeFormat("pt-BR", { dateStyle: "long", timeZone: "America/Sao_Paulo" }).format(new Date())}</div></header>
+      <nav className={styles.navigation} aria-label="Seções do dashboard"><a href="#atendimento"><LayoutDashboard size={15}/>Atendimento</a>{store ? <a href="#loja-online" data-store><Store size={15}/>Loja online</a> : null}<a href="#orcamentos-recentes"><FileText size={15}/>Orçamentos recentes</a><a href="#saude-operacao"><Activity size={15}/>Saúde da operação</a></nav>
+      <section className={styles.operation} id="atendimento" aria-labelledby="dashboard-pricing-title">
+        <header className={styles.sectionHeader}><div className={styles.sectionIdentity}><span className={styles.sectionIcon}><Calculator size={20}/></span><div><p className={styles.eyebrow}>Precificador · mês atual</p><h2 id="dashboard-pricing-title">Orçamentos e atendimento</h2></div></div><LinkButton href="/pricing" label="Novo orçamento"/></header>
+      <div className={styles.metricGrid}>
         <MetricCard
           icon={<FileText size={18} />}
           label="Orçamentos no mês"
@@ -95,15 +109,15 @@ export function DashboardOverview({ data, billing }: DashboardOverviewProps) {
         />
         <MetricCard
           icon={<Sparkles size={18} />}
-          label="Ticket médio"
+          label="Ticket médio orçado"
           value={money(Number(data.metrics.avg_ticket_month))}
-          detail={`${data.metrics.accepted_month} aceitos no mês`}
+          detail={`${data.metrics.quotes_month} orçamentos no mês`}
         />
         <MetricCard
           icon={<BadgeCheck size={18} />}
-          label="Conversão"
+          label="Aceite dos orçamentos"
           value={`${conversionRate.toFixed(1).replace(".", ",")}%`}
-          detail={`${data.metrics.pending_month} pendentes para acompanhar`}
+          detail={`${data.metrics.accepted_month} aceitos · ${data.metrics.pending_month} pendentes`}
         />
         <MetricCard
           icon={<ShieldCheck size={18} />}
@@ -116,7 +130,9 @@ export function DashboardOverview({ data, billing }: DashboardOverviewProps) {
           }
           tone={data.metrics.low_margin_count > 0 ? "warning" : "default"}
         />
-      </section>
+      </div></section>
+
+      {store ? <DashboardCommerce key={store.slug} store={store}/> : null}
 
       <section className="grid gap-4 xl:grid-cols-[1.4fr_0.9fr]">
         <Panel
@@ -124,7 +140,7 @@ export function DashboardOverview({ data, billing }: DashboardOverviewProps) {
           description="Ações mais frequentes para atendimento, cadastro e frete."
           action={<LinkButton href="/pricing" label="Abrir precificador" />}
         >
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className={styles.shortcuts}>
             <Shortcut href="/pricing" icon={<Calculator size={18} />} label="Novo orçamento" detail="Calcular, gerar PDF e WhatsApp" />
             <Shortcut href="/customers" icon={<Users size={18} />} label="Novo cliente" detail="Cadastro com CEP automático" />
             <Shortcut href="/products" icon={<PackagePlus size={18} />} label="Novo produto" detail="Curvas, âncoras e variantes" />
@@ -161,6 +177,7 @@ export function DashboardOverview({ data, billing }: DashboardOverviewProps) {
 
       <section className="grid gap-4 xl:grid-cols-[1.2fr_1fr]">
         <Panel
+          id="orcamentos-recentes"
           title="Últimos orçamentos"
           description="Acompanhe o que foi criado recentemente e abra o detalhe para PDF, WhatsApp e integrações."
           action={<LinkButton href="/pricing" label="Criar orçamento" />}
@@ -217,7 +234,8 @@ export function DashboardOverview({ data, billing }: DashboardOverviewProps) {
         </Panel>
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-3">
+      <details className={styles.health} id="saude-operacao"><summary><span><Activity size={18}/>Saúde da operação</span><ChevronDown size={18}/></summary><div className={styles.healthContent}>
+      <section className="grid min-w-0 gap-5 xl:grid-cols-3">
         <Panel title="Saúde da precificação" description="Alertas para evitar orçamento com cadastro incompleto.">
           <HealthItem
             href="/products"
@@ -281,7 +299,7 @@ export function DashboardOverview({ data, billing }: DashboardOverviewProps) {
             ))}
           </div>
         </Panel>
-      </section>
+      </section></div></details>
     </div>
   );
 }
@@ -300,40 +318,36 @@ function MetricCard({
   tone?: "default" | "warning";
 }) {
   return (
-    <div
-      className={
-        tone === "warning"
-          ? "rounded-lg border border-amber-400/25 bg-amber-400/10 p-4"
-          : "rounded-lg border border-zinc-800 bg-zinc-900/70 p-4"
-      }
-    >
-      <div className="flex items-center gap-2 text-sm text-zinc-400">
-        <span className={tone === "warning" ? "text-amber-200" : "text-cyan-200"}>{icon}</span>
+    <article className={styles.metric} data-warning={tone === "warning" || undefined}>
+      <div className={styles.metricLabel}>
+        {icon}
         {label}
       </div>
-      <p className="mt-3 text-2xl font-semibold tracking-tight text-white">{value}</p>
-      <p className={tone === "warning" ? "mt-1 text-sm text-amber-100/80" : "mt-1 text-sm text-zinc-500"}>{detail}</p>
-    </div>
+      <strong>{value}</strong>
+      <small>{detail}</small>
+    </article>
   );
 }
 
 function Panel({
   title,
+  id,
   description,
   action,
   children
 }: {
   title: string;
+  id?: string;
   description?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 shadow-2xl shadow-black/10">
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <section className={styles.panel} id={id} aria-label={title}>
+      <div className={styles.panelHeader}>
         <div>
-          <h2 className="text-base font-semibold text-white">{title}</h2>
-          {description ? <p className="mt-1 text-sm text-zinc-400">{description}</p> : null}
+          <h2>{title}</h2>
+          {description ? <p>{description}</p> : null}
         </div>
         {action ? <div className="shrink-0">{action}</div> : null}
       </div>
@@ -389,7 +403,7 @@ function IntegrationRow({ label, status }: { label: string; status: string | nul
 function LinkButton({ href, label }: { href: string; label: string }) {
   return (
     <Link
-      className="inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-sm font-semibold text-cyan-100 transition-colors hover:bg-cyan-400/20"
+      className={styles.secondaryLink}
       href={href}
     >
       {label}

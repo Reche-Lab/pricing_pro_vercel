@@ -4,10 +4,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommerceHelp, CommerceThemePicker } from "@/components/commerce/CommerceAdminControls";
 import { CommerceAdmin } from "@/components/commerce/CommerceAdmin";
 import { storeRequest } from "@/components/commerce/store-http";
+import { analyticsFixtureReport, analyticsFixtureSettings } from "../fixtures/commerce-analytics";
 vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn(), storeMoney: (n: number) => String(n) }));
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); history.replaceState({}, "", "/"); });
 
 describe("commerce configuration controls", () => {
+  it("honors the dashboard shortcut directly into the analytics tab", async () => {
+    history.replaceState({}, "", "/commerce?tab=analytics");
+    const initial = { store: { tenant_id: "tenant" }, products: [], variants: [], platforms: [], orders: [], payments: null };
+    vi.mocked(storeRequest).mockResolvedValue({ settings: analyticsFixtureSettings, report: analyticsFixtureReport });
+    render(<CommerceAdmin initial={initial as never} tenantName="Ground Shop"/>);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Métricas e GA4" })).toHaveAttribute("aria-pressed", "true"));
+  });
   it("uploads an independent favicon, previews it, then persists both identity fields on save", async () => {
     const initial = { store: { tenant_id: "tenant", settings: { logoUrl: "https://store.test/logo.webp" } }, products: [], variants: [], platforms: [{ id: "channel", name: "WhatsApp" }], orders: [], payments: null };
     vi.mocked(storeRequest).mockResolvedValueOnce({ url: "https://store.test/icon.webp" }).mockResolvedValue(initial);

@@ -1,13 +1,35 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CommerceAnalytics } from "@/components/commerce/CommerceAnalytics";
 import { storeRequest } from "@/components/commerce/store-http";
 import { analyticsFixtureReport as report, analyticsFixtureSettings as settings } from "../fixtures/commerce-analytics";
+import { emptyEngagementReport } from "@/domain/commerce/engagement";
 vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn(), storeMoney: (cents: number) => `R$ ${(cents / 100).toFixed(2)}` }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
 
 describe("store analytics dashboard", () => {
+  it("embeds commerce business and activity metrics in the general dashboard without duplicating configuration forms", async () => {
+    const engagement = emptyEngagementReport(); engagement.summary = { ...engagement.summary, studioOpens: 25, productViews: 150, priceSimulations: 36, shippingRequests: 9 };
+    vi.mocked(storeRequest).mockResolvedValue({ settings, report: { ...report, engagement } });
+    render(<CommerceAnalytics embedded/>); await screen.findByText("R$ 1234.50");
+    expect(screen.getByLabelText("Atividade da loja")).toHaveTextContent("Acessos ao estúdio25");
+    expect(screen.getByText("Pedidos criados", { selector: "dt" })).toBeInTheDocument(); expect(screen.getByText("Carrinhos com itens")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Configurar métricas da loja" })).toHaveAttribute("href", "/commerce?tab=analytics");
+    expect(screen.queryByRole("button", { name: "Configurar métricas" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Interesse na loja" }));
+    expect(screen.getByText("Produtos que mais despertaram interesse")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "7 dias" })); await waitFor(() => expect(storeRequest).toHaveBeenLastCalledWith("/api/commerce/admin/analytics?days=7&environment=production"));
+  });
+  it("refreshes the embedded report on focus or order updates without a polling interval, and cleans up listeners", async () => {
+    vi.mocked(storeRequest).mockResolvedValue({ settings, report });
+    const view = render(<CommerceAnalytics embedded/>); await screen.findByText("R$ 1234.50"); vi.useFakeTimers();
+    await act(async () => { window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("commerce:orders-updated")); await vi.advanceTimersByTimeAsync(600); });
+    expect(storeRequest).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(120000); }); expect(storeRequest).toHaveBeenCalledTimes(2);
+    view.unmount(); await act(async () => { window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(600); }); expect(storeRequest).toHaveBeenCalledTimes(2);
+  });
   it("enables internal aggregates without activating Google or requiring its measurement ID", async () => {
     vi.mocked(storeRequest).mockImplementation(async (_url, method, body) => method === "PUT" ? { settings: body } : { settings, report });
     render(<CommerceAnalytics/>); await screen.findByText("R$ 1234.50");

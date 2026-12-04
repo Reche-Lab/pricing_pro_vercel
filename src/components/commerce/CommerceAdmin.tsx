@@ -67,7 +67,7 @@ export function CommerceAdmin({
   const [data, setData] = useState(initial);
   const emailReadyChanged = useCallback((ready: boolean) => setData(current => current.readiness ? { ...current, readiness: { ...current.readiness, emailReady: ready } } : current), []);
   const [tab, setTab] = useState("store");
-  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("tab"); if (requested === "blog" || (requested === "olist" && initial.olistConfigured)) setTab(requested); }, [initial.olistConfigured]);
+  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("tab"); if (requested && (["blog", "analytics", "orders"].includes(requested) || requested === "olist" && initial.olistConfigured)) setTab(requested); }, [initial.olistConfigured]);
   const [busy, setBusy] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [paymentDiagnosisRevision, setPaymentDiagnosisRevision] = useState(0);

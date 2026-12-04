@@ -56,6 +56,20 @@ Parâmetros públicos: itens com ID/nome do catálogo, quantidade, preço, moeda
 
 ## Definições do Painel
 
+### Dashboard geral
+
+O dashboard principal inclui a seção **Loja online** apenas quando `COMMERCE_ENABLED=true`, o cadastro da loja do tenant está habilitado e o perfil autenticado é owner, admin ou superadmin. Os demais perfis mantêm a visão operacional, sem carregar o descritor ou o endpoint de métricas comerciais. O superadmin continua no tenant atual; isso não transforma o dashboard em um relatório global.
+
+- A operação do precificador e os números do e-commerce são apresentados em áreas distintas. Os filtros de 7/30/90 dias e de ambiente pertencem somente à loja; não alteram o resumo mensal do precificador ou o ranking operacional de 90 dias.
+- A seção reutiliza o mesmo relatório de **Métricas e GA4**, incluindo recebidos/pendentes, pedidos, ticket médio, orçamentos salvos, carrinhos, rascunhos com/sem login, possível abandono, produtos vendidos e todas as estatísticas internas de interesse. O detalhe de carrinhos e produtos fica recolhido inicialmente no dashboard; os totais principais continuam visíveis.
+- **Vendas e orçamentos** e **Interesse na loja** separam as leituras. Os gráficos permitem selecionar indicador e dia. Não se calcula uma conversão usando contadores de acessos como se fossem pessoas únicas.
+- O relatório é carregado em um componente separado, apenas para uma loja habilitada e autorizada. Há atualização manual e uma atualização agrupada ao retornar à janela ou receber `commerce:orders-updated`, sem polling periódico. Não há chamadas a Google ou novas credenciais.
+- Ao mudar de tenant, o componente da loja é remontado pela sua identificação pública, descartando o estado do relatório anterior. O servidor usa a sessão e o tenant autenticados; não aceita um tenant escolhido pela URL para consultar os relatórios.
+- Lojas pausadas/em preparação mostram essa condição e preservam o histórico, sem um atalho que sugira uma loja já publicada. Falhas de consulta exibem erro e nova tentativa, sem substituir dados indisponíveis por zeros e sem impedir o restante do dashboard.
+- Os atalhos de pedidos e configurações levam a `/commerce/orders` e `/commerce?tab=analytics`. Não há migration nova para essa integração; as migrations anteriores de métricas, incluindo 0094 para os contadores agregados, continuam necessárias.
+
+### Critérios dos relatórios
+
 - Períodos de 7, 30 ou 90 dias civis, em `America/Sao_Paulo`. Pedidos/orçamentos são selecionados pela data de criação. O recebido representa pedidos desse período que estão pagos agora, não um extrato por data de liquidação. Pedidos excluídos/estornados não entram como recebidos.
 - Produção é o padrão. Testes são separados. Orçamentos antigos sem ambiente identificável ficam em `unknown` e aparecem em **Todos, inclusive históricos**, sem serem inventados como vendas de produção.
 - Carrinhos são sessões com produtos e última alteração no período; não representam pessoas únicas e podem incluir sessões expiradas. Rascunhos de orçamento são um subconjunto desses carrinhos, segundo o modo da última edição de itens pela loja; não somar as duas populações.
