@@ -14,7 +14,7 @@ export async function saveCommerceAnalyticsSettings(tenantId: string, userId: st
   await commerceTransaction(async client => {
     const updated = await client.query("update commerce_stores set analytics_settings=$2::jsonb,updated_at=now() where tenant_id=$1 returning tenant_id", [tenantId, JSON.stringify(settings)]);
     if (!updated.rowCount) throw new CommerceError("Salve o rascunho da loja antes de configurar as métricas.", 409);
-    await client.query("insert into audit_logs(tenant_id,actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,'commerce.analytics.configure','commerce_store',$1,$3::jsonb)", [tenantId, userId, JSON.stringify({ enabled: settings.enabled, measurementId: settings.measurementId, debug: settings.debug, abandonmentHours: settings.abandonmentHours })]);
+    await client.query("insert into audit_logs(tenant_id,actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,'commerce.analytics.configure','commerce_store',$1,$3::jsonb)", [tenantId, userId, JSON.stringify({ enabled: settings.enabled, internalEnabled: settings.internalEnabled, privacyReviewed: settings.privacyReviewed, measurementId: settings.measurementId, debug: settings.debug, abandonmentHours: settings.abandonmentHours })]);
   });
   return settings;
 }

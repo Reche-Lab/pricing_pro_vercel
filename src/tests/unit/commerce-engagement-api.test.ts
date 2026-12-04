@@ -9,7 +9,7 @@ import { NextResponse } from "next/server";
 vi.mock("@/services/commerce/http", async original => ({ ...await original<typeof import("@/services/commerce/http")>(), buyerContext: vi.fn(), checkCommerceOrigin: vi.fn() }));
 vi.mock("@/repositories/commerce-engagement", () => ({ recordCommerceEngagement: vi.fn() }));
 vi.mock("@/lib/security/public-rate-limit", () => ({ enforcePublicRateLimit: vi.fn(async () => null) }));
-const body = { consent: true, eventId: "00000000-0000-4000-8000-000000000001", visitId: "00000000-0000-4000-8000-000000000002", name: "page_view" };
+const body = { name: "page_view" };
 const call = (data: unknown = body, headers = {}) => POST(new Request("https://shop.test/api/store/shop/analytics", { method: "POST", headers: { origin: "https://shop.test", "content-type": "application/json", ...headers }, body: JSON.stringify(data) }), { params: Promise.resolve({ slug: "shop" }) });
 function setup() { vi.mocked(buyerContext).mockResolvedValue({ store: { tenant_id: "tenant-a" }, session: { id: "essential-session" } } as never); }
 afterEach(() => { vi.resetAllMocks(); });
@@ -18,9 +18,9 @@ describe("public metrics boundary", () => {
     setup(); const response = await call(); expect(response.status).toBe(204); expect(response.headers.get("cache-control")).toBe("no-store");
     expect(buyerContext).toHaveBeenCalledWith("shop"); expect(recordCommerceEngagement).toHaveBeenCalledWith("tenant-a", body);
   });
-  it("rejects free-form data, caller tenant IDs, invalid consent and oversized bodies", async () => {
+  it("rejects free-form data, caller tenant/visitor IDs, obsolete consent fields and oversized bodies", async () => {
     setup();
-    for (const data of [{ ...body, tenantId: "other" }, { ...body, email: "secret@test" }, { ...body, consent: false }]) expect((await call(data)).status).toBe(400);
+    for (const data of [{ ...body, tenantId: "other" }, { ...body, visitId: "other" }, { ...body, email: "secret@test" }, { ...body, consent: false }]) expect((await call(data)).status).toBe(400);
     expect((await call({ ...body, text: "x".repeat(2100) })).status).toBe(413); expect(recordCommerceEngagement).not.toHaveBeenCalled();
   });
   it("respects privacy headers without looking up the session or writing metrics", async () => {

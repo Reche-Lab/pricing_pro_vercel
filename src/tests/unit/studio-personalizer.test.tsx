@@ -10,7 +10,7 @@ import { readStudioDraft, writeStudioDraft } from "@/components/commerce/studio-
 import { studioInitialArtwork } from "@/domain/commerce/studio-demo";
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 const mockups = vi.hoisted(() => ({ automatic: true, pending: new Map<string, () => void>() }));
-const analytics = vi.hoisted(() => ({ active: false, track: vi.fn<(name: string, parameters?: unknown) => boolean>().mockReturnValue(true) }));
+const analytics = vi.hoisted(() => ({ active: false, internalActive: true, track: vi.fn<(name: string, parameters?: unknown) => boolean>().mockReturnValue(true), measure: vi.fn<(name: string, parameters?: unknown) => boolean>().mockReturnValue(true) }));
 vi.mock("@/components/commerce/StoreAnalytics", () => ({ useStoreAnalytics: () => analytics }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
 vi.mock("@/components/commerce/studio-purchase", () => ({ saveStudioPurchase: vi.fn(async () => "saved-art") }));
@@ -47,10 +47,14 @@ describe("studio creative demonstration", () => {
     await advanceIntro(200); await advanceIntro(500); await advanceIntro(3000);
     expect(analytics.track.mock.calls.filter(([name]) => name === "studio_open")).toHaveLength(1);
     expect(analytics.track.mock.calls.filter(([name]) => name === "studio_interaction")).toHaveLength(0);
+    expect(analytics.measure.mock.calls.filter(([name]) => name === "studio_open")).toHaveLength(1);
+    expect(analytics.measure.mock.calls.filter(([name]) => name === "studio_interaction")).toHaveLength(0);
     fireEvent.change(screen.getByLabelText("Sua mensagem"), { target: { value: "Mensagem privada do cliente" } });
     fireEvent.change(screen.getByLabelText("Sua mensagem"), { target: { value: "Mensagem privada editada" } });
     expect(analytics.track.mock.calls.filter(([name]) => name === "studio_interaction")).toHaveLength(1);
     expect(JSON.stringify(analytics.track.mock.calls)).not.toContain("Mensagem privada");
+    expect(analytics.measure.mock.calls.filter(([name]) => name === "studio_interaction")).toHaveLength(1);
+    expect(JSON.stringify(analytics.measure.mock.calls)).not.toContain("Mensagem privada");
   });
   it("keeps the previews mounted while both sides blend, then starts the next viewing interval", async () => {
     introEnvironment();

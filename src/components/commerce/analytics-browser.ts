@@ -9,6 +9,8 @@ export type AnalyticsConsent = "granted" | "denied" | null;
 export function createStoreAnalytics(slug: string, raw: AnalyticsSettings, base: string, browser: AnalyticsWindow = window) {
   const settings = publicAnalyticsSettings(raw), prefix = `commerce_${slug.replace(/[^a-z0-9]/gi, "_")}`;
   const consentKey = `${prefix}:metrics-consent:v1`, onceKey = `${prefix}:${settings.measurementId}:metrics-once:v1`;
+  const oppositionKey = `${prefix}:internal-metrics-opt-out:v1`;
+  let internalOptOut = false;
   let consent: AnalyticsConsent = null, disposed = false, blocked = false, started = false;
   let page = analyticsPage([]);
   const sent = new Set<string>();
@@ -18,12 +20,14 @@ export function createStoreAnalytics(slug: string, raw: AnalyticsSettings, base:
     if (saved && saved.expiresAt > Date.now() && ["granted", "denied"].includes(saved.choice)) consent = saved.choice;
     for (const key of JSON.parse(browser.sessionStorage.getItem(onceKey) || "[]").slice(-200)) if (typeof key === "string") sent.add(key);
   } catch { /* Metrics remain optional if browser storage is blocked. */ }
+  try { internalOptOut = browser.localStorage.getItem(oppositionKey) === "true"; } catch { /* Current preference still applies in memory. */ }
+  try { browser.sessionStorage.removeItem(`${prefix}:engagement-visit:v1`); } catch { /* Remove the superseded visit identifier, never create another. */ }
   if (privacySignal) consent = "denied";
   const flag = `ga-disable-${settings.measurementId}`;
   const cookiePath = base || "/";
   function enabled() { return settings.enabled && consent === "granted" && !privacySignal && !blocked && !disposed; }
-  const collector = createEngagementCollector(slug, browser, enabled);
-  if (consent === "denied") collector.clear();
+  function internalEnabled() { return settings.internalEnabled && settings.privacyReviewed && !internalOptOut && !privacySignal && !blocked && !disposed; }
+  const collector = createEngagementCollector(slug, browser, internalEnabled);
   function tag() {
     browser.dataLayer ??= [];
     browser.gtag ??= function () {
@@ -74,17 +78,24 @@ export function createStoreAnalytics(slug: string, raw: AnalyticsSettings, base:
   function track(name: AnalyticsEvent, parameters: AnalyticsParameters = {}) {
     if (!enabled()) return false;
     const safe = safeAnalyticsParameters(parameters);
-    const collected = collector.track(name, safe);
     try {
       initialize();
       browser.gtag!("event", name, { ...safe, send_to: settings.measurementId,
         page_location: location(), page_title: page.title, page_referrer: referrer(), transport_type: "beacon", ...(settings.debug ? { debug_mode: true } : {}) });
       return true;
-    } catch { return collected; }
+    } catch { return false; }
   }
   return {
     getConsent: () => consent,
     privacySignal,
+    getInternalOptOut: () => internalOptOut,
+    measure: collector.track,
+    setInternalOptOut(value: boolean) {
+      internalOptOut = value;
+      if (value) collector.cancel();
+      try { browser.localStorage.setItem(oppositionKey, String(value)); } catch { /* Honor the current choice without storage. */ }
+      return internalOptOut;
+    },
     setPage(path: string[]) { page = analyticsPage(path); },
     start() { try { initialize(); } catch { /* Optional measurement cannot block rendering. */ } },
     choose(choice: Exclude<AnalyticsConsent, null>) {
@@ -94,7 +105,7 @@ export function createStoreAnalytics(slug: string, raw: AnalyticsSettings, base:
         if (consent === "granted") {
           if (started) browser.gtag?.("consent", "update", { ...denied, analytics_storage: "granted" });
           initialize();
-        } else { collector.clear(); stop(); removeCookies(); }
+        } else { stop(); removeCookies(); }
       } catch { /* Keep the privacy choice even when a tag/storage is unavailable. */ }
       return consent;
     },

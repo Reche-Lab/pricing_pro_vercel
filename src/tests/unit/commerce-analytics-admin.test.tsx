@@ -8,6 +8,15 @@ vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn(), stor
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe("store analytics dashboard", () => {
+  it("enables internal aggregates without activating Google or requiring its measurement ID", async () => {
+    vi.mocked(storeRequest).mockImplementation(async (_url, method, body) => method === "PUT" ? { settings: body } : { settings, report });
+    render(<CommerceAnalytics/>); await screen.findByText("R$ 1234.50");
+    fireEvent.click(screen.getByRole("button", { name: "Configurar métricas" }));
+    fireEvent.click(screen.getByLabelText("Ativar estatísticas internas agregadas"));
+    fireEvent.click(screen.getByLabelText(/Revisei a política de privacidade/));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar métricas" }));
+    await waitFor(() => expect(storeRequest).toHaveBeenCalledWith("/api/commerce/admin/analytics", "PUT", expect.objectContaining({ enabled: false, internalEnabled: true, privacyReviewed: true, measurementId: "" })));
+  });
   it("distinguishes paid revenue, pending orders, saved quotes and guest drafts without pretending to be GA4", async () => {
     vi.mocked(storeRequest).mockResolvedValue({ settings, report });
     render(<CommerceAnalytics/>);
@@ -23,7 +32,7 @@ describe("store analytics dashboard", () => {
   it("saves only analytics settings and never publishes the store or sends a Google request", async () => {
     vi.mocked(storeRequest).mockImplementation(async (url, method, body) => method === "PUT" ? { settings: body } : { settings, report });
     render(<CommerceAnalytics/>); await screen.findByText("R$ 1234.50");
-    fireEvent.click(screen.getByRole("button", { name: "Configurar GA4" }));
+    fireEvent.click(screen.getByRole("button", { name: "Configurar métricas" }));
     fireEvent.change(screen.getByLabelText("ID de medição GA4"), { target: { value: "G-ABC1234567" } });
     fireEvent.click(screen.getByLabelText("Ativar métricas opcionais do Google Analytics"));
     fireEvent.click(screen.getByRole("button", { name: "Salvar métricas" }));

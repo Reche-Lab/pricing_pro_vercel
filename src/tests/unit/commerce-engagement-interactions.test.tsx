@@ -6,7 +6,7 @@ import { StoreCheckout } from "@/components/commerce/StoreCheckout";
 import { Storefront } from "@/components/commerce/Storefront";
 import { storeRequest } from "@/components/commerce/store-http";
 import { storeSettingsSchema } from "@/domain/commerce/schemas";
-const analytics = vi.hoisted(() => ({ scope: "shop", active: true, available: true, track: vi.fn<(name: string, params?: unknown) => boolean>().mockReturnValue(true), once: vi.fn(() => false), setPage: vi.fn(), setTestMode: vi.fn() }));
+const analytics = vi.hoisted(() => ({ scope: "shop", active: true, internalActive: true, available: true, track: vi.fn<(name: string, params?: unknown) => boolean>().mockReturnValue(true), measure: vi.fn<(name: string, params?: unknown) => boolean>().mockReturnValue(true), once: vi.fn(() => false), setPage: vi.fn(), setTestMode: vi.fn() }));
 vi.mock("@/components/commerce/StoreAnalytics", () => ({ useStoreAnalytics: () => analytics, StoreAnalyticsProvider: ({ children }: { children: React.ReactNode }) => children, StoreAnalyticsConsent: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
@@ -25,6 +25,7 @@ describe("measured store interactions", () => {
     fireEvent.change(screen.getByLabelText("CEP de destino"), { target: { value: "12345678" } }); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
     await waitFor(() => expect(calls(outcome === "error" ? "shipping_quote_failed" : "shipping_quote")).toHaveLength(1));
     expect(calls("shipping_quote_requested")).toHaveLength(1);
+    expect(analytics.measure).toHaveBeenCalledWith("shipping_quote_requested", expect.objectContaining({ event_source: "product" }));
     expect(calls("shipping_quote_requested")[0][1]).toMatchObject({ event_source: "product", quantity: 50 });
     expect(JSON.stringify(analytics.track.mock.calls)).not.toMatch(/12345|Private artwork/);
     if (outcome === "success") expect(calls("shipping_quote")[0][1]).toMatchObject({ result: "success", result_count: 2 });
@@ -44,6 +45,7 @@ describe("measured store interactions", () => {
     render(<Storefront slug="shop" settings={settings} products={[product]} path={["produto", product.id]} paused={false}/>);
     await waitFor(() => expect(screen.getByRole("button", { name: "Adicionar ao carrinho" })).toBeEnabled());
     expect(calls("view_item")).toHaveLength(1); expect(calls("price_simulation")).toHaveLength(0);
+    expect(analytics.measure).toHaveBeenCalledWith("view_item", expect.anything());
     fireEvent.change(screen.getByLabelText("Quantidade de produtos"), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText("Quantidade de produtos"), { target: { value: "50" } });
     await waitFor(() => expect(calls("price_simulation")).toHaveLength(1), { timeout: 2500 });

@@ -688,7 +688,7 @@ function ProductDetail({
   libraryEnabled: boolean;
   quoting?: boolean;
 }) {
-  const analytics = useStoreAnalytics(), viewedProduct = useRef("");
+  const analytics = useStoreAnalytics(), viewedProduct = useRef(""), internallyViewedProduct = useRef("");
   const productSearch = useSearchParams();
   const quantityInput = useRef<HTMLInputElement>(null);
   const quantityQuery = productSearch.getAll("quantidade");
@@ -700,7 +700,7 @@ function ProductDetail({
   const pendingSimulation = useRef<{ quantity: number; groups: number; interaction: "quantity" | "artwork_count" | "quantity_table" } | null>(null);
   function changePricing(nextQuantity: string, nextGroups: string, interaction: "quantity" | "artwork_count" | "quantity_table") {
     const q = Number(nextQuantity), count = Number(nextGroups || "1");
-    pendingSimulation.current = !preview && analytics.active && Number.isSafeInteger(q) && q > 0 && Number.isSafeInteger(count) && count > 0 && (q !== Number(quantity) || count !== Number(groups || "1")) ? { quantity: q, groups: count, interaction } : null;
+    pendingSimulation.current = !preview && (analytics.active || analytics.internalActive) && Number.isSafeInteger(q) && q > 0 && Number.isSafeInteger(count) && count > 0 && (q !== Number(quantity) || count !== Number(groups || "1")) ? { quantity: q, groups: count, interaction } : null;
     setQuantity(nextQuantity); setGroups(nextGroups);
   }
   useEffect(() => {
@@ -770,15 +770,20 @@ function ProductDetail({
     if (!displayPrice || viewedProduct.current === product.id) return;
     if (analytics.track("view_item", analyticsCommercePayload([{ productId: product.id, name: product.name, quantity: lines.reduce((sum, line) => sum + line.quantity, 0), totalCents: displayPrice.totalCents }]))) viewedProduct.current = product.id;
   }, [analytics, displayPrice, product, lines]);
+  useEffect(() => {
+    if (!displayPrice || internallyViewedProduct.current === product.id) return;
+    if (analytics.measure("view_item", analyticsCommercePayload([{ productId: product.id, name: product.name, quantity: lines.reduce((sum, line) => sum + line.quantity, 0), totalCents: displayPrice.totalCents }]))) internallyViewedProduct.current = product.id;
+  }, [analytics, displayPrice, product, lines]);
   const deliveryIssue = commerceSelectionError(lines, product);
   useEffect(() => {
-    if (!analytics.active) { pendingSimulation.current = null; return; }
+    if (!analytics.active && !analytics.internalActive) { pendingSimulation.current = null; return; }
     const pending = pendingSimulation.current;
     if (preview || !pending || !displayPrice || deliveryIssue || pending.quantity !== Number(quantity) || pending.groups !== Number(groups || "1")) return;
     const timer = setTimeout(() => {
       if (pendingSimulation.current !== pending) return;
       pendingSimulation.current = null;
-      analytics.track("price_simulation", { ...analyticsCommercePayload([{ productId: product.id, name: product.name, quantity: pending.quantity, totalCents: displayPrice.totalCents }]), event_source: "product", quantity: pending.quantity, artwork_count: pending.groups, interaction: pending.interaction });
+      const measurement = { ...analyticsCommercePayload([{ productId: product.id, name: product.name, quantity: pending.quantity, totalCents: displayPrice.totalCents }]), event_source: "product" as const, quantity: pending.quantity, artwork_count: pending.groups, interaction: pending.interaction };
+      analytics.measure("price_simulation", measurement); analytics.track("price_simulation", measurement);
     }, 600);
     return () => clearTimeout(timer);
   }, [analytics, deliveryIssue, displayPrice, quantity, groups, preview, product]);

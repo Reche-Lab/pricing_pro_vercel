@@ -2,12 +2,14 @@ import { z } from "zod";
 
 export const analyticsSettingsSchema = z.object({
   enabled: z.boolean().default(false),
+  internalEnabled: z.boolean().default(false),
   measurementId: z.string().trim().toUpperCase().regex(/^(?:G-[A-Z0-9]{4,20})?$/, "Informe o ID de medição no formato G-XXXXXXXXXX.").default(""),
   propertyId: z.string().trim().regex(/^\d{0,15}$/, "Informe o ID numérico da propriedade GA4.").default(""),
   debug: z.boolean().default(false),
   privacyReviewed: z.boolean().default(false),
   abandonmentHours: z.number().int().min(1).max(168).default(24),
 }).strict().superRefine((value, ctx) => {
+  if (value.internalEnabled && !value.privacyReviewed) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["privacyReviewed"], message: "Revise a política de privacidade e a finalidade das estatísticas internas antes de ativar." });
   if (value.enabled && !value.measurementId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["measurementId"], message: "Informe o ID de medição antes de ativar." });
   if (value.enabled && !value.privacyReviewed) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["privacyReviewed"], message: "Revise a privacidade e desative a coleta automática do fluxo GA4 antes de ativar." });
 });

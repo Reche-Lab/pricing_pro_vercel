@@ -18,16 +18,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("consent-gated store measurement", () => {
-  it("applies consent, test mode and disposal equally to first-party engagement collection", () => {
+  it("keeps internal counters independent of Google consent, with their own opposition and test-mode safeguards", () => {
     const fetch = vi.fn().mockResolvedValue({ status: 204 }); vi.stubGlobal("fetch", fetch);
-    const tracker = createStoreAnalytics("shop", config, "");
-    tracker.track("page_view"); expect(fetch).not.toHaveBeenCalled();
-    tracker.choose("granted"); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(1);
-    tracker.setTestMode(true); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(1);
-    tracker.setTestMode(false); tracker.choose("denied"); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(1);
+    const tracker = createStoreAnalytics("shop", { ...config, internalEnabled: true }, "");
+    expect(tracker.measure("page_view")).toBe(true); expect(fetch).toHaveBeenCalledTimes(1); expect(events()).toHaveLength(0);
+    tracker.choose("denied"); tracker.measure("page_view"); expect(fetch).toHaveBeenCalledTimes(2); expect(events()).toHaveLength(0);
+    tracker.setTestMode(true); expect(tracker.measure("page_view")).toBe(false); tracker.setTestMode(false);
+    tracker.choose("granted"); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(2); expect(events()).toHaveLength(1);
+    tracker.setInternalOptOut(true); expect(tracker.measure("page_view")).toBe(false); expect(fetch).toHaveBeenCalledTimes(2);
     expect(sessionStorage.getItem("commerce_shop:engagement-visit:v1")).toBeNull();
-    tracker.choose("granted"); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(2);
-    tracker.dispose(); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(2);
+    expect(createStoreAnalytics("shop", { ...config, internalEnabled: true }, "").getInternalOptOut()).toBe(true);
+    tracker.setInternalOptOut(false); tracker.measure("page_view"); expect(fetch).toHaveBeenCalledTimes(3);
+    tracker.dispose(); expect(tracker.measure("page_view")).toBe(false);
   });
   it("keeps only recognized acquisition categories and the referrer origin, never free-form campaigns", () => {
     history.replaceState({}, "", "/?utm_source=google&utm_medium=cpc&utm_campaign=NomeDoCliente&email=secret@test&gclid=private");
@@ -77,8 +79,10 @@ describe("consent-gated store measurement", () => {
     tracker.choose("granted"); expect(win["ga-disable-G-ABC1234567"]).toBe(false); expect(tracker.track("view_cart")).toBe(true);
   });
   it("respects browser privacy signals even after an attempted grant", () => {
+    const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
     vi.spyOn(window, "navigator", "get").mockReturnValue(Object.defineProperty(Object.create(navigator), "doNotTrack", { value: "1" }));
-    const tracker = createStoreAnalytics("shop", config, ""); expect(tracker.choose("granted")).toBe("denied"); expect(tracker.track("page_view")).toBe(false);
+    const tracker = createStoreAnalytics("shop", { ...config, internalEnabled: true }, ""); expect(tracker.choose("granted")).toBe("denied"); expect(tracker.track("page_view")).toBe(false);
+    expect(tracker.measure("page_view")).toBe(false); expect(fetch).not.toHaveBeenCalled();
     expect(document.querySelector("script[data-commerce-ga4]")).toBeNull();
   });
   it("never lets a broken third-party tag fail a store action or reserve a successful-event key", () => {
@@ -98,13 +102,26 @@ describe("public consent controls", () => {
   it("offers equal refusal/acceptance and allows editing the choice in the footer", () => {
     render(<StoreAnalyticsProvider slug="shop" settings={config} base="" disabled={false}><Trigger/><StoreAnalyticsConsent/></StoreAnalyticsProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Medir carrinho" })); expect(events()).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Somente necessárias" })); expect(screen.queryByLabelText("Preferências de privacidade")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Privacidade e cookies" })); fireEvent.click(screen.getByRole("button", { name: "Aceitar métricas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recusar Google Analytics" })); expect(screen.queryByLabelText("Preferências de privacidade")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Privacidade e cookies" })); fireEvent.click(screen.getByRole("button", { name: "Aceitar Google Analytics" }));
     fireEvent.click(screen.getByRole("button", { name: "Medir carrinho" })); expect(events().at(-1)?.[1]).toBe("view_cart");
   });
   it("never initializes analytics in the private preview", () => {
     render(<StoreAnalyticsProvider slug="shop" settings={config} base="" disabled><Trigger/><StoreAnalyticsConsent/></StoreAnalyticsProvider>);
     expect(screen.queryByRole("button", { name: "Privacidade e cookies" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Medir carrinho" })); expect(win.dataLayer).toBeUndefined();
+  });
+  it("allows internal-only stores with no Google key, exposes opposition, and does not show a consent popup", () => {
+    const fetch = vi.fn().mockResolvedValue({ status: 204 }); vi.stubGlobal("fetch", fetch);
+    function InternalTrigger() { const analytics = useStoreAnalytics(); return <button onClick={() => analytics.measure("page_view")}>Contar página</button>; }
+    const internal = analyticsSettingsSchema.parse({ internalEnabled: true, privacyReviewed: true });
+    render(<StoreAnalyticsProvider slug="shop" settings={internal} base="" disabled={false}><InternalTrigger/><StoreAnalyticsConsent/></StoreAnalyticsProvider>);
+    expect(screen.queryByRole("region", { name: "Preferências de privacidade" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Contar página" })); expect(fetch).toHaveBeenCalledTimes(1); expect(win.dataLayer).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Privacidade e cookies" }));
+    expect(screen.queryByRole("button", { name: "Aceitar Google Analytics" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Não participar das estatísticas internas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Contar página" })); expect(fetch).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("commerce_shop:internal-metrics-opt-out:v1")).toBe("true"); expect(sessionStorage.length).toBe(0);
   });
 });

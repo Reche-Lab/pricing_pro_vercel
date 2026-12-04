@@ -5,8 +5,15 @@ import { useStoreAnalytics } from "./StoreAnalytics";
 import type { cartView, publicCommerceProduct } from "@/repositories/commerce";
 
 export function StoreAnalyticsScreen({ path, quoting, cart, products }: { path: string[]; quoting: boolean; cart: Awaited<ReturnType<typeof cartView>> | null; products: ReturnType<typeof publicCommerceProduct>[] }) {
-  const analytics = useStoreAnalytics(), previous = useRef("");
+  const analytics = useStoreAnalytics(), previous = useRef(""), previousInternal = useRef("");
   const pathKey = JSON.stringify(path);
+  useEffect(() => {
+    analytics.setTestMode(cart?.payments?.payment_environment === "test");
+    if (!analytics.internalActive) { previousInternal.current = ""; return; }
+    if (!cart) return;
+    const key = `${analytics.scope}:${pathKey}`;
+    if (previousInternal.current !== key && analytics.measure("page_view")) previousInternal.current = key;
+  }, [analytics, pathKey, cart]);
   useEffect(() => {
     analytics.setPage(JSON.parse(pathKey));
     analytics.setTestMode(cart?.payments?.payment_environment === "test");

@@ -4,6 +4,9 @@ import { analyticsSettingsSchema, analyticsCommercePayload, analyticsPage, analy
 describe("commerce analytics contracts", () => {
   it("is opt-in and validates measurement/property identifiers without accepting arbitrary scripts", () => {
     expect(analyticsSettingsSchema.parse({}).enabled).toBe(false);
+    expect(analyticsSettingsSchema.parse({}).internalEnabled).toBe(false);
+    expect(analyticsSettingsSchema.parse({ internalEnabled: true, privacyReviewed: true }).measurementId).toBe("");
+    expect(analyticsSettingsSchema.safeParse({ internalEnabled: true }).success).toBe(false);
     expect(analyticsSettingsSchema.safeParse({ enabled: true }).success).toBe(false);
     expect(analyticsSettingsSchema.parse({ enabled: true, privacyReviewed: true, measurementId: "g-ABC1234567" }).measurementId).toBe("G-ABC1234567");
     for (const measurementId of ["https://evil.test", '<script>', "G-ABC?email=x"]) expect(analyticsSettingsSchema.safeParse({ enabled: true, measurementId }).success).toBe(false);
