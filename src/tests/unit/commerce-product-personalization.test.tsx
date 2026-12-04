@@ -46,7 +46,7 @@ describe("product artwork and cart confirmation", () => {
     });
     render(<Storefront slug="shop" settings={settings} products={[{ ...product, artworkOptions: { allowTeamPreparation: true, discountFixedCents: 100, maxDiscountPercent: 10, doubleSided: true } }]} path={["carrinho"]} paused={false} libraryEnabled/>);
     const summary = await screen.findByText("Aprove a arte para receber o desconto");
-    expect(summary.closest("details")).toHaveAttribute("open");
+    await waitFor(() => expect(summary.closest("details")).toHaveAttribute("open"));
     expect(screen.getByRole("article", { name: `${product.name} · Equipe` })).toHaveAttribute("id", `item-${id}`);
     fireEvent.click(screen.getByRole("button", { name: "Usar a arte da frente" }));
     await screen.findByText("Mesma arte da frente");

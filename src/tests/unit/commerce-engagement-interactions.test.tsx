@@ -1,0 +1,58 @@
+import React from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StoreDeliveryInquiry } from "@/components/commerce/StoreDeliveryInquiry";
+import { StoreCheckout } from "@/components/commerce/StoreCheckout";
+import { Storefront } from "@/components/commerce/Storefront";
+import { storeRequest } from "@/components/commerce/store-http";
+import { storeSettingsSchema } from "@/domain/commerce/schemas";
+const analytics = vi.hoisted(() => ({ scope: "shop", active: true, available: true, track: vi.fn<(name: string, params?: unknown) => boolean>().mockReturnValue(true), once: vi.fn(() => false), setPage: vi.fn(), setTestMode: vi.fn() }));
+vi.mock("@/components/commerce/StoreAnalytics", () => ({ useStoreAnalytics: () => analytics, StoreAnalyticsProvider: ({ children }: { children: React.ReactNode }) => children, StoreAnalyticsConsent: () => null }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/dynamic", () => ({ default: () => () => null }));
+vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn(), storeMoney: (cents: number) => `R$ ${(cents / 100).toFixed(2)}` }));
+const product = { id: "00000000-0000-4000-8000-000000000001", name: "Botton", description: "", category: "Bottons", imageUrl: "/produto.png", personalized: true, pricingRule: "per_art" as const, minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, unitCents: 100, geometry: null, margins: { bleedMm: 0, safeMarginMm: 0 }, offer: { originalUnitCents: 100, minimumUnitCents: 100, maxDiscountPercent: 0, discountQuantity: 1 } };
+const settings = storeSettingsSchema.parse({ name: "Loja", description: "", logoUrl: "", bannerUrl: "", accent: "#047857", contactEmail: "loja@example.test", contactPhone: "", terms: "Condições", carrierEnabled: true, pickupEnabled: false, pickupAddress: "", deliveryEnabled: false, deliveryCents: 0, deliveryDescription: "" });
+const lines = [{ id: "00000000-0000-4000-8000-000000000002", productId: product.id, quantity: 50, artworkName: "Private artwork", artworkId: null }];
+beforeEach(() => { analytics.active = true; vi.stubGlobal("React", React); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+const calls = (name: string) => analytics.track.mock.calls.filter(([event]) => event === name);
+describe("measured store interactions", () => {
+  it.each(["success", "empty", "error"])("counts a product freight request and its %s result without CEP or artwork names", async outcome => {
+    if (outcome === "error") vi.mocked(storeRequest).mockRejectedValueOnce(new Error("Indisponível"));
+    else vi.mocked(storeRequest).mockResolvedValueOnce({ options: outcome === "empty" ? [] : [{ id: "pickup", name: "Retirada", priceCents: 0 }, { id: "delivery", name: "Entrega", priceCents: 1000 }], warnings: [] });
+    render(<StoreDeliveryInquiry api="/api/store/shop" lines={lines} disabled={false}/>);
+    fireEvent.change(screen.getByLabelText("CEP de destino"), { target: { value: "12345678" } }); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+    await waitFor(() => expect(calls(outcome === "error" ? "shipping_quote_failed" : "shipping_quote")).toHaveLength(1));
+    expect(calls("shipping_quote_requested")).toHaveLength(1);
+    expect(calls("shipping_quote_requested")[0][1]).toMatchObject({ event_source: "product", quantity: 50 });
+    expect(JSON.stringify(analytics.track.mock.calls)).not.toMatch(/12345|Private artwork/);
+    if (outcome === "success") expect(calls("shipping_quote")[0][1]).toMatchObject({ result: "success", result_count: 2 });
+  });
+  it("distinguishes quote freight from checkout freight", async () => {
+    vi.mocked(storeRequest).mockResolvedValue({ options: [] });
+    render(<StoreCheckout intent="quote" cart={{ revision: 1, customer: null, lines, artworks: [], payments: { manual_enabled: true }, calculation: { totalCents: 5000, items: [] } } as never} settings={settings} base="/loja/shop" api="/api/store/shop" disabled={false} onSubmit={vi.fn()}/>);
+    await waitFor(() => expect(screen.queryByText("Recuperando seus dados…")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("radio", { name: "Receber no endereço" }));
+    fireEvent.change(screen.getByLabelText("CEP de faturamento"), { target: { value: "12345678" } });
+    fireEvent.click(screen.getByRole("button", { name: "Calcular frete do carrinho" }));
+    await waitFor(() => expect(calls("shipping_quote")).toHaveLength(1));
+    expect(calls("shipping_quote_requested")[0][1]).toMatchObject({ event_source: "quote", journey: "quote", quantity: 50 });
+  });
+  it("only counts deliberate valid quantity/artwork changes once after stabilization and a displayed price", async () => {
+    vi.mocked(storeRequest).mockImplementation(async (url, _method, body) => url.endsWith("/price") ? { totalCents: 5000, items: (body as { lines: unknown[] }).lines.map(() => ({ unitCents: 100 })) } : { revision: 0, lines: [], artworks: [], customer: null, calculation: null, payments: {} });
+    render(<Storefront slug="shop" settings={settings} products={[product]} path={["produto", product.id]} paused={false}/>);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Adicionar ao carrinho" })).toBeEnabled());
+    expect(calls("view_item")).toHaveLength(1); expect(calls("price_simulation")).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("Quantidade de produtos"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Quantidade de produtos"), { target: { value: "50" } });
+    await waitFor(() => expect(calls("price_simulation")).toHaveLength(1), { timeout: 2500 });
+    expect(calls("price_simulation")[0][1]).toMatchObject({ quantity: 50, artwork_count: 1, interaction: "quantity" });
+    fireEvent.change(screen.getByLabelText("Quantidade de artes"), { target: { value: "2" } });
+    await waitFor(() => expect(calls("price_simulation")).toHaveLength(2), { timeout: 2500 });
+    expect(calls("price_simulation")[1][1]).toMatchObject({ quantity: 50, artwork_count: 2, interaction: "artwork_count" });
+    fireEvent.change(screen.getByLabelText("Quantidade de produtos"), { target: { value: "" } });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 650)); });
+    expect(calls("price_simulation")).toHaveLength(2);
+  });
+});

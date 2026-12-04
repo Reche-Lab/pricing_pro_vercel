@@ -1,4 +1,11 @@
 .root {min-width:0;display:grid;gap:1.5rem;color:#e4e4e7;}
+.views {display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid #3f3f46;}
+.views button {min-height:44px;padding:10px 16px;border-bottom:2px solid transparent;font-size:14px;}
+.views button[aria-pressed=true] {border-color:#34d399;color:#a7f3d0;}
+.metricTitle {display:flex;align-items:center;gap:8px;}
+.metricSelect {min-height:44px;padding:8px 12px;background:#09090b;border:1px solid #3f3f46;border-radius:6px;color:#f4f4f5;font-size:14px;}
+.disclosure {cursor:pointer;min-height:44px;font-size:15px;font-weight:600;}
+.subheading {margin-top:20px;font-size:14px;font-weight:600;}
 .header,.integration,.sectionHeading,.filters {display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;}
 .header h2,.integration>span {display:flex;align-items:center;gap:.625rem;}
 .header h2 {font-size:1.25rem;font-weight:650;}
@@ -45,6 +52,9 @@
 .tableScroll th {color:#a1a1aa;font-weight:500;}
 .tableScroll th:first-child,.tableScroll td:first-child {padding-left:0;overflow-wrap:anywhere;}
 .tableScroll td:not(:first-child) {white-space:nowrap;}
+.tableScroll .engagementTable {min-width:620px;}
+.engagementTable th:first-child,.engagementTable td:first-child {min-width:220px;max-width:320px;}
+.tableScroll:focus-visible {outline:2px solid #5eead4;outline-offset:3px;}
 .hint {margin-top:.75rem;}
 .source {border-top:1px solid #27272a;padding-top:1rem;}
 .success,.error {display:flex;align-items:start;gap:.5rem;font-size:.875rem;padding:.875rem;border-radius:6px;border:1px solid #065f46;background:#022c2222;color:#6ee7b7;}

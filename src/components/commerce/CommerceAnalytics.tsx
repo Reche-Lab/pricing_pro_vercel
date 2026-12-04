@@ -6,12 +6,14 @@ import type { CommerceAnalyticsReport } from "@/repositories/commerce-analytics"
 import { storeMoney, storeRequest } from "./store-http";
 import styles from "./commerce-analytics.module.css";
 import { EditableNumberInput } from "@/components/ui/EditableNumberInput";
+import { CommerceEngagement } from "./CommerceEngagement";
 
 const field = "min-h-11 min-w-0 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100";
 const count = (value: number) => value.toLocaleString("pt-BR");
 const dayLabel = (day: string) => new Date(`${day}T12:00:00-03:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 
 export function CommerceAnalytics() {
+  const [view, setView] = useState<"business" | "interest">("business");
   const [days, setDays] = useState<AnalyticsReportQuery["days"]>("30"), [environment, setEnvironment] = useState<AnalyticsReportQuery["environment"]>("production");
   const [settings, setSettings] = useState<AnalyticsSettings>(defaultAnalyticsSettings), [report, setReport] = useState<CommerceAnalyticsReport | null>(null);
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
@@ -43,7 +45,7 @@ export function CommerceAnalytics() {
   const max = Math.max(1, ...(report?.daily.map(day => day[metric]) ?? []));
   const gaUrl = settings.propertyId ? `https://analytics.google.com/analytics/web/#/p${settings.propertyId}/reports/reportinghub` : "https://analytics.google.com/";
   return <section className={styles.root} aria-label="Métricas e Google Analytics">
-    <header className={styles.header}><div><h2><BarChart3 size={22}/>Métricas da loja</h2><p>Da intenção de orçamento ao pagamento confirmado.</p></div><button type="button" className={styles.button} onClick={() => reload(value => value + 1)} disabled={loading || saving} title="Atualizar indicadores"><RefreshCw size={16} className={loading ? "animate-spin" : undefined}/>Atualizar</button></header>
+    <header className={styles.header}><div><h2><BarChart3 size={22}/>Métricas da loja</h2><p>Do interesse nos produtos ao pagamento confirmado.</p></div><button type="button" className={styles.button} onClick={() => reload(value => value + 1)} disabled={loading || saving} title="Atualizar indicadores"><RefreshCw size={16} className={loading ? "animate-spin" : undefined}/>Atualizar</button></header>
     <div className={styles.integration}><span><ShieldCheck size={18}/>{settings.enabled ? "GA4 configurado · sujeito ao consentimento" : "Google Analytics desativado"}</span><div><button type="button" className={styles.button} onClick={() => setConfigure(value => !value)} aria-expanded={configure}><Settings2 size={16}/>Configurar GA4</button><a className={styles.button} href={gaUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Abrir GA4</a></div></div>
     {configure ? <form onSubmit={event => void save(event)} className={styles.configuration} aria-label="Configuração do Google Analytics 4">
       <div className={styles.fields}><label>ID de medição GA4<input className={field} value={settings.measurementId} placeholder="G-XXXXXXXXXX" onChange={event => change("measurementId", event.target.value)} maxLength={22}/></label><label>ID da propriedade (opcional)<input className={field} inputMode="numeric" value={settings.propertyId} placeholder="Ex.: 123456789" onChange={event => change("propertyId", event.target.value.replace(/\D/g, ""))} maxLength={15}/></label><label>Sem atividade por quantas horas?<EditableNumberInput className={field} min={1} max={168} value={settings.abandonmentHours} onValueChange={value => change("abandonmentHours", value)}/></label></div>
@@ -56,7 +58,8 @@ export function CommerceAnalytics() {
     {message ? <p role="status" className={styles.success}><Check size={16}/>{message}</p> : null}
     {error ? <p role="alert" className={styles.error}>{error}</p> : null}
     <div className={styles.filters}><div role="group" aria-label="Período do relatório">{(["7", "30", "90"] as const).map(value => <button type="button" key={value} aria-pressed={days === value} onClick={() => setDays(value)}>{value} dias</button>)}</div><label>Ambiente<select className={field} value={environment} onChange={event => setEnvironment(event.target.value as typeof environment)}><option value="production">Produção</option><option value="test">Teste</option><option value="all">Todos, inclusive históricos</option></select></label></div>
-    {loading ? <div className={styles.loading} role="status">Carregando os indicadores da loja…</div> : summary && report ? <>
+    <div className={styles.views} role="group" aria-label="Visão das métricas"><button type="button" aria-pressed={view === "business"} onClick={() => setView("business")}>Vendas e orçamentos</button><button type="button" aria-pressed={view === "interest"} onClick={() => setView("interest")}>Interesse na loja</button></div>
+    {loading ? <div className={styles.loading} role="status">Carregando os indicadores da loja…</div> : report && view === "interest" ? <CommerceEngagement data={report.engagement} days={report.daily.map(day => day.day)}/> : summary && report ? <>
       <div className={styles.metrics}>{[
         ["Recebido em pedidos", storeMoney(summary.paidCents), `${count(summary.paidOrders)} pedidos pagos · inclui frete`],
         ["Aguardando pagamento", storeMoney(summary.pendingCents), `${count(summary.pendingOrders)} pedidos pendentes`],
@@ -68,6 +71,6 @@ export function CommerceAnalytics() {
       <section className={styles.section}><h3>Produtos em pedidos pagos</h3>{report.products.length ? <div className={styles.tableScroll}><table><thead><tr><th>Produto</th><th>Unidades</th><th>Itens vendidos</th></tr></thead><tbody>{report.products.map((product, index) => <tr key={`${product.name}:${index}`}><td>{product.name}</td><td>{count(product.quantity)}</td><td>{storeMoney(product.totalCents)}</td></tr>)}</tbody></table></div> : <p className={styles.hint}>Nenhum produto com pagamento confirmado neste período.</p>}</section></div>
       {summary.legacyQuotes > 0 ? <p className={styles.hint}>{count(summary.legacyQuotes)} orçamentos anteriores não têm ambiente identificável. Estão disponíveis no filtro “Todos, inclusive históricos”. Carrinhos antigos só ganham data confiável de atividade após a próxima alteração.</p> : null}
     </> : null}
-    <p className={styles.source}>Fonte deste painel: banco da loja, não relatórios do Google. Período por data de criação dos pedidos/orçamentos e última edição dos carrinhos, em horário de Brasília. Visitas, canais de aquisição e funis de navegação ficam no GA4 e podem ter cobertura menor por consentimento ou bloqueadores.</p>
+    {view === "business" ? <p className={styles.source}>Fonte deste painel: banco da loja, não relatórios do Google. Período por data de criação dos pedidos/orçamentos e última edição dos carrinhos, em horário de Brasília. As interações consentidas estão em Interesse na loja; canais de aquisição e funis completos ficam no GA4.</p> : null}
   </section>;
 }

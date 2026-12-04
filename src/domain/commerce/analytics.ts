@@ -18,13 +18,16 @@ export function publicAnalyticsSettings(raw: unknown): AnalyticsSettings {
   return result.success ? result.data : defaultAnalyticsSettings();
 }
 
-export type AnalyticsEvent = "page_view" | "view_item_list" | "select_item" | "view_item" | "add_to_cart" | "remove_from_cart" | "view_cart" | "begin_checkout" | "add_shipping_info" | "add_payment_info" | "order_created" | "purchase" | "login" | "quote_start" | "quote_review" | "quote_created" | "quote_pdf_download" | "quote_restored" | "catalog_search" | "shipping_quote" | "artwork_uploaded" | "artwork_approved";
+export type AnalyticsEvent = "page_view" | "view_item_list" | "select_item" | "view_item" | "add_to_cart" | "remove_from_cart" | "view_cart" | "begin_checkout" | "add_shipping_info" | "add_payment_info" | "order_created" | "purchase" | "login" | "quote_start" | "quote_review" | "quote_created" | "quote_pdf_download" | "quote_restored" | "catalog_search" | "shipping_quote" | "artwork_uploaded" | "artwork_approved" | "studio_open" | "studio_interaction" | "studio_artwork_used" | "price_simulation" | "shipping_quote_requested" | "shipping_quote_failed";
 export type AnalyticsItem = { item_id: string; item_name: string; price: number; quantity: number };
 export type AnalyticsParameters = {
   currency?: "BRL"; value?: number; items?: AnalyticsItem[]; transaction_id?: string; shipping?: number;
   payment_type?: "pix" | "card" | "wallet" | "manual"; shipping_tier?: "delivery" | "pickup";
   customer_state?: "guest" | "identified" | "unknown"; journey?: "quote" | "purchase";
   method?: "email_code"; result_count?: number;
+  event_source?: "studio" | "product" | "checkout" | "quote";
+  interaction?: "text" | "background" | "layout" | "product" | "image" | "restore" | "quantity" | "artwork_count" | "quantity_table";
+  quantity?: number; artwork_count?: number; result?: "success" | "empty" | "error";
 };
 type PricedItem = { productId: string; name: string; quantity: number; totalCents: number; [key: string]: unknown };
 export function analyticsCommercePayload(items: readonly PricedItem[]): AnalyticsParameters & { items: AnalyticsItem[] } {
@@ -44,6 +47,11 @@ export function safeAnalyticsParameters(raw: AnalyticsParameters): AnalyticsPara
   if (["quote", "purchase"].includes(raw.journey ?? "")) out.journey = raw.journey;
   if (raw.method === "email_code") out.method = raw.method;
   if (Number.isSafeInteger(raw.result_count) && raw.result_count! >= 0) out.result_count = raw.result_count;
+  if (["studio", "product", "checkout", "quote"].includes(raw.event_source ?? "")) out.event_source = raw.event_source;
+  if (["text", "background", "layout", "product", "image", "restore", "quantity", "artwork_count", "quantity_table"].includes(raw.interaction ?? "")) out.interaction = raw.interaction;
+  if (Number.isSafeInteger(raw.quantity) && raw.quantity! > 0 && raw.quantity! <= 1000000) out.quantity = raw.quantity;
+  if (Number.isSafeInteger(raw.artwork_count) && raw.artwork_count! > 0 && raw.artwork_count! <= 10) out.artwork_count = raw.artwork_count;
+  if (["success", "empty", "error"].includes(raw.result ?? "")) out.result = raw.result;
   return out;
 }
 

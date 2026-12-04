@@ -9,8 +9,10 @@ import { storeMoney, storeRequest } from "./store-http";
 import styles from "./store.module.css";
 import { DeliveryTimeline } from "@/components/shipping/DeliveryTimeline";
 import type { ProductionSettings } from "@/domain/shipping/production-lead-time";
+import { useStoreAnalytics } from "./StoreAnalytics";
 
 export function StoreDeliveryInquiry({ api, lines, disabled, disabledReason, production }: { api: string; lines: CartLine[]; disabled: boolean; disabledReason?: string; production?: ProductionSettings }) {
+  const analytics = useStoreAnalytics();
   const [cep, setCep] = useState("");
   const [result, setResult] = useState<CommerceDeliveryResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,10 +31,14 @@ export function StoreDeliveryInquiry({ api, lines, disabled, disabledReason, pro
       if (disabled || busy) return;
       const current = ++generation.current.value;
       setBusy(true); setError(""); setResult(null);
+      const measurement = { event_source: "product" as const, quantity: lines.reduce((sum, line) => sum + line.quantity, 0), ...(new Set(lines.map(line => line.productId)).size === 1 ? { items: [{ item_id: lines[0].productId, item_name: "Produto", quantity: 1, price: 0 }] } : {}) };
+      analytics.track("shipping_quote_requested", measurement);
       try {
         const data = await storeRequest(`${api}/delivery`, "POST", { postalCode: cep, lines });
+        analytics.track("shipping_quote", { ...measurement, result_count: data.options.length, result: data.options.length ? "success" : "empty" });
         if (current === generation.current.value) setResult(data);
       } catch (cause) {
+        analytics.track("shipping_quote_failed", { ...measurement, result: "error" });
         if (current === generation.current.value) setError(cause instanceof Error ? cause.message : "Não foi possível consultar a entrega.");
       } finally { if (current === generation.current.value) setBusy(false); }
     }}>

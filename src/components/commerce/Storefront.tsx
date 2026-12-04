@@ -697,6 +697,12 @@ function ProductDetail({
   const previousSelection = useRef(selectionKey);
   const [quantity, setQuantity] = useState(() => String(selectedQuantity));
   const [groups, setGroups] = useState("1");
+  const pendingSimulation = useRef<{ quantity: number; groups: number; interaction: "quantity" | "artwork_count" | "quantity_table" } | null>(null);
+  function changePricing(nextQuantity: string, nextGroups: string, interaction: "quantity" | "artwork_count" | "quantity_table") {
+    const q = Number(nextQuantity), count = Number(nextGroups || "1");
+    pendingSimulation.current = !preview && analytics.active && Number.isSafeInteger(q) && q > 0 && Number.isSafeInteger(count) && count > 0 && (q !== Number(quantity) || count !== Number(groups || "1")) ? { quantity: q, groups: count, interaction } : null;
+    setQuantity(nextQuantity); setGroups(nextGroups);
+  }
   useEffect(() => {
     if (previousSelection.current === selectionKey) return;
     previousSelection.current = selectionKey; setQuantity(String(selectedQuantity)); setGroups("1");
@@ -765,6 +771,17 @@ function ProductDetail({
     if (analytics.track("view_item", analyticsCommercePayload([{ productId: product.id, name: product.name, quantity: lines.reduce((sum, line) => sum + line.quantity, 0), totalCents: displayPrice.totalCents }]))) viewedProduct.current = product.id;
   }, [analytics, displayPrice, product, lines]);
   const deliveryIssue = commerceSelectionError(lines, product);
+  useEffect(() => {
+    if (!analytics.active) { pendingSimulation.current = null; return; }
+    const pending = pendingSimulation.current;
+    if (preview || !pending || !displayPrice || deliveryIssue || pending.quantity !== Number(quantity) || pending.groups !== Number(groups || "1")) return;
+    const timer = setTimeout(() => {
+      if (pendingSimulation.current !== pending) return;
+      pendingSimulation.current = null;
+      analytics.track("price_simulation", { ...analyticsCommercePayload([{ productId: product.id, name: product.name, quantity: pending.quantity, totalCents: displayPrice.totalCents }]), event_source: "product", quantity: pending.quantity, artwork_count: pending.groups, interaction: pending.interaction });
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [analytics, deliveryIssue, displayPrice, quantity, groups, preview, product]);
   async function addToCart() {
     if (disabled || !price || deliveryIssue || artworkBusy || addingRef.current || (unusedArtworks > 0 && !allowUnused)) return;
     addingRef.current = true;
@@ -829,7 +846,7 @@ function ProductDetail({
             {product.description}
           </p>
           {product.merchant?.enabled ? <p className="mt-2 text-xs text-zinc-500">Disponível para compra · produção e entrega conforme os prazos do pedido.</p> : null}
-          <StoreQuantityPricing product={product} disabled={adding || artworkBusy} onSelect={value => { setQuantity(String(value)); setGroups("1"); quantityInput.current?.focus({ preventScroll: true }); quantityInput.current?.scrollIntoView?.({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); }}/>
+          <StoreQuantityPricing product={product} disabled={adding || artworkBusy} onSelect={value => { changePricing(String(value), "1", "quantity_table"); quantityInput.current?.focus({ preventScroll: true }); quantityInput.current?.scrollIntoView?.({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); }}/>
           <div className={`${styles.form} mt-7 sm:grid-cols-2`}>
             <label>
               Quantidade de produtos
@@ -839,7 +856,7 @@ function ProductDetail({
                 ref={quantityInput}
                 disabled={adding || artworkBusy}
                 value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
+                onChange={(e) => changePricing(e.target.value, groups, "quantity")}
               />
             </label>
             {product.personalized ? (
@@ -851,7 +868,7 @@ function ProductDetail({
                   disabled={adding || artworkBusy}
                   value={groups}
                   aria-invalid={Number(groups) > allowedArtworks || Number(groups) < 1}
-                  onChange={(e) => setGroups(e.target.value)}
+                  onChange={(e) => changePricing(quantity, e.target.value, "artwork_count")}
                 />
               </label>
             ) : null}

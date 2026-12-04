@@ -37,7 +37,7 @@ export function StoreAnalyticsConsent() {
     <div className={styles.preferences}><button type="button" onClick={analytics.showPreferences}><Cookie size={16}/>Privacidade e cookies</button></div>
     {analytics.open ? <section className={styles.consent} role="region" aria-label="Preferências de privacidade">
       <div className={styles.consentHeading}><h2>Sua privacidade, sua escolha</h2>{analytics.consent ? <button type="button" onClick={analytics.closePreferences} aria-label="Fechar preferências" title="Fechar preferências"><X size={18}/></button> : null}</div>
-      <p>Usamos cookies necessários para manter seu carrinho e acesso. Com sua permissão, usamos o Google Analytics para melhorar a loja. Você pode comprar e orçar sem aceitar essas métricas opcionais.</p>
+      <p>Usamos cookies necessários para manter seu carrinho e acesso. Com sua permissão, medimos o uso da loja e usamos o Google Analytics para melhorar sua experiência. Você pode comprar e orçar sem aceitar essas métricas opcionais.</p>
       {analytics.privacySignal ? <p>Respeitamos o sinal de privacidade do seu navegador. As métricas opcionais estão desativadas.</p> : null}
       <div className={styles.consentActions}><button type="button" onClick={() => analytics.choose("denied")}>Somente necessárias</button><button type="button" disabled={analytics.privacySignal} onClick={() => analytics.choose("granted")}>Aceitar métricas</button></div>
     </section> : null}

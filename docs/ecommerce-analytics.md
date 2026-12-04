@@ -14,7 +14,7 @@
 
 ## Fontes Diferentes
 
-O painel interno consulta pedidos, sessões e orçamentos do banco. Não é uma cópia dos relatórios GA4. Visitas, origens de tráfego e eventos de navegação dependem do consentimento, bloqueadores e recebimento pelo Google; consulte esses relatórios no GA4. Não calcular uma taxa de conversão misturando visitantes consentidos com todos os pedidos do banco.
+O painel interno consulta pedidos, sessões e orçamentos do banco. Não é uma cópia dos relatórios GA4. A aba **Interesse na loja** mostra interações consentidas registradas pela própria loja; canais de aquisição e funis completos continuam no GA4. As fontes podem divergir por bloqueadores e interrupções. Não calcular uma taxa de conversão misturando visitantes consentidos com todos os pedidos do banco.
 
 Orçamentos completos exigem identificação por e-mail. Rascunhos com produtos na jornada de orçamento, sem login, não são documentos emitidos. Carrinhos sem alterações por um prazo configurável são candidatos a abandono, não vendas perdidas confirmadas. Nenhum contato ou remarketing é disparado automaticamente.
 
@@ -64,6 +64,24 @@ Parâmetros públicos: itens com ID/nome do catálogo, quantidade, preço, moeda
 - Consultas agregadas com índices por tenant/período, sem retornar dados pessoais de compradores ao painel. Dias são pré-agregados antes de preencher a série, evitando uma varredura de pedidos por dia do gráfico.
 
 ## Próximas Etapas Opcionais
+
+### Interesse na loja
+
+Aplicar também `supabase/migrations/0093_commerce_engagement.sql` antes do deploy. Nenhuma credencial Google adicional é necessária. Na área **Loja online → Métricas e GA4 → Interesse na loja** ficam disponíveis:
+
+- Acessos ao estúdio, tipos de ajustes manuais e artes efetivamente usadas no produto. A demonstração automática não conta como edição.
+- Páginas de produto mais vistas e visitas por produto. Ver um card no catálogo não conta como abrir a página do produto.
+- Simulações de preço por alteração válida de quantidade ou número de artes, após estabilizar por 600 ms e haver preço calculado. A primeira exibição automática do preço não conta como simulação. Quantidades mais consultadas aparecem no detalhamento.
+- Solicitações de frete e resultados com opções, sem opções ou falhas, separados entre produto, checkout e orçamento. A quantidade de transportadoras retornadas não é quantidade de cálculos. Uma solicitação interrompida pode ficar sem resultado.
+- Evolução diária com os mesmos filtros de período do painel. A coleta só ocorre em produção; selecionar Teste não gera atividade fictícia.
+
+A coleta usa a mesma ativação e consentimento das métricas opcionais existentes, respeita DNT/GPC e não funciona na prévia privada ou no pagamento em teste. O endpoint `/api/store/[slug]/analytics` exige origem autorizada, sessão essencial existente, consentimento explícito no payload, validação estrita, limite de tamanho e de frequência. O tenant vem da loja no servidor; produtos são conferidos dentro dele. A sessão é usada somente para autorizar a chamada, sem gravar seu ID nas métricas.
+
+O banco recebe apenas eventos permitidos, UUID público do produto, quantidade, número de artes e categorias fechadas de interação/resultado. Nunca recebe texto digitado, imagem, nome da arte, contato, CEP, endereço, URL ou identificador do comprador. O identificador de visita é aleatório, separado por loja e aba, renovado após 30 minutos sem eventos; não equivale a pessoa única. Retirar o consentimento remove esse identificador local e impede novos envios. Identificadores de evento evitam duplicação em uma repetição da mesma chamada. Registros com mais de 120 dias são removidos em lotes de até 200 quando há nova atividade do mesmo tenant; isso não é uma expiração programada para lojas inativas.
+
+Os eventos `studio_open`, `studio_interaction`, `studio_artwork_used`, `price_simulation`, `shipping_quote_requested` e `shipping_quote_failed` também seguem para o GA4, além de `view_item` e `shipping_quote`. Parâmetros fechados: `event_source`, `interaction`, `quantity`, `artwork_count` e `result`. Não é preciso configurar esses eventos na conta Google para ver o painel interno; dimensões personalizadas no GA4 são opcionais para exploração detalhada. Não há histórico retroativo. A ausência da migration mantém os indicadores operacionais disponíveis e mostra uma instrução específica na nova aba.
+
+### Relatórios Google
 
 Esta entrega não configura a conta Google nem importa relatórios da GA4 Data API. Para exibir usuários, origens e funis Google no painel da plataforma, adicionar autorização de leitura por tenant e tratar limites/latência separadamente. Para enviar compras por webhook sem depender de retorno do navegador, projetar Measurement Protocol com consentimento verificável, identificação GA apropriada, segredo protegido no servidor e uma fila transacional/idempotente. Não enviar conversões financeiras sem consentimento nem acrescentar uma segunda fonte que duplique `purchase`.
 

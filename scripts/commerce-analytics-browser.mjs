@@ -13,6 +13,8 @@ await mkdir(output, { recursive: true });
 const fixtures = await build({ stdin: { contents: "export * from './src/tests/fixtures/commerce-analytics';", resolveDir: root, loader: "ts" }, bundle: true, write: false, platform: "node", format: "esm", alias: { "@": resolve(root, "src") } });
 const { analyticsFixtureReport: report, analyticsFixtureSettings } = await import(`data:text/javascript;base64,${Buffer.from(fixtures.outputFiles[0].contents).toString("base64")}`);
 report.daily = Array.from({ length: 30 }, (_, index) => ({ day: new Date(Date.UTC(2026, 9, 20 + index)).toISOString().slice(0, 10), orders: index > 26 ? [5, 8, 2][index - 27] : 0, paidCents: index > 26 ? [45000, 70000, 8450][index - 27] : 0, quotes: index > 26 ? [3, 7, 2][index - 27] : 0 }));
+report.engagement = { available: true, since: "2026-11-01T12:00:00Z", summary: { visits: 85, pageViews: 210, productViews: 118, studioOpens: 35, studioVisits: 29, studioInteractions: 52, studioUsed: 14, priceSimulations: 67, simulationVisits: 41, shippingRequests: 32, shippingSuccess: 28, shippingEmpty: 1, shippingFailed: 3 }, daily: report.daily.map((day, index) => ({ day: day.day, productViews: index > 20 ? index : 0, studioOpens: index > 24 ? index - 23 : 0, priceSimulations: index > 20 ? index - 15 : 0, shippingRequests: index > 22 ? index - 22 : 0 })), products: [{ id: "00000000-0000-4000-8000-000000000001", name: "Botton personalizado 3,5 cm para eventos e empresas", views: 118, visits: 80, simulations: 67, shippingRequests: 22 }], quantities: [{ quantity: 50, simulations: 25 }, { quantity: 100, simulations: 18 }], studio: [{ interaction: "background", count: 30 }, { interaction: "text", count: 22 }], shipping: [{ source: "product", requests: 22, success: 20, empty: 0, failed: 2 }, { source: "quote", requests: 10, success: 8, empty: 1, failed: 1 }] };
+const engagement = [];
 let config = { ...analyticsFixtureSettings, enabled: true, measurementId: "G-ABC1234567", privacyReviewed: true };
 const products = [{ id: "00000000-0000-4000-8000-000000000001", slug: "botton-3-5-cm", name: "Botton - 3,5 cm", description: "Personalizado", category: "Bottons", imageUrl: "/mockups/botton-25mm-v1/base-verso.png", personalized: false, minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, unitCents: 500, offer: { originalUnitCents: 500, minimumUnitCents: 500, maxDiscountPercent: 0, discountQuantity: 1 }, geometry: null, margins: { bleedMm: 2, safeMarginMm: 2 } }];
 const settings = { name: "Ground Shop", description: "Produtos personalizados", logoUrl: "", bannerUrl: "", accent: "#047857", contactEmail: "loja@example.test", contactPhone: "", pickupEnabled: true, pickupAddress: "Rua da loja, 100", deliveryEnabled: false, deliveryCents: 0, deliveryDescription: "", terms: "Condições da loja" };
@@ -39,6 +41,8 @@ const server = createServer(async (request, response) => {
       let raw = ""; for await (const chunk of request) raw += chunk; const body = raw ? JSON.parse(raw) : null;
       const json = value => { response.setHeader("content-type", "application/json"); response.end(JSON.stringify(value)); };
       if (path === "/api/commerce/admin/analytics") { if (request.method === "PUT") { config = body; return json({ settings: config }); } return json({ settings: config, report }); }
+      if (path.endsWith("/analytics")) { engagement.push(body); response.writeHead(204); return response.end(); }
+      if (path.endsWith("/delivery")) return json({ options: [{ id: "delivery", name: "SEDEX", priceCents: 2200, transitDays: 2 }], warnings: [] });
       if (path.endsWith("/cart")) { if (request.method === "PUT") { assert.equal(body.revision, revision); lines = body.lines; revision++; return json({ ok: true }); } return json({ customer, lines, revision, artworks: [], calculation: calculate(lines), payments }); }
       if (path.endsWith("/price")) return json(calculate(body.lines));
       if (path.endsWith("/checkout-draft")) return json({ version: 0, draft: null });
@@ -64,6 +68,11 @@ try {
   for (const [width, height] of [[1440, 1000], [390, 844], [320, 740]]) {
     await page.setViewportSize({ width, height }); await page.goto(`${origin}/admin`); await page.getByText("Recebido em pedidos", { exact: true }).waitFor(); await fits();
     await page.screenshot({ path: `${output}/dashboard-${width}.png`, fullPage: true });
+    await page.getByRole("button", { name: "Interesse na loja" }).click(); await page.getByText("85 visitas monitoradas").waitFor(); await fits();
+    await page.getByLabel("Métrica de interesse no gráfico").selectOption("shippingRequests");
+    await page.getByText("Criações no estúdio e quantidades consultadas", { exact: true }).click();
+    await page.getByText("Onde os fretes são consultados", { exact: true }).click(); await fits();
+    await page.screenshot({ path: `${output}/interest-${width}.png`, fullPage: true });
     await page.getByRole("button", { name: "Configurar GA4" }).click(); await page.getByLabel("ID de medição GA4").waitFor(); await fits();
     await page.getByLabel("Sem atividade por quantas horas?").fill(""); await page.getByLabel("Sem atividade por quantas horas?").fill("48"); await page.getByRole("button", { name: "Salvar métricas" }).click(); await page.getByRole("status").filter({ hasText: "Configuração de métricas salva" }).waitFor();
     await page.screenshot({ path: `${output}/settings-${width}.png`, fullPage: true });
@@ -76,6 +85,9 @@ try {
     await page.getByRole("button", { name: "Privacidade e cookies" }).click(); await page.getByRole("button", { name: "Aceitar métricas" }).click();
     await page.waitForFunction(() => (window.dataLayer || []).some(value => value[0] === "event" && value[1] === "view_item"));
     await page.getByLabel("Quantidade de produtos", { exact: true }).fill("2");
+    await page.waitForFunction(() => (window.dataLayer || []).some(value => value[1] === "price_simulation"));
+    await page.getByLabel("CEP de destino", { exact: true }).fill("12345678"); await page.getByRole("button", { name: "Consultar", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "SEDEX" }).waitFor();
     await page.getByRole("button", { name: "Adicionar ao carrinho", exact: true }).click();
     await page.getByText("Produto adicionado ao carrinho", { exact: true }).waitFor();
     assert.equal((await events()).filter(event => event[1] === "add_to_cart").length, 1);
@@ -87,5 +99,10 @@ try {
     await page.reload(); await page.getByRole("heading", { name: "Seu pedido", exact: true }).waitFor();
     assert.equal((await events()).filter(event => event[1] === "purchase").length, 0, "Paid order not repeated on refresh");
   }
+  assert.equal(engagement.filter(event => event.name === "shipping_quote_requested").length, 3);
+  assert.equal(engagement.filter(event => event.name === "shipping_quote").length, 3);
+  assert.equal(engagement.filter(event => event.name === "price_simulation").length, 3);
+  assert.equal(new Set(engagement.map(event => event.eventId)).size, engagement.length);
+  assert.doesNotMatch(JSON.stringify(engagement), /never-send|cliente@example|postalCode|12345678|artworkName/);
   assert.deepEqual(errors, []); console.log(`Analytics dashboard/consent/cart/checkout/purchase checks passed. Screenshots: ${output}`);
 } finally { await browser.close(); server.close(); }

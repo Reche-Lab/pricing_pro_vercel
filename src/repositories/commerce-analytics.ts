@@ -2,6 +2,8 @@ import { getPool } from "@/lib/db/client";
 import { commerceTransaction } from "./commerce";
 import { analyticsSettingsSchema, publicAnalyticsSettings, type AnalyticsReportQuery, type AnalyticsSettings } from "@/domain/commerce/analytics";
 import { CommerceError } from "@/domain/commerce/commerce";
+import { commerceEngagementReport } from "./commerce-engagement";
+import type { CommerceEngagementReport } from "@/domain/commerce/engagement";
 
 export async function loadCommerceAnalyticsSettings(tenantId: string) {
   const row = (await getPool().query("select analytics_settings from commerce_stores where tenant_id=$1", [tenantId])).rows[0];
@@ -17,6 +19,7 @@ export async function saveCommerceAnalyticsSettings(tenantId: string, userId: st
   return settings;
 }
 export type CommerceAnalyticsReport = {
+  engagement?: CommerceEngagementReport;
   days: number; environment: AnalyticsReportQuery["environment"]; abandonmentHours: number;
   summary: { orders: number; paidOrders: number; pendingOrders: number; refundedOrders: number; paidCents: number; pendingCents: number; quotes: number; quoteCents: number; carts: number; guestCarts: number; identifiedCarts: number; guestQuoteDrafts: number; identifiedQuoteDrafts: number; abandonedCarts: number; legacyQuotes: number };
   daily: { day: string; orders: number; paidCents: number; quotes: number }[];
@@ -69,5 +72,5 @@ export async function commerceAnalyticsReport(tenantId: string, query: Analytics
     (select coalesce(jsonb_agg(to_jsonb(p)),'[]'::jsonb) from top_products p) as products
   `, [tenantId, Number(query.days), query.environment, settings.abandonmentHours]);
   if (!result.rows[0]) throw new CommerceError("Não foi possível montar os indicadores.", 503);
-  return { days: Number(query.days), environment: query.environment, abandonmentHours: settings.abandonmentHours, ...result.rows[0] };
+  return { days: Number(query.days), environment: query.environment, abandonmentHours: settings.abandonmentHours, ...result.rows[0], engagement: await commerceEngagementReport(tenantId, query) };
 }

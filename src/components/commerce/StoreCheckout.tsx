@@ -170,16 +170,18 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
     const key = freightKey, generation = ++quoteGeneration.current;
     if (quoting) setIncludeQuoteShipping(true);
     setShippingBusy(true); setShippingError(""); setFreight(null);
+    const measurement = { journey: quoting ? "quote" as const : "purchase" as const, event_source: quoting ? "quote" as const : "checkout" as const, quantity: cart.lines.reduce((sum, line) => sum + line.quantity, 0) };
+    analytics.track("shipping_quote_requested", measurement);
     try {
       const result = await storeRequest(`${api}/checkout-delivery`, "POST", { postalCode, revision: cart.revision, ...(preview ? { lines: cart.lines } : {}) });
+      analytics.track("shipping_quote", { ...measurement, result_count: result.options.length, result: result.options.length ? "success" : "empty" });
       if (latestFreightKey.current !== key || generation !== quoteGeneration.current) return;
       const options = sortShippingOptions(result.options);
       setFreight({ key, options, expiresAt: Date.now() + 900000 });
       setServiceId(options[0]?.id ?? "delivery");
-      analytics.track("shipping_quote", { journey: quoting ? "quote" : "purchase", result_count: options.length });
       if (result.warnings?.length) setShippingError(result.warnings.join(" "));
       else if (!options.length) setShippingError("Nenhuma opção de entrega disponível para este CEP. Tente novamente ou consulte a loja.");
-    } catch (cause) { if (generation === quoteGeneration.current) setShippingError(cause instanceof Error ? cause.message : "Não foi possível calcular o frete."); }
+    } catch (cause) { analytics.track("shipping_quote_failed", { ...measurement, result: "error" }); if (generation === quoteGeneration.current) setShippingError(cause instanceof Error ? cause.message : "Não foi possível calcular o frete."); }
     finally { if (generation === quoteGeneration.current) setShippingBusy(false); }
   }
   function changeDeliveryAddress(next: ContactDraft) { setAddress(next); setCustomEdited(true); }

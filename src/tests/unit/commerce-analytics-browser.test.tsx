@@ -15,8 +15,20 @@ afterEach(() => {
   history.replaceState({}, "", "/");
   for (const name of document.cookie.split(";").map(part => part.split("=")[0].trim())) document.cookie = `${name}=;Max-Age=0;Path=/`;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 describe("consent-gated store measurement", () => {
+  it("applies consent, test mode and disposal equally to first-party engagement collection", () => {
+    const fetch = vi.fn().mockResolvedValue({ status: 204 }); vi.stubGlobal("fetch", fetch);
+    const tracker = createStoreAnalytics("shop", config, "");
+    tracker.track("page_view"); expect(fetch).not.toHaveBeenCalled();
+    tracker.choose("granted"); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(1);
+    tracker.setTestMode(true); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(1);
+    tracker.setTestMode(false); tracker.choose("denied"); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem("commerce_shop:engagement-visit:v1")).toBeNull();
+    tracker.choose("granted"); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(2);
+    tracker.dispose(); tracker.track("page_view"); expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it("keeps only recognized acquisition categories and the referrer origin, never free-form campaigns", () => {
     history.replaceState({}, "", "/?utm_source=google&utm_medium=cpc&utm_campaign=NomeDoCliente&email=secret@test&gclid=private");
     vi.spyOn(document, "referrer", "get").mockReturnValue("https://www.google.com/search?q=private-name&email=secret@test");

@@ -10,6 +10,8 @@ import { readStudioDraft, writeStudioDraft } from "@/components/commerce/studio-
 import { studioInitialArtwork } from "@/domain/commerce/studio-demo";
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 const mockups = vi.hoisted(() => ({ automatic: true, pending: new Map<string, () => void>() }));
+const analytics = vi.hoisted(() => ({ active: false, track: vi.fn<(name: string, parameters?: unknown) => boolean>().mockReturnValue(true) }));
+vi.mock("@/components/commerce/StoreAnalytics", () => ({ useStoreAnalytics: () => analytics }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
 vi.mock("@/components/commerce/studio-purchase", () => ({ saveStudioPurchase: vi.fn(async () => "saved-art") }));
 vi.mock("@/components/commerce/studio-draft-cache", () => ({ readStudioDraft: vi.fn(async () => null), writeStudioDraft: vi.fn(async () => true) }));
@@ -20,7 +22,7 @@ vi.mock("@/components/commerce/StoreProductMockup", () => ({ StoreProductMockup:
   return <canvas aria-label={fixedSide === "front" ? "Frente do exemplo" : "Verso do exemplo"}/>;
 } }));
 const products = [{ id: "demo", name: "Botton 3,5 cm", personalized: true, geometry: { shape: "circle", widthMm: 35, heightMm: 35 }, margins: { safeMarginMm: 3, bleedMm: 3 }, artworkOptions: { mockup: defaultMockup() } }] as StoreProduct[];
-afterEach(() => { cleanup(); mockups.automatic = true; mockups.pending.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); analytics.active = false; mockups.automatic = true; mockups.pending.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 function introEnvironment(reduced = false) {
   vi.useFakeTimers();
   const media = { matches: reduced, addEventListener: vi.fn(), removeEventListener: vi.fn() };
@@ -39,6 +41,17 @@ async function settleIntroStage(stage: number | "complete") {
   throw new Error(`The studio did not settle at stage ${stage}.`);
 }
 describe("studio creative demonstration", () => {
+  it("counts a consented opening once, never counts automatic demo changes as customer edits or sends the typed text", async () => {
+    introEnvironment(); analytics.active = true;
+    render(<StudioPersonalizer products={products} base="" slug="store" autoDemo/>);
+    await advanceIntro(200); await advanceIntro(500); await advanceIntro(3000);
+    expect(analytics.track.mock.calls.filter(([name]) => name === "studio_open")).toHaveLength(1);
+    expect(analytics.track.mock.calls.filter(([name]) => name === "studio_interaction")).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("Sua mensagem"), { target: { value: "Mensagem privada do cliente" } });
+    fireEvent.change(screen.getByLabelText("Sua mensagem"), { target: { value: "Mensagem privada editada" } });
+    expect(analytics.track.mock.calls.filter(([name]) => name === "studio_interaction")).toHaveLength(1);
+    expect(JSON.stringify(analytics.track.mock.calls)).not.toContain("Mensagem privada");
+  });
   it("keeps the previews mounted while both sides blend, then starts the next viewing interval", async () => {
     introEnvironment();
     vi.mocked(renderStudioArtwork).mockResolvedValueOnce({ dataUrl: "old", truncated: false, mimeType: "image/png", fileSize: 1 }).mockResolvedValueOnce({ dataUrl: "new", truncated: false, mimeType: "image/png", fileSize: 1 });

@@ -10,6 +10,7 @@ export function StoreAnalyticsScreen({ path, quoting, cart, products }: { path: 
   useEffect(() => {
     analytics.setPage(JSON.parse(pathKey));
     analytics.setTestMode(cart?.payments?.payment_environment === "test");
+    if (!cart) return;
     if (!analytics.active) { previous.current = ""; return; }
     const key = `${analytics.scope}:${pathKey}:${quoting}`;
     if (previous.current === key) return;

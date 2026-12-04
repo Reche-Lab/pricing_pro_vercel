@@ -14,6 +14,8 @@ import { useCommercePreview } from "./CommercePreviewProvider";
 import { saveStudioPurchase, type StudioSaveProgress } from "./studio-purchase";
 import { readStudioDraft, writeStudioDraft } from "./studio-draft-cache";
 import type { StudioDraft } from "@/domain/commerce/studio-draft";
+import type { EngagementInteraction } from "@/domain/commerce/engagement";
+import { useStoreAnalytics } from "./StoreAnalytics";
 import { validateStudioLibraryAsset } from "./studio-library";
 import styles from "./studio.module.css";
 const LibraryPicker = dynamic(() => import("./StudioLibraryPicker").then(module => module.StudioLibraryPicker), { ssr: false });
@@ -28,6 +30,7 @@ const textModes = [
 ] as const;
 
 export function StudioPersonalizer({ products, base, slug, preview = false, autoDemo = false, libraryEnabled = false }: { products: StoreProduct[]; base: string; slug: string; preview?: boolean; autoDemo?: boolean; libraryEnabled?: boolean }) {
+  const analytics = useStoreAnalytics(), opened = useRef(false), interactionTimes = useRef(new Map<string, number>());
   const id = useId();
   const router = useRouter(), simulation = useCommercePreview();
   const savingRef = useRef(false), progress = useRef<StudioSaveProgress>({ artworkId: null, prepared: false });
@@ -52,6 +55,9 @@ export function StudioPersonalizer({ products, base, slug, preview = false, auto
   const introComplete = introStep === STUDIO_DEMO_STEPS.length;
   const product = products.find(item => item.id === selected) ?? products[0];
   const geometry = product?.geometry, margins = product?.margins;
+  useEffect(() => {
+    if (!preview && product?.geometry && (product.artworkOptions?.mockup || product.artworkOptions?.doubleSided) && !opened.current && analytics.active && analytics.track("studio_open", { event_source: "studio" })) opened.current = true;
+  }, [analytics, product, preview]);
   useEffect(() => {
     let active = true;
     void readStudioDraft({ slug, preview }).then(draft => {
@@ -120,6 +126,13 @@ export function StudioPersonalizer({ products, base, slug, preview = false, auto
     focusRequested.current = false; messageRef.current?.focus(); messageRef.current?.select();
   }, [tab, introStep, draftReady]);
   if (!geometry || !product.artworkOptions?.mockup && !product.artworkOptions?.doubleSided) return null;
+  function measureInteraction(interaction: EngagementInteraction) {
+    if (preview || !analytics.active) return;
+    const now = Date.now(), previous = interactionTimes.current.get(interaction);
+    if (previous !== undefined && now - previous < 1500) return;
+    interactionTimes.current.set(interaction, now);
+    analytics.track("studio_interaction", { event_source: "studio", interaction, items: [{ item_id: product.id, item_name: product.name, quantity: 1, price: 0 }] });
+  }
   const interruptIntro = () => { introRunning.current = false; setIntroTransition("idle"); if (introStep !== null) setIntroStep(null); };
   const pauseIntro = () => { introRunning.current = false; setIntroTransition("idle"); };
   const captureClick = (event: React.MouseEvent) => {
@@ -127,9 +140,10 @@ export function StudioPersonalizer({ products, base, slug, preview = false, auto
     // Controlled inputs must read their new value before any capture-phase rerender.
     if ((event.target as Element).closest("button")) interruptIntro();
   };
-  const changeProduct = (id: string) => { dirty.current = true; interruptIntro(); resetProgress(); setSelected(id); };
+  const changeProduct = (id: string) => { measureInteraction("product"); dirty.current = true; interruptIntro(); resetProgress(); setSelected(id); };
   const restoreDraft = () => {
     if (!lastDraft) return;
+    measureInteraction("restore");
     interruptIntro(); dirty.current = false; resetProgress(); setArtwork(lastDraft.artwork); setRestored(true);
   };
   const newArtwork = () => { interruptIntro(); dirty.current = false; latestDraft.current = null; resetProgress(); setArtwork(studioInitialArtwork()); setRestored(false); setTab("text"); };
@@ -138,8 +152,9 @@ export function StudioPersonalizer({ products, base, slug, preview = false, auto
     if (skip) setArtwork(studioInitialArtwork());
   };
   const resetProgress = () => { progress.current = { artworkId: null, prepared: false }; setSaveError(""); };
-  const update = (patch: Partial<StudioArtwork>) => { if (savingRef.current) return; dirty.current = true; setRestored(false); interruptIntro(); resetProgress(); setArtwork(current => ({ ...current, ...patch })); };
+  const update = (patch: Partial<StudioArtwork>) => { if (savingRef.current) return; measureInteraction("text" in patch || "showText" in patch ? "text" : "mode" in patch || "font" in patch ? "layout" : "backgroundImage" in patch ? "image" : "background"); dirty.current = true; setRestored(false); interruptIntro(); resetProgress(); setArtwork(current => ({ ...current, ...patch })); };
   function changeGradient(gradient: StudioGradient) {
+    measureInteraction("background");
     dirty.current = true; interruptIntro(); resetProgress();
     setArtwork(current => ({ ...current, gradient, colors: gradient !== "solid" && current.colors.length === 1 ? [...current.colors, extraColors[1]] : current.colors }));
   }
@@ -158,6 +173,7 @@ export function StudioPersonalizer({ products, base, slug, preview = false, auto
       if (rendered.truncated) throw new Error("Encurte sua mensagem para que todas as letras caibam na área segura.");
       const file = { fileName: `arte-estudio.${rendered.mimeType === "image/webp" ? "webp" : "png"}`, dataUrl: rendered.dataUrl, mimeType: rendered.mimeType, fileSize: rendered.fileSize };
       const artworkId = await saveStudioPurchase({ slug, productId: product.id, file, progress: progress.current, preview: preview ? simulation! : undefined });
+      if (!preview) analytics.track("studio_artwork_used", { event_source: "studio", items: [{ item_id: product.id, item_name: product.name, quantity: 1, price: 0 }] });
       router.push(`${commerceProductPath(base, product)}?arteEstudio=${encodeURIComponent(artworkId)}`);
     } catch (cause) { setSaveError(cause instanceof Error ? cause.message : "Não foi possível salvar sua arte. Tente novamente."); }
     finally { savingRef.current = false; setSaving(false); }
