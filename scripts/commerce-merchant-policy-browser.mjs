@@ -80,6 +80,15 @@ try {
     await page.goto(`${origin}/condicoes`, { waitUntil: "networkidle" });
     await page.locator("#trocas-e-devolucoes").waitFor();
     assert.ok(await page.locator("#trocas-e-devolucoes").textContent().then(value => value.includes("30 dias corridos")));
+    const mapsNotice = page.getByRole("region", { name: "Serviços do Google Maps", exact: true });
+    const content = mapsNotice.locator(":scope > div");
+    assert.ok((await content.boundingBox()).width > 200, "Maps notice belongs in the flexible content column, not the icon gutter");
+    assert.ok((await mapsNotice.getByRole("heading").boundingBox()).width > 200, "Maps title remains readable");
+    await mapsNotice.screenshot({ path: `${output}/maps-notice-${width}.png` });
+    await page.emulateMedia({ media: "print" });
+    assert.ok((await content.boundingBox()).width > 200, "Maps content remains readable when printing");
+    assert.equal(await mapsNotice.locator(":scope > span").isVisible(), false, "Decorative icon stays hidden in print");
+    await page.emulateMedia({ media: "screen" });
     await fits(); await page.locator("#trocas-e-devolucoes").screenshot({ path: `${output}/public-policy-${width}.png` });
     console.log(`Merchant policy: opt-in, validation, save, re-review, disable, guidance and public policy passed at ${width}px.`);
   }

@@ -6,10 +6,22 @@ import { purchaseConditionsPage, purchaseConditionsText, PURCHASE_CONDITIONS_VER
 import { StoreInstitutionalPage } from "@/components/commerce/StoreInstitutionalPage";
 import { storeSettingsSchema } from "@/domain/commerce/schemas";
 import { storePageMetadata, institutionalStructuredData } from "@/services/commerce/store-seo";
+import { storeInstitutionalPage } from "@/domain/commerce/institutional";
 
 const settings = storeSettingsSchema.parse({ name: "Ground Shop", description: "Loja", logoUrl: "", bannerUrl: "", accent: "#047857", contactEmail: "loja@example.test", contactPhone: "11999990000", pickupEnabled: true, pickupAddress: "Rua da loja, 10", deliveryEnabled: true, deliveryCents: 1500, deliveryDescription: "Entrega combinada", terms: "Produção em prazo combinado.\n\nConfirme a data do evento com a equipe." });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 describe("clear purchase conditions", () => {
+  it.each(["condicoes", "politica-de-privacidade", "termos-de-uso", "avaliacoes-google"])("keeps the Maps notice in the content column on %s", slug => {
+    const page = slug === "condicoes" ? purchaseConditionsPage("ground-shop", settings) : storeInstitutionalPage("ground-shop", [slug])!;
+    const html = renderToStaticMarkup(<StoreInstitutionalPage slug="ground-shop" page={page} settings={settings}/>);
+    const document = new DOMParser().parseFromString(html, "text/html");
+    const notice = document.querySelector('section[aria-label="Serviços do Google Maps"]')!;
+    expect(notice.children).toHaveLength(2);
+    expect(notice.children[0].getAttribute("aria-hidden")).toBe("true");
+    expect(notice.children[1].querySelector("h2")?.textContent).toBe("Avaliações públicas do Google Maps");
+    expect(notice.children[1].querySelector("p")?.textContent).toContain("A exibição de avaliações utiliza o Google Maps");
+    for (const link of notice.querySelectorAll("a")) { expect(link.getAttribute("target")).toBe("_blank"); expect(link.getAttribute("rel")).toBe("noopener noreferrer"); }
+  });
   it("separates responsibilities and preserves the store-specific conditions without waiving consumer rights", () => {
     const page = purchaseConditionsPage("ground-shop", settings);
     expect(new Set(page.sections.map(section => section.id)).size).toBe(page.sections.length);
