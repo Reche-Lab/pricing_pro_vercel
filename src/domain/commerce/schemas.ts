@@ -5,6 +5,7 @@ import { commerceArtworkOptionsSchema } from "./artwork-options";
 import { productionSettingsSchema } from "@/domain/shipping/production-lead-time";
 import { storeExperienceSchema } from "./studio-experience";
 import { commerceMerchantSchema } from "./merchant";
+import { commerceReturnPolicySchema } from "./return-policy";
 
 export const cartLineSchema = z
   .object({
@@ -35,6 +36,7 @@ export const storeSettingsSchema = z
       catalogHeading: z.string().trim().max(100).optional(), catalogDescription: z.string().trim().max(500).optional(),
     }).strict().optional(),
     logoUrl: safeImageUrl,
+    returnPolicy: commerceReturnPolicySchema.optional(),
     faviconUrl: safeImageUrl.optional(),
     bannerUrl: safeImageUrl,
     theme: z.enum(["light", "dark", "system"]).optional(),

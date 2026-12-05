@@ -6,6 +6,7 @@ import { purchaseConditionsPage } from "@/domain/commerce/purchase-conditions";
 import { storeBrandMetadata } from "./store-branding";
 import { storeHomeContent, storeCategoryContent, commerceCategoryPath, commerceProductHeading } from "@/domain/commerce/store-content";
 import { commerceProductPath } from "@/domain/commerce/product-urls";
+import { commerceReturnPolicyStructuredData } from "@/domain/commerce/return-policy";
 
 export function commerceSiteOrigin(appUrl = process.env.APP_URL || "https://liaflow-calcula.vercel.app") {
   const url = new URL(appUrl);
@@ -59,10 +60,11 @@ export function institutionalStructuredData(slug: string, pageSlug: string, sett
   if (!page) return null;
   const base = commerceStoreUrl(slug, origin);
   const url = `${base}/${page.slug}`;
+  const returnPolicy = commerceReturnPolicyStructuredData(settings.returnPolicy, base);
   return {
     "@context": "https://schema.org",
     "@graph": [
-      { "@type": "Organization", "@id": `${base}#organization`, name: settings.name, url: base, email: settings.contactEmail, ...(settings.logoUrl ? { logo: settings.logoUrl } : {}) },
+      { "@type": "Organization", "@id": `${base}#organization`, name: settings.name, url: base, email: settings.contactEmail, ...(settings.logoUrl ? { logo: settings.logoUrl } : {}), ...(returnPolicy ? { hasMerchantReturnPolicy: returnPolicy } : {}) },
       { "@type": page.slug === "quem-somos" ? "AboutPage" : "WebPage", "@id": `${url}#webpage`, url, name: `${page.title} | ${settings.name}`, description: page.description,
         inLanguage: "pt-BR", dateModified: page.updatedAt ?? INSTITUTIONAL_UPDATED,
         about: { "@id": `${base}#organization` }, publisher: { "@id": `${base}#organization` },
@@ -81,9 +83,10 @@ export function serializeStructuredData(value: unknown) {
 
 export function storeIdentityStructuredData(slug: string, settings: StoreSettings, origin = commerceSiteOrigin()) {
   const base = commerceStoreUrl(slug, origin);
+  const returnPolicy = commerceReturnPolicyStructuredData(settings.returnPolicy, base);
   return { "@context": "https://schema.org", "@graph": [
     { "@type": "Organization", "@id": `${base}#organization`, name: settings.name, url: base, email: settings.contactEmail,
-      ...(settings.contactPhone ? { telephone: settings.contactPhone } : {}), ...(settings.logoUrl ? { logo: settings.logoUrl } : {}) },
+      ...(settings.contactPhone ? { telephone: settings.contactPhone } : {}), ...(settings.logoUrl ? { logo: settings.logoUrl } : {}), ...(returnPolicy ? { hasMerchantReturnPolicy: returnPolicy } : {}) },
     { "@type": "WebSite", "@id": `${base}#website`, url: base, name: settings.name, inLanguage: "pt-BR", publisher: { "@id": `${base}#organization` } },
   ] };
 }

@@ -5,10 +5,27 @@ import { CommerceHelp, CommerceThemePicker } from "@/components/commerce/Commerc
 import { CommerceAdmin } from "@/components/commerce/CommerceAdmin";
 import { storeRequest } from "@/components/commerce/store-http";
 import { analyticsFixtureReport, analyticsFixtureSettings } from "../fixtures/commerce-analytics";
+import { discoverySettings } from "../fixtures/commerce-discovery";
 vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn(), storeMoney: (n: number) => String(n) }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); history.replaceState({}, "", "/"); });
 
 describe("commerce configuration controls", () => {
+  it("saves the reviewed return policy from the search tab through the authenticated store endpoint", async () => {
+    const initial = { store: { tenant_id: "tenant", enabled: false, status: "draft", platform_id: "channel", settings: discoverySettings }, products: [], variants: [], platforms: [{ id: "channel", name: "WhatsApp" }], orders: [], payments: null };
+    let saved = discoverySettings;
+    vi.mocked(storeRequest).mockImplementation(async (_url, method, body) => {
+      if (method === "PUT") { saved = (body as { settings: typeof discoverySettings }).settings; return { ok: true }; }
+      return { ...initial, store: { ...initial.store, settings: saved } };
+    });
+    render(<CommerceAdmin initial={initial as never} tenantName="Ground Shop"/>);
+    fireEvent.click(screen.getByRole("button", { name: "Busca e catálogo" }));
+    fireEvent.click(await screen.findByLabelText("Divulgar a política desta loja"));
+    fireEvent.change(screen.getByLabelText("Política que o cliente vai ler", { selector: "textarea" }), { target: { value: "Fale com a loja para solicitar sua devolução e receber as instruções de envio." } });
+    fireEvent.click(screen.getByLabelText(/Revisei o texto/));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar loja e política" }));
+    await waitFor(() => expect(storeRequest).toHaveBeenCalledWith("/api/commerce/admin", "PUT", expect.objectContaining({ products: [], settings: expect.objectContaining({ returnPolicy: expect.objectContaining({ enabled: true, confirmed: true, mode: "page" }) }) })));
+    expect(await screen.findByText("Política salva")).toBeInTheDocument();
+  });
   it("honors the dashboard shortcut directly into the analytics tab", async () => {
     history.replaceState({}, "", "/commerce?tab=analytics");
     const initial = { store: { tenant_id: "tenant" }, products: [], variants: [], platforms: [], orders: [], payments: null };

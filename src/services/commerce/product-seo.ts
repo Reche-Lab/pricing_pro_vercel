@@ -8,6 +8,7 @@ import { quantityPriceDescription, quantitySelection, publicPriceMoney } from "@
 import { commerceMerchantSchema } from "@/domain/commerce/merchant";
 import { commerceProductHeading } from "@/domain/commerce/store-content";
 import { groundShopBotton } from "@/domain/commerce/ground-shop-bottons";
+import { commerceReturnPolicyStructuredData } from "@/domain/commerce/return-policy";
 
 type Product = ReturnType<typeof publicCommerceProduct>;
 function productSeo(slug: string, product: Product, settings: StoreSettings, origin: string) {
@@ -38,6 +39,7 @@ export function storeProductStructuredData(slug: string, product: Product, setti
   const offerUrl = row.quantity === product.minQuantity ? url : `${url}?quantidade=${row.quantity}`;
   const merchant = commerceMerchantSchema.safeParse(product.merchant);
   const configured = merchant.success && merchant.data.enabled ? merchant.data : undefined;
+  const returnPolicy = commerceReturnPolicyStructuredData(settings.returnPolicy, base);
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -54,7 +56,8 @@ export function storeProductStructuredData(slug: string, product: Product, setti
           eligibleQuantity: { "@type": "QuantitativeValue", minValue: row.quantity, maxValue: row.quantity, unitCode: "C62" },
           priceSpecification: { "@type": "UnitPriceSpecification", price: offerPrice, priceCurrency: "BRL", referenceQuantity: { "@type": "QuantitativeValue", value: row.quantity, unitCode: "C62", valueReference: { "@type": "QuantitativeValue", value: 1, unitCode: "C62" } } },
           ...(configured ? { availability: "https://schema.org/InStock", itemCondition: "https://schema.org/NewCondition" } : {}),
-          seller: { "@type": "Organization", name: settings.name, url: base } } },
+          ...(returnPolicy ? { hasMerchantReturnPolicy: { "@id": returnPolicy["@id"] } } : {}),
+          seller: { "@type": "Organization", name: settings.name, url: base, ...(returnPolicy ? { "@id": `${base}#organization`, hasMerchantReturnPolicy: returnPolicy } : {}) } } },
       { "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: [
         { "@type": "ListItem", position: 1, name: settings.name, item: base },
         { "@type": "ListItem", position: 2, name: "Produtos", item: `${base}/catalogo` },

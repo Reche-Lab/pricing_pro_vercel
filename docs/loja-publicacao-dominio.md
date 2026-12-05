@@ -413,6 +413,104 @@ indexação e rastreamento pós-deploy continuam dependendo da homologação ind
 HTML válido, 308 e sitemap não comprovam indexação nem garantem posição. Esses
 resultados só podem ser confirmados no Search Console após novo rastreamento.
 
+## Devoluções e Frete nas Listagens do Google
+
+Implementação de 5 de dezembro de 2026. Os avisos de `hasMerchantReturnPolicy` e
+`shippingDetails` são recomendações de enriquecimento, não justificativa para
+inventar uma política, um frete grátis ou um prazo válido para todo o catálogo.
+
+### Configuração da Política Por Tenant
+
+Em **Loja online → Busca e catálogo → Devoluções e confiança na compra**:
+
+1. Marque **Divulgar a política desta loja**. A opção inicia desativada, inclusive
+   para lojas já existentes: nenhuma condição comercial é aprovada automaticamente.
+2. Escolha o nível de informação. **Página da política, sem resumir as condições**
+   publica o endereço do texto, sem presumir dias ou custos. É a opção indicada
+   quando produtos personalizados ou situações diferentes exigem análise própria.
+3. Para **Página, prazo e condições gerais**, informe os dias corridos após o
+   recebimento, método de devolução e custo. O formulário atende Brasil, não aceita
+   prazo inferior a 7 dias e só inclui valor de envio quando a loja declara uma
+   cobrança fixa positiva. A validação não substitui a revisão da política real
+   nem torna lícita uma cobrança: direitos legais e garantias devem ser preservados.
+4. Preencha o texto público, confira a prévia e confirme a revisão. Alterar texto,
+   modo, prazo ou custos desmarca a confirmação. Não inclua informações internas.
+5. Clique **Salvar loja e política**. Usa o salvamento existente da loja, incluindo
+   as edições atuais de catálogo/configurações, e as mesmas permissões de
+   owner/admin/superadmin e proteção de origem. Erros aparecem junto ao botão.
+   O indicador distingue alterações não salvas, política salva e não divulgada.
+6. Com a loja publicada, confira **Ver política publicada**. O texto e as condições
+   estruturadas são exibidos em `/condicoes#trocas-e-devolucoes`; o rodapé ganha
+   um link direto. A prévia administrativa usa as condições salvas do próprio tenant.
+
+A configuração fica no JSON de `commerce_stores.settings`, sem migration ou nova
+variável. O salvamento é auditado pelo fluxo existente `commerce.store.save`.
+Não muda as políticas de outros tenants, preços, frete ou produtos. Novos pedidos
+continuam guardando o texto integral das condições vigentes na compra; textos já
+registrados em pedidos não são reescritos por uma alteração posterior.
+
+### Dados Estruturados
+
+A política ativa é incluída sob `Organization.hasMerchantReturnPolicy` na home e
+nas páginas institucionais. Nas páginas de produto, `Offer.hasMerchantReturnPolicy`
+referencia o mesmo `@id`, definido na organização vendedora no próprio documento.
+O modo página utiliza `merchantReturnLink`, alternativa suportada pelo Google no
+nível da organização; o modo detalhado inclui país, janela de devolução, métodos
+e custos explícitos. Os valores exibidos ao cliente e a marcação usam a mesma
+configuração validada, sem padrão implícito de devolução proibida/gratuita.
+
+Configurações ausentes, desativadas ou inválidas não produzem essa marcação.
+O endereço respeita o domínio canônico autorizado do tenant; sem domínio próprio,
+utiliza `/loja/{slug}`. O texto é escapado tanto no HTML quanto no JSON-LD.
+Nenhuma avaliação, preço promocional ou disponibilidade adicional é inventada.
+
+### Frete Variável no Merchant Center
+
+Em **Entrega no Google Merchant Center**, expanda as orientações e use **Copiar
+orientações de frete**. A referência utiliza a última configuração **salva**, não
+uma alteração ainda em edição, e informa transportadora, tarifa fixa/local quando
+existir, retirada, capacidade, mínimo de produção e datas sem produção.
+
+Na conta Google do lojista, configure os destinos realmente atendidos, serviços,
+tabelas/custos aplicáveis e produção separada do transporte. Compare com CEPs e
+quantidades reais no checkout. O mínimo de produção não cobre automaticamente
+pedidos grandes: com mínimo de 3 dias e 100 unidades/dia, 300 unidades exigem
+3 dias úteis e 301 exigem 4. Esses valores vêm das regras salvas da loja.
+
+O botão **Abrir Merchant Center** é um atalho, não uma conexão automática. Nenhuma
+credencial Google é solicitada, nenhuma conta externa é alterada e não se publica
+`shippingDetails` fictício. Retirada gratuita não é anunciada como frete grátis
+para o Brasil. O aviso de `shippingDetails` pode continuar no Search Console,
+inclusive quando houver regras cadastradas externamente; conferir cada relatório
+após o processamento, sem prometer que o aviso desaparecerá.
+
+### Validação e Ativação
+
+Após revisar e salvar uma política em uma loja publicada, testar uma página de
+produto e a página de condições no [Teste de resultados avançados](https://search.google.com/test/rich-results).
+Inspecionar a URL no Search Console e aguardar novo rastreamento. Só solicitar
+validação dos pontos efetivamente corrigidos. O modo página pode não fornecer
+todos os detalhes opcionais; a exibição de recursos adicionais depende do Google.
+
+As verificações locais cobrem schema estrito, revisão obrigatória, persistência
+pela rota administrativa, isolamento por tenant, rejeição de origem/permissão,
+HTML inicial, escaping, coerência entre página e marcação, regressão de preço,
+campos numéricos vazios e orientação de frete sem valores inventados. O script
+`scripts/commerce-merchant-policy-browser.mjs` verifica ativação, formulário,
+prévia, salvamento simulado, nova revisão, desativação e página pública em
+1440/390/320 px. Não realiza chamadas ao Google ou mutações em produção.
+
+Resultado desta rodada: **128 testes em 15 arquivos aprovados**, executados em
+lotes pequenos; TypeScript focado sem diagnósticos, ESLint sem erros/avisos e
+`git diff --check` aprovado. Capturas desktop e mobile inspecionadas, sem overflow
+horizontal. O servidor de desenvolvimento foi iniciado com limite de memória e
+`GET /commerce` confirmou o redirecionamento esperado para autenticação (307).
+Não foi executado build completo ou deploy, nem teste de integração contra o
+banco de produção. Não há nova migration para aplicar.
+
+Referências oficiais: [política de devolução](https://developers.google.com/search/docs/appearance/structured-data/return-policy)
+e [listagens de comerciante](https://developers.google.com/search/docs/appearance/structured-data/merchant-listing).
+
 ## Homologação Pendente
 
 - Compra real controlada/teste conforme as regras Mercado Pago, incluindo Pix,

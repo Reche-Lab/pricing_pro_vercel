@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { commerceProductPath } from "@/domain/commerce/product-urls";
 import { commerceCategoryPath, commerceCategoryLinkLabel } from "@/domain/commerce/store-content";
+import { activeCommerceReturnPolicy } from "@/domain/commerce/return-policy";
 import { ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, CreditCard, FileText, Mail, MapPin, MessageCircle, Paintbrush, Phone } from "lucide-react";
 import type { StoreSettings } from "@/domain/commerce/schemas";
 import type { StoreProduct } from "./StoreHome";
@@ -66,6 +67,7 @@ export function StoreFooter({ settings, products, base, storeSlug, preview = fal
   const information: FooterLink[] = [
     ...institutionalLinks.filter(link => link.slug !== "condicoes").map(link => ({ href: `${base}/${link.slug}`, label: link.title })),
     { href: `${base}/condicoes`, label: "Condições de compra" },
+    ...(activeCommerceReturnPolicy(settings.returnPolicy) ? [{ href: `${base}/condicoes#trocas-e-devolucoes`, label: "Política de devolução da loja" }] : []),
   ];
   function backToTop() {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
