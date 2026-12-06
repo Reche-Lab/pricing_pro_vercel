@@ -7,11 +7,30 @@ import { NfcManager } from "@/components/commerce/NfcManager";
 import { newNfcDocument, type NfcProject } from "@/domain/commerce/nfc";
 vi.mock("next/link", () => ({ default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a> }));
 const originalModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
-beforeEach(() => { vi.stubGlobal("React", React); Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute("open", ""); } }); });
+beforeEach(() => { sessionStorage.clear(); vi.stubGlobal("React", React); Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute("open", ""); } }); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); if (originalModal) Object.defineProperty(HTMLDialogElement.prototype, "showModal", originalModal); else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); });
 const props = { api: "/api/store/shop", base: "/loja/shop" };
 const project: NfcProject = { id: "11111111-1111-4111-8111-111111111111", code: "abcdefghijklmnop", url: "https://example.com/n/abcdefghijklmnop", version: 1, draft: newNfcDocument("card"), published: null, hasChanges: true, publishedAt: null, updatedAt: "2026-12-05T12:00:00Z" };
 describe("NFC customer controls", () => {
+  it("lets a guest edit a local demo without APIs and carries the selected preview to sign-in only on request", async () => {
+    const fetch = vi.fn(), signIn = vi.fn(); vi.stubGlobal("fetch", fetch);
+    render(<NfcManager api={props.api} demo onSignIn={signIn}/>);
+    fireEvent.click(screen.getByRole("button", { name: "Cartão de visita" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Entrar para continuar" })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Título ou nome"), { target: { value: "Minha prévia local" } });
+    fireEvent.click(screen.getByRole("button", { name: "Entrar para continuar" }));
+    expect(signIn).toHaveBeenCalledOnce(); expect(fetch).not.toHaveBeenCalled();
+    expect(JSON.parse(sessionStorage.getItem(`commerce-nfc-preview:${props.api}`)!).draft.title).toBe("Minha prévia local");
+    expect(screen.queryByRole("link", { name: "Baixar QR Code" })).not.toBeInTheDocument();
+  });
+  it("shows purchase gating and a distinctly private preview QR for an unpaid project", async () => {
+    const pending = { ...project, published: project.draft, activation: { status: "pending_purchase", testExpiresAt: null } };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ projects: [pending] }))));
+    render(<NfcManager api={props.api}/>); fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    expect(screen.getByRole("link", { name: "QR da prévia privada" })).toHaveAttribute("href", `${props.api}/nfc/${project.id}/qr?preview=1`);
+    expect(screen.queryByRole("link", { name: "Baixar QR Code" })).not.toBeInTheDocument();
+    expect(screen.getByText(/ainda não está público/)).toBeVisible();
+  });
   it("copies an existing destination without any account or API calls", async () => {
     const copy = vi.fn().mockResolvedValue(undefined), fetch = vi.fn();
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copy } }); vi.stubGlobal("fetch", fetch);

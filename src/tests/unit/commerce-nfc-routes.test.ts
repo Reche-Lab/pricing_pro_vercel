@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST, PUT } from "@/app/api/store/[slug]/nfc/[[...path]]/route";
 import { getCommerceStore } from "@/repositories/commerce";
-import { createNfcProject, listNfcProjects, mutateNfcProject, publicNfcProject, readNfcImage } from "@/repositories/commerce-nfc";
+import { assertNfcCustomer, createNfcProject, listNfcProjects, mutateNfcProject, publicNfcProject, readNfcImage } from "@/repositories/commerce-nfc";
 import { buyerContext } from "@/services/commerce/http";
 import { enforcePublicRateLimit } from "@/lib/security/public-rate-limit";
 import { newNfcDocument } from "@/domain/commerce/nfc";
@@ -11,7 +11,7 @@ import { CommerceError } from "@/domain/commerce/commerce";
 import { NextResponse } from "next/server";
 import QRCode from "qrcode";
 vi.mock("@/repositories/commerce", async original => ({ ...await original<typeof import("@/repositories/commerce")>(), getCommerceStore: vi.fn() }));
-vi.mock("@/repositories/commerce-nfc", async original => ({ ...await original<typeof import("@/repositories/commerce-nfc")>(), createNfcProject: vi.fn(), listNfcProjects: vi.fn(), mutateNfcProject: vi.fn(), publicNfcProject: vi.fn(), readNfcImage: vi.fn(), saveNfcImage: vi.fn() }));
+vi.mock("@/repositories/commerce-nfc", async original => ({ ...await original<typeof import("@/repositories/commerce-nfc")>(), assertNfcCustomer: vi.fn(), createNfcProject: vi.fn(), listNfcProjects: vi.fn(), mutateNfcProject: vi.fn(), publicNfcProject: vi.fn(), readNfcImage: vi.fn(), saveNfcImage: vi.fn() }));
 vi.mock("@/services/commerce/http", async original => ({ ...await original<typeof import("@/services/commerce/http")>(), buyerContext: vi.fn() }));
 vi.mock("@/lib/security/public-rate-limit", () => ({ enforcePublicRateLimit: vi.fn() }));
 const id = "11111111-1111-4111-8111-111111111111", code = "abcdefghijklmnop";
@@ -23,9 +23,25 @@ beforeEach(() => {
   vi.stubEnv("APP_URL", "https://app.example.com"); vi.stubEnv("COMMERCE_CUSTOM_DOMAINS", "");
   vi.mocked(getCommerceStore).mockResolvedValue(store); vi.mocked(buyerContext).mockResolvedValue({ store, session });
   vi.mocked(enforcePublicRateLimit).mockResolvedValue(null); vi.mocked(listNfcProjects).mockResolvedValue([]);
+  vi.mocked(assertNfcCustomer).mockResolvedValue(undefined);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 describe("NFC HTTP permissions, publication and downloads", () => {
+  it("enforces the beta customer guard for reads and every write, regardless of body email", async () => {
+    vi.mocked(assertNfcCustomer).mockRejectedValue(new CommerceError("E-mail não autorizado para teste.", 403));
+    expect((await GET(request(), props())).status).toBe(403);
+    expect((await POST(request("POST", { template: "card", email: "beta@example.com" }), props())).status).toBe(403);
+    expect((await PUT(request("PUT", { action: "publish", version: 1, confirmed: true }), props(id))).status).toBe(403);
+    expect(listNfcProjects).not.toHaveBeenCalled(); expect(createNfcProject).not.toHaveBeenCalled(); expect(mutateNfcProject).not.toHaveBeenCalled();
+  });
+  it("blocks a definitive QR before purchase but allows an authenticated private preview QR", async () => {
+    const project = { id, code, url: `https://example.com/n/${code}`, version: 1, draft: newNfcDocument("card"), published: newNfcDocument("card"), hasChanges: false, publishedAt: "2026-12-06T12:00:00Z", updatedAt: "2026-12-06T12:00:00Z", activation: { status: "pending_purchase" as const, testExpiresAt: null } };
+    vi.mocked(listNfcProjects).mockResolvedValue([project]);
+    expect((await GET(request(), props(id, "qr"))).status).toBe(409);
+    const response = await GET(new Request("https://app.example.com/api/store/shop/nfc?preview=1"), props(id, "qr"));
+    expect(response.status).toBe(200); expect(response.headers.get("content-disposition")).toContain("nfc-previa-privada.png");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(await QRCode.toBuffer(`https://app.example.com/loja/shop/nfc/meus?projeto=${id}`, { width: 1024, margin: 4, errorCorrectionLevel: "M" }));
+  });
   it("hides both management and public resources while the tenant feature is off", async () => {
     const disabled = { ...store, settings: { ...store.settings, nfcEnabled: false } };
     vi.mocked(getCommerceStore).mockResolvedValue(disabled); vi.mocked(buyerContext).mockResolvedValue({ store: disabled, session });

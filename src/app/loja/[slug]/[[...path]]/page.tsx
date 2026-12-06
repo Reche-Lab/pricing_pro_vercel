@@ -28,8 +28,9 @@ import { publicNfcProject } from "@/repositories/commerce-nfc";
 import { NfcPageView } from "@/components/commerce/NfcPageView";
 import nfcStyles from "@/components/commerce/nfc.module.css";
 import { commerceStoreUrl } from "@/domain/commerce/domains";
+import { publicNfcSettings } from "@/domain/commerce/nfc";
 export const dynamic = "force-dynamic";
-const loadStore = cache(getCommerceStore);
+const loadStore = cache((slug: string, allowPaused: boolean) => getCommerceStore(slug, allowPaused, true));
 const loadBlog = cache(readPublicBlog);
 const loadProducts = cache(async (tenantId: string) => (await commerceProducts(tenantId)).map(publicCommerceProduct));
 const loadLibrary = cache(async (tenantId: string, campaign?: string) => readCommerceLibrary(tenantId, libraryQuerySchema.parse({ ...(campaign ? { campaign } : {}) })));
@@ -47,7 +48,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       const images = page?.document.imageId ? [{ url: `${new URL(page.url).origin}/api/store/${slug}/nfc/public/${page.code}/image`, alt: title }] : [];
       return { ...metadata, title: { absolute: title }, description, robots: { index: false, follow: false }, referrer: "no-referrer", alternates: { canonical: page?.url }, openGraph: { type: "website", siteName: store.settings.name, title, description, url: page?.url, images }, twitter: { card: "summary", title, description, images } };
     }
-    return { ...metadata, title: { absolute: `Meu NFC | ${store.settings.name}` }, robots: { index: path.length === 1 && store.status === "published", follow: true } };
+    return { ...metadata, title: { absolute: `Meu NFC | ${store.settings.name}` }, robots: { index: !store.settings.nfcTestMode && path.length === 1 && store.status === "published", follow: true } };
   }
   if (path[0] === "categoria") {
     const categories = commerceCategoryNames(await loadProducts(store.tenant_id));
@@ -90,7 +91,7 @@ export default async function StorePage({ params, searchParams }: Props) {
     const page = await publicNfcProject(store, path[1]);
     if (!page) notFound();
     const base = customDomain ? "" : `/loja/${slug}`, api = `/api/store/${slug}/nfc/public/${page.code}`;
-    return <main className={nfcStyles.public}><header className={nfcStyles.publicBrand}><a href={commerceStoreUrl(slug)}>{store.settings.name}</a><span>Página digital</span></header><NfcPageView document={page.document} imageUrl={page.document.imageId ? `${api}/image` : undefined} contactUrl={page.document.template === "card" ? `${api}/contact` : undefined}/><footer>Conteúdo publicado pelo cliente. <a href={`mailto:${store.settings.contactEmail}`}>Falar com a loja</a> · <a href={`${base}/nfc`}>Meu NFC</a></footer></main>;
+    return <main className={nfcStyles.public}><header className={nfcStyles.publicBrand}><a href={commerceStoreUrl(slug)}>{store.settings.name}</a><span>Página digital</span></header>{page.testExpiresAt ? <p className={`${nfcStyles.notice} mx-auto mb-4 max-w-[500px]`}>Página de teste · disponível até {new Date(page.testExpiresAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}. Não é uma ativação definitiva.</p> : null}<NfcPageView document={page.document} imageUrl={page.document.imageId ? `${api}/image` : undefined} contactUrl={page.document.template === "card" ? `${api}/contact` : undefined}/><footer>Conteúdo publicado pelo cliente. <a href={`mailto:${store.settings.contactEmail}`}>Falar com a loja</a> · <a href={`${base}/nfc`}>Meu NFC</a></footer></main>;
   }
   if (path[0] === "nfc" && (!store.settings.nfcEnabled || !(path.length === 1 || path.length === 2 && path[1] === "meus"))) notFound();
   const legacy = storeLegacyDestination(slug, path);
@@ -149,7 +150,7 @@ export default async function StorePage({ params, searchParams }: Props) {
     <Storefront
       analytics={store.payment_environment === "test" || path[0] === "proposta" ? undefined : publicAnalyticsSettings(store.analytics_settings)}
       slug={slug}
-      settings={store.settings}
+      settings={publicNfcSettings(store.settings)}
       products={products}
       libraryEnabled={Boolean(store.art_library_enabled) && store.status === "published"}
       libraryInitial={library}
@@ -167,7 +168,7 @@ export default async function StorePage({ params, searchParams }: Props) {
         <StoreBlog base={customDomain ? "" : `/loja/${slug}`} article={blogArticle} products={products} blog={blog} name={store.settings.name} slug={slug}/>
       </> : institutional ? <>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(institutionalStructuredData(slug, institutional.slug, store.settings)) }} />
-        <StoreInstitutionalPage slug={slug} page={institutional} settings={store.settings} basePath={customDomain ? "" : undefined} featuredProduct={products.find(product => Boolean(product.imageUrl))} />
+        <StoreInstitutionalPage slug={slug} page={institutional} settings={publicNfcSettings(store.settings)} basePath={customDomain ? "" : undefined} featuredProduct={products.find(product => Boolean(product.imageUrl))} />
       </> : null}
     </Storefront>
     </>

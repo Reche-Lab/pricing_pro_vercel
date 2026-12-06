@@ -7,10 +7,13 @@ const connectionString = process.env.COMMERCE_TEST_DATABASE_URL, base = process.
 const origin = process.env.COMMERCE_TEST_REQUEST_ORIGIN || "https://app.example.com";
 if (!connectionString || new URL(connectionString).hostname !== "127.0.0.1" || !new URL(connectionString).pathname.startsWith("/commerce_test_") || new URL(base).hostname !== "127.0.0.1") throw new Error("Use only an isolated commerce_test_* database and a loopback development server.");
 const db = new pg.Client({ connectionString }); await db.connect();
-let projectId, sessionId;
+let projectId, sessionId, customerId, tenantId, originalSettings;
 try {
-  const customer = (await db.query("select c.id,c.tenant_id from commerce_customers c join tenants t on t.id=c.tenant_id where t.slug='ground-shop' order by c.created_at limit 1")).rows[0];
-  assert.ok(customer, "Prepare the isolated NFC database fixtures first");
+  const store = (await db.query("select s.tenant_id,s.settings from commerce_stores s join tenants t on t.id=s.tenant_id where t.slug='ground-shop'")).rows[0];
+  assert.ok(store, "Prepare the isolated NFC database fixtures first"); tenantId = store.tenant_id; originalSettings = store.settings;
+  const customer = (await db.query("insert into commerce_customers(tenant_id,email,name) values($1,$2,'NFC smoke') returning id,tenant_id,email", [tenantId, `nfc-smoke-${randomBytes(6).toString("hex")}@example.com`])).rows[0]; customerId = customer.id;
+  const betaSettings = { ...originalSettings, nfcEnabled: true, nfcTestMode: true, nfcTestEmails: [customer.email, "nfc-private-allowlist@example.com"] };
+  await db.query("update commerce_stores set settings=$2 where tenant_id=$1", [tenantId, JSON.stringify(betaSettings)]);
   const token = randomBytes(32).toString("base64url"), hash = createHash("sha256").update(token).digest("hex");
   sessionId = (await db.query("insert into commerce_sessions(tenant_id,customer_id,token_hash) values($1,$2,$3) returning id", [customer.tenant_id, customer.id, hash])).rows[0].id;
   const cookie = `commerce_${customer.tenant_id.replaceAll("-", "")}=${token}`, endpoint = `${base}/api/store/ground-shop/nfc`;
@@ -28,15 +31,25 @@ try {
   response = await fetch(`${base}${publicPath}`); assert.equal(response.status, 200); const html = await response.text(); assert.ok(html.includes("Contato NFC publicado")); assert.ok(html.includes("Salvar contato"));
   response = await fetch(`${endpoint}/public/${project.code}/image`); assert.equal(response.status, 200); assert.equal(response.headers.get("content-type"), "image/webp");
   response = await call(`/${project.id}/qr`); assert.equal(response.status, 200); assert.deepEqual(Buffer.from(await response.arrayBuffer()), await QRCode.toBuffer(stableUrl, { width: 1024, margin: 4, errorCorrectionLevel: "M" }));
+  const source = await (await fetch(`${base}/loja/ground-shop/nfc/meus`)).text(); assert.equal(source.includes("nfc-private-allowlist@example.com"), false); assert.equal(source.includes(customer.email), false);
+  await db.query("update commerce_stores set settings=$2 where tenant_id=$1", [tenantId, JSON.stringify({ ...betaSettings, nfcTestMode: false })]);
+  assert.equal((await fetch(`${base}${publicPath}`)).status, 404); assert.equal((await call(`/${project.id}/qr`)).status, 409);
+  response = await call(`/${project.id}/qr?preview=1`); assert.equal(response.status, 200); assert.ok(response.headers.get("content-disposition").includes("nfc-previa-privada"));
+  await db.query("update commerce_stores set settings=$2 where tenant_id=$1", [tenantId, JSON.stringify({ ...betaSettings, nfcTestEmails: ["nfc-private-allowlist@example.com"] })]);
+  assert.equal((await call()).status, 403); assert.equal((await fetch(`${base}${publicPath}`)).status, 404);
+  await db.query("update commerce_stores set settings=$2 where tenant_id=$1", [tenantId, JSON.stringify(betaSettings)]);
   response = await call(`/${project.id}`, "PUT", { action: "save", version: project.version, draft: { ...project.draft, email: "private-draft@example.com" } }); assert.equal(response.status, 200); project = (await response.json()).project;
   const vcard = await (await fetch(`${endpoint}/public/${project.code}/contact`)).text(); assert.ok(vcard.includes("published@example.com")); assert.equal(vcard.includes("private-draft@example.com"), false);
+  assert.equal((await (await fetch(`${base}${publicPath}`)).text()).includes("private-draft@example.com"), false);
   assert.equal((await fetch(`${endpoint}/images/${project.draft.imageId}`)).status, 401);
   response = await call(`/${project.id}`, "PUT", { action: "unpublish", version: project.version }); assert.equal(response.status, 200); project = (await response.json()).project;
   assert.equal((await fetch(`${base}${publicPath}`)).status, 404); assert.equal((await fetch(`${endpoint}/public/${project.code}/contact`)).status, 404);
   response = await call(`/${project.id}`, "PUT", { action: "publish", version: project.version, confirmed: true }); assert.equal(response.status, 200); project = (await response.json()).project; assert.equal(project.url, stableUrl);
-  console.log("NFC real HTTP smoke passed: authenticated creation, image normalization/privacy, publication, anonymous page, exact QR destination, published-only vCard, unpublish and stable republish.");
+  console.log("NFC real HTTP smoke passed: beta allowlist, no email disclosure, unpaid public/QR blocking, authenticated preview QR, private media, temporary publication, published-only vCard and stable republish.");
 } finally {
   if (projectId) await db.query("delete from commerce_nfc_projects where id=$1", [projectId]);
   if (sessionId) await db.query("delete from commerce_sessions where id=$1", [sessionId]);
+  if (customerId) await db.query("delete from commerce_customers where id=$1", [customerId]);
+  if (tenantId && originalSettings) await db.query("update commerce_stores set settings=$2 where tenant_id=$1", [tenantId, JSON.stringify(originalSettings)]);
   await db.end();
 }

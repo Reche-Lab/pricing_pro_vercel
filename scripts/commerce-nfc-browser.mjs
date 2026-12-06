@@ -14,43 +14,45 @@ await mkdir(output, { recursive: true });
 const bundle = await build({ stdin: { contents: `
  import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';
  import{NfcGuide}from'./src/components/commerce/NfcGuide';import{NfcManager}from'./src/components/commerce/NfcManager';import{NfcChoicePanel}from'./src/components/commerce/NfcChoicePanel';import{NfcOrderPanel}from'./src/components/commerce/NfcOrderPanel';import{NfcPageView}from'./src/components/commerce/NfcPageView';
+ import{CommerceNfcSettings}from'./src/components/commerce/CommerceNfcSettings';
  const api='/api/store/shop',base='';
- function App(){const[choice,setChoice]=useState({mode:'home'});const[pending,setPending]=useState(false);const[page,setPage]=useState(null);const dark=new URLSearchParams(location.search).get('theme')==='dark';useEffect(()=>{if(location.pathname.startsWith('/n/'))fetch(api+'/nfc').then(r=>r.json()).then(d=>setPage(d.projects.find(p=>p.code===location.pathname.split('/').pop())))},[]);
+ function App(){const[choice,setChoice]=useState({mode:'home'});const[pending,setPending]=useState(false);const[page,setPage]=useState(null);const[nfcSettings,setNfcSettings]=useState({nfcEnabled:true,nfcTestMode:false});const[signIn,setSignIn]=useState(false);const dark=new URLSearchParams(location.search).get('theme')==='dark';useEffect(()=>{if(location.pathname.startsWith('/n/'))fetch(api+'/nfc').then(r=>r.json()).then(d=>setPage(d.projects.find(p=>p.code===location.pathname.split('/').pop())))},[]);
  return <main data-theme={dark?'dark':'light'} style={{minHeight:'100vh',padding:'24px 16px',background:dark?'#101819':'#f3f7f6',color:dark?'#edf6f5':'#172123','--ink':dark?'#edf6f5':'#172123','--muted':dark?'#aebfbe':'#5c6c6b','--surface':dark?'#182425':'#ffffff','--soft':dark?'#213436':'#e8f3f1','--line':dark?'#435555':'#cedbd7','--highlight':dark?'#70ddcf':'#087b83','--on-highlight':dark?'#092322':'#ffffff'}}><div style={{maxWidth:1120,margin:'auto'}}>
  <nav style={{display:'flex',gap:14,marginBottom:24,flexWrap:'wrap'}}><a href='/nfc'>Meu NFC</a><a href='/nfc/meus'>Minhas páginas</a><a href='/produto'>Produto NFC</a><a href='/producao'>Produção</a></nav>
- {location.pathname==='/nfc/meus'?<NfcManager api={api}/>:location.pathname==='/produto'?<><h1>Botton NFC</h1><NfcChoicePanel api={api} base={base} value={choice} onChange={setChoice} onPendingChange={setPending}/><output data-choice>{JSON.stringify(choice)}</output><button disabled={pending}>Adicionar ao carrinho</button></>:location.pathname==='/producao'?<NfcOrderPanel admin orderId='11111111-1111-4111-8111-111111111111' canCheck lines={[{id:'a',name:'Botton NFC · Grupo A',quantity:3,nfc:{mode:'team',source:'external',url:'https://example.com/equipe-a'}},{id:'b',name:'Botton NFC · Grupo B',quantity:2,nfc:{mode:'team',source:'external',url:'https://example.com/equipe-b'}}]}/>:location.pathname.startsWith('/n/')?page?.published?<NfcPageView document={page.published} imageUrl={page.published.imageId?api+'/nfc/public/'+page.code+'/image':undefined} contactUrl={api+'/nfc/public/'+page.code+'/contact'}/>:<p>Página indisponível</p>:<NfcGuide api={api} base={base} imageUrl='/product.jpeg'/>}
+ {location.pathname==='/config'?<div style={{background:'#09090b',color:'#f4f4f5',padding:20}}><CommerceNfcSettings value={nfcSettings} onChange={patch=>setNfcSettings(current=>({...current,...patch}))}/><output data-settings>{JSON.stringify(nfcSettings)}</output></div>:location.pathname==='/demo'?<><NfcManager api={api} demo onSignIn={()=>setSignIn(true)}/>{signIn?<p role='status'>Login solicitado</p>:null}</>:location.pathname==='/nfc/meus'?<NfcManager api={api}/>:location.pathname==='/produto'?<><h1>Botton NFC</h1><NfcChoicePanel api={api} base={base} value={choice} onChange={setChoice} onPendingChange={setPending}/><output data-choice>{JSON.stringify(choice)}</output><button disabled={pending}>Adicionar ao carrinho</button></>:location.pathname==='/producao'?<NfcOrderPanel admin orderId='11111111-1111-4111-8111-111111111111' canCheck lines={[{id:'a',name:'Botton NFC · Grupo A',quantity:3,nfc:{mode:'team',source:'external',url:'https://example.com/equipe-a'}},{id:'b',name:'Botton NFC · Grupo B',quantity:2,nfc:{mode:'team',source:'external',url:'https://example.com/equipe-b'}}]}/>:location.pathname.startsWith('/n/')?page?.published?<NfcPageView document={page.published} imageUrl={page.published.imageId?api+'/nfc/public/'+page.code+'/image':undefined} contactUrl={api+'/nfc/public/'+page.code+'/contact'}/>:<p>Página indisponível</p>:<NfcGuide api={api} base={base} imageUrl='/product.jpeg'/>}
  </div></main>;}createRoot(document.getElementById('root')).render(<App/>);`, loader: "tsx", sourcefile: "nfc-fixture.tsx", resolveDir: root }, bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", loader: { ".module.css": "local-css" }, alias: { "@": resolve(root, "src") }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [{ name: "next-fixture", setup(builder) {
   builder.onResolve({ filter: /^next\/(link|navigation)$/ }, args => ({ path: args.path, namespace: "fixture" }));
   builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ loader: "js", resolveDir: root, contents: args.path.endsWith("link") ? "import React from'react';export default function Link({children,prefetch,...props}){return React.createElement('a',props,children)}" : "export const useRouter=()=>({refresh(){}});" }));
 } }] });
 const assets = new Map(bundle.outputFiles.map(file => [`/${file.path.split("/").at(-1)}`, file.contents]));
 assets.set("/product.jpeg", await readFile(resolve(root, "public/brands/ground-shop.jpeg")));
-const css = await postcss([tailwind({ content: [resolve(root, "src/components/commerce/Nfc*.tsx")] })]).process("@tailwind base;@tailwind components;@tailwind utilities;", { from: undefined }); assets.set("/tailwind.css", css.css);
+const css = await postcss([tailwind({ content: [resolve(root, "src/components/commerce/Nfc*.tsx"), resolve(root, "src/components/commerce/CommerceNfcSettings.tsx")] })]).process("@tailwind base;@tailwind components;@tailwind utilities;", { from: undefined }); assets.set("/tailwind.css", css.css);
 const html = '<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/tailwind.css"><link rel="stylesheet" href="/app.css"><style>body{margin:0;font-family:system-ui,sans-serif}button,input,select,textarea{font:inherit}nav a{min-height:44px;display:flex;align-items:center}output{display:block;overflow-wrap:anywhere}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>';
-const projects = [], mutations = []; let checks = 0;
+const projects = [], mutations = []; let checks = 0, scenario = "legacy";
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url, "http://127.0.0.1").pathname;
     const send = (value, status = 200) => { response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(value)); };
+    if (path === "/__scenario") { scenario = new URL(request.url, "http://127.0.0.1").searchParams.get("mode"); if (scenario === "paid") for (const project of projects) project.activation = { status: "active", testExpiresAt: null }; send({ ok: true }); return; }
     if (path.startsWith("/api/commerce/")) { checks++; send({ ok: true }); return; }
     if (path.startsWith("/api/store/shop/nfc")) {
       if (request.method === "GET" && (path.endsWith("/image") || path.includes("/images/"))) { response.setHeader("content-type", "image/jpeg"); response.end(assets.get("/product.jpeg")); return; }
       const parts = path.slice("/api/store/shop/nfc".length).split("/").filter(Boolean);
       if (request.method === "GET") {
-        if (parts.at(-1) === "qr") { const page = projects.find(p => p.id === parts[0]); console.log("NFC QR requested.", { found: Boolean(page) }); const bytes = await QRCode.toBuffer(page.url); response.writeHead(200, { "content-type": "image/png", "content-disposition": 'attachment; filename="meu-nfc.png"', "content-length": bytes.length }); response.end(bytes); return; }
-        send({ projects }); return;
+        if (parts.at(-1) === "qr") { const page = projects.find(p => p.id === parts[0]), preview = new URL(request.url, "http://127.0.0.1").searchParams.get("preview") === "1"; if (!preview && page.activation?.status === "pending_purchase") { send({ error: "Aguarde o pagamento." }, 409); return; } const bytes = await QRCode.toBuffer(preview ? `https://groundshop.example.com/nfc/meus?projeto=${page.id}` : page.url); response.writeHead(200, { "content-type": "image/png", "content-disposition": `attachment; filename="${preview ? "nfc-previa-privada.png" : "meu-nfc.png"}"`, "content-length": bytes.length }); response.end(bytes); return; }
+        send({ projects, testMode: scenario === "test" }); return;
       }
       const chunks = []; for await (const part of request) chunks.push(part); const body = JSON.parse(Buffer.concat(chunks).toString());
       if (request.method === "POST" && !parts.length) {
         const title = { card: "Meu cartão de visita", links: "Meus links", message: "Uma mensagem especial" }[body.template];
-        const page = { id: crypto.randomUUID(), code: crypto.randomUUID().replaceAll("-", "").slice(0, 16), version: 1, published: null, publishedAt: null, hasChanges: true, updatedAt: new Date().toISOString(), draft: { template: body.template, title, description: "", message: "", company: "", role: "", email: "", phone: "", links: [], imageId: null, accent: "cyan" } }; page.url = `https://groundshop.example.com/n/${page.code}`; projects.push(page); send({ project: page }); return;
+        const page = { id: crypto.randomUUID(), code: crypto.randomUUID().replaceAll("-", "").slice(0, 16), version: 1, published: null, publishedAt: null, hasChanges: true, updatedAt: new Date().toISOString(), ...(scenario !== "legacy" ? { activation: { status: "pending_purchase", testExpiresAt: null } } : {}), draft: { template: body.template, title, description: "", message: "", company: "", role: "", email: "", phone: "", links: [], imageId: null, accent: "cyan" } }; page.url = `https://groundshop.example.com/n/${page.code}`; projects.push(page); send({ project: page }); return;
       }
       const page = projects.find(p => p.id === parts[0]);
       if (!page || page.version !== body.version) { send({ error: "Versão alterada." }, 409); return; }
       mutations.push(body.action ?? "image");
       if (parts[1] === "image") page.draft.imageId = crypto.randomUUID();
       else if (body.action === "save") page.draft = body.draft;
-      else if (body.action === "publish") { page.published = structuredClone(page.draft); page.publishedAt = new Date().toISOString(); }
+      else if (body.action === "publish") { page.published = structuredClone(page.draft); page.publishedAt = new Date().toISOString(); if (scenario === "test") page.activation = { status: "test", testExpiresAt: new Date(Date.now() + 7*86400000).toISOString() }; }
       else if (body.action === "unpublish") page.published = null;
       page.version++; page.hasChanges = JSON.stringify(page.draft) !== JSON.stringify(page.published); send({ project: page }); return;
     }
@@ -94,5 +96,24 @@ try {
     await page.goto(`${origin}/producao?theme=${theme}`); assert.equal(await page.getByRole("button", { name: "Copiar link", exact: true }).count(), 2); await page.getByText("Registrar conferência da gravação", { exact: true }).click(); await page.getByRole("checkbox").check(); await page.getByLabel("Observação da conferência").fill("Tags gravadas e testadas fisicamente pela equipe de teste."); await page.getByRole("button", { name: "Confirmar conferência", exact: true }).click(); await page.getByText("Conferência registrada pela equipe. O site não realizou a escrita da tag.").waitFor(); await fits();
     console.log(`NFC: guide, editor, upload, reorder, preview, publish, stable QR, unpublish/republish, choice and staff confirmation passed at ${width}px (${theme}).`);
   }
-  assert.equal(checks, 6); assert.deepEqual(errors, []);
+  assert.equal(checks, 6);
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`${origin}/config`); await page.getByRole("checkbox", { name: /Modo de teste restrito/ }).check();
+    await page.getByRole("textbox", { name: /E-mails autorizados/ }).fill("beta@example.com; equipe@example.com"); await fits(); await page.screenshot({ path: `${output}/settings-${width}.png`, fullPage: true });
+    await page.goto(`${origin}/demo`); const before = mutations.length;
+    await page.getByRole("button", { name: "Cartão de visita", exact: true }).click(); await page.getByLabel("Título ou nome").fill("Prévia sem entrar na conta");
+    await page.getByRole("button", { name: "Entrar para continuar", exact: true }).click(); await page.getByText("Login solicitado", { exact: true }).waitFor(); assert.equal(mutations.length, before);
+    assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('commerce-nfc-preview:/api/store/shop')).draft.title), "Prévia sem entrar na conta");
+    await page.evaluate(() => sessionStorage.clear()); await fits(); await page.screenshot({ path: `${output}/guest-${width}.png`, fullPage: true });
+    projects.length = 0; await context.request.get(`${origin}/__scenario?mode=unpaid`); await page.goto(`${origin}/nfc/meus`);
+    await page.getByRole("button", { name: "Cartão de visita", exact: true }).click(); await page.getByRole("button", { name: "Preparar / ativar com minha compra", exact: true }).click(); await page.getByRole("button", { name: "Confirmar", exact: true }).click();
+    await page.getByText("Página preparada e privada.", { exact: false }).waitFor(); assert.equal(await page.getByRole("link", { name: "Baixar QR Code", exact: true }).count(), 0);
+    const privateDownload = page.waitForEvent("download"); await page.getByRole("link", { name: "QR da prévia privada", exact: true }).click(); assert.equal((await privateDownload).suggestedFilename(), "nfc-previa-privada.png");
+    const reserved = projects[0].url; await fits(); await page.screenshot({ path: `${output}/unpaid-${width}.png`, fullPage: true });
+    await context.request.get(`${origin}/__scenario?mode=paid`); await page.reload(); await page.getByRole("button", { name: "Editar", exact: true }).click(); await page.getByRole("link", { name: "Baixar QR Code", exact: true }).waitFor(); assert.equal(projects[0].url, reserved);
+    projects.length = 0; await context.request.get(`${origin}/__scenario?mode=test`); await page.goto(`${origin}/nfc/meus`); await page.getByRole("button", { name: "Cartão de visita", exact: true }).click(); await page.getByRole("button", { name: "Publicar teste", exact: true }).click(); await page.getByRole("button", { name: "Confirmar", exact: true }).click(); await page.getByText("Teste publicado por até 7 dias.", { exact: false }).waitFor(); await fits(); await page.screenshot({ path: `${output}/beta-${width}.png`, fullPage: true });
+    console.log(`NFC access: tenant controls, guest demo without API writes, preview carry-over, unpaid gating, private QR, paid activation and temporary test passed at ${width}px.`);
+  }
+  assert.deepEqual(errors, []);
 } finally { await browser?.close(); await new Promise(done => server.close(done)); }

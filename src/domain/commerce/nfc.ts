@@ -43,7 +43,24 @@ export function publishedNfcDocument(draft: NfcDocument): NfcDocument {
     message: value.template === "message" ? value.message : "", links: value.template === "message" ? value.links.slice(0, 1) : value.links };
 }
 export const NFC_CODE = /^[A-Za-z0-9_-]{16}$/;
-export type NfcProject = { id: string; code: string; url: string; version: number; draft: NfcDocument; published: NfcDocument | null; hasChanges: boolean; publishedAt: string | null; updatedAt: string };
+export type NfcActivation = { status: "pending_purchase" | "active" | "test" | "test_expired" | "suspended"; testExpiresAt: string | null };
+export type NfcProject = { id: string; code: string; url: string; version: number; draft: NfcDocument; published: NfcDocument | null; hasChanges: boolean; publishedAt: string | null; updatedAt: string; activation?: NfcActivation };
+export type NfcSettings = { nfcEnabled?: boolean; nfcTestMode?: boolean; nfcTestEmails?: string[] };
+export const NFC_FREE_PROJECTS = 3;
+export const NFC_TEST_DAYS = 7;
+export function nfcCustomerAllowed(settings: NfcSettings, email?: string | null) {
+  return Boolean(settings.nfcEnabled && (!settings.nfcTestMode || email && settings.nfcTestEmails?.some(value => value.toLowerCase() === email.trim().toLowerCase())));
+}
+export function publicNfcSettings<T extends NfcSettings>(settings: T): Omit<T, "nfcTestEmails"> {
+  const publicSettings = { ...settings }; delete publicSettings.nfcTestEmails;
+  return { ...publicSettings, ...(settings.nfcTestMode ? { nfcEnabled: false } : {}) };
+}
+export function nfcProjectIsLive(project: Pick<NfcProject, "published" | "activation">) {
+  return Boolean(project.published && (!project.activation || ["active", "test"].includes(project.activation.status)));
+}
+export function nfcActivationLabel(activation?: NfcActivation) {
+  return ({ pending_purchase: "Aguardando compra NFC paga", active: "Ativo com sua compra", test: "Teste temporário", test_expired: "Teste encerrado", suspended: "Ativação suspensa · confira o pagamento" })[activation?.status ?? "active"];
+}
 export const NFC_TOOLS_ANDROID = "https://play.google.com/store/apps/details?id=com.wakdev.wdnfc";
 export const NFC_TOOLS_IOS = "https://apps.apple.com/app/nfc-tools/id1252962749";
 export function nfcLineLabel(choice?: NfcChoice | null) { return choice?.mode === "team" ? "Receber já gravado" : "Gravar em casa · tag sem conteúdo e regravável"; }

@@ -1,9 +1,9 @@
 import { z } from "zod";
 import QRCode from "qrcode";
 import { getCommerceStore } from "@/repositories/commerce";
-import { assertNfcEnabled, createNfcProject, listNfcProjects, mutateNfcProject, publicNfcProject, readNfcImage, saveNfcImage } from "@/repositories/commerce-nfc";
+import { assertNfcCustomer, assertNfcEnabled, createNfcProject, listNfcProjects, mutateNfcProject, publicNfcProject, readNfcImage, saveNfcImage } from "@/repositories/commerce-nfc";
 import { CommerceError } from "@/domain/commerce/commerce";
-import { nfcHttpsUrl, nfcProjectMutation } from "@/domain/commerce/nfc";
+import { nfcHttpsUrl, nfcProjectIsLive, nfcProjectMutation } from "@/domain/commerce/nfc";
 import { commerceStoreUrl } from "@/domain/commerce/domains";
 import { buyerContext, checkCommerceOrigin, commerceFailure, commerceJson, readCommerceBody } from "@/services/commerce/http";
 import { enforcePublicRateLimit } from "@/lib/security/public-rate-limit";
@@ -25,6 +25,7 @@ export async function GET(request: Request, { params }: Props) {
     const blocked = await enforcePublicRateLimit(request, `nfc:${slug}`, { action: "nfc.read", limit: 120, windowSeconds: 60 });
     if (blocked) return blocked;
     if (path.length === 1 && path[0] === "guide-qr") {
+      if (store.settings.nfcTestMode) { const { session } = await buyerContext(slug); await assertNfcCustomer(store, session); }
       const url = nfcHttpsUrl.parse(`${commerceStoreUrl(slug)}/nfc#guia`);
       return binary(await QRCode.toBuffer(url, { width: 768, margin: 4, errorCorrectionLevel: "M" }), "image/png", "guia-nfc.png");
     }
@@ -40,7 +41,8 @@ export async function GET(request: Request, { params }: Props) {
     }
     const { session } = await buyerContext(slug);
     if (!session.customer_id) throw new CommerceError("Entre na sua conta para acessar Meu NFC.", 401);
-    if (!path.length) return commerceJson({ projects: await listNfcProjects(store, session) });
+    await assertNfcCustomer(store, session);
+    if (!path.length) return commerceJson({ projects: await listNfcProjects(store, session), testMode: Boolean(store.settings.nfcTestMode) });
     if (path.length === 2 && path[0] === "images" && uuid.safeParse(path[1]).success) {
       const bytes = await readNfcImage(store, { id: path[1], session });
       if (!bytes) throw new CommerceError("Imagem indisponível.", 404);
@@ -48,8 +50,11 @@ export async function GET(request: Request, { params }: Props) {
     }
     if (path.length === 2 && uuid.safeParse(path[0]).success && path[1] === "qr") {
       const project = (await listNfcProjects(store, session)).find(project => project.id === path[0]);
-      if (!project?.published) throw new CommerceError("Publique a página antes de baixar seu QR Code.", 409);
-      return binary(await QRCode.toBuffer(project.url, { width: 1024, margin: 4, errorCorrectionLevel: "M" }), "image/png", "meu-nfc.png");
+      if (!project) throw new CommerceError("Página não encontrada nesta conta.", 404);
+      const preview = new URL(request.url).searchParams.get("preview") === "1";
+      if (!preview && !nfcProjectIsLive(project)) throw new CommerceError("O QR definitivo será liberado após uma compra NFC com pagamento confirmado. Você pode baixar o QR da prévia privada.", 409);
+      const url = preview ? `${commerceStoreUrl(slug)}/nfc/meus?projeto=${project.id}` : project.url;
+      return binary(await QRCode.toBuffer(url, { width: 1024, margin: 4, errorCorrectionLevel: "M" }), "image/png", preview ? "nfc-previa-privada.png" : "meu-nfc.png");
     }
     throw new CommerceError("Recurso não encontrado.", 404);
   } catch (error) { return commerceFailure(error, "nfc.read"); }
@@ -60,6 +65,7 @@ export async function POST(request: Request, { params }: Props) {
     const { slug, path = [] } = await params, { store, session } = await buyerContext(slug);
     assertNfcEnabled(store);
     if (!session.customer_id) throw new CommerceError("Entre na sua conta para criar uma página.", 401);
+    await assertNfcCustomer(store, session);
     const blocked = await enforcePublicRateLimit(request, `nfc:${slug}:${session.customer_id}`, { action: "nfc.create_or_upload", limit: 20, windowSeconds: 3600 });
     if (blocked) return blocked;
     if (!path.length) { const input = await readCommerceBody(request, createSchema, 2048); return commerceJson({ project: await createNfcProject(store, session, input.template) }, 201); }
@@ -77,6 +83,7 @@ export async function PUT(request: Request, { params }: Props) {
     const { slug, path = [] } = await params, { store, session } = await buyerContext(slug);
     assertNfcEnabled(store);
     if (!session.customer_id) throw new CommerceError("Entre na sua conta para editar a página.", 401);
+    await assertNfcCustomer(store, session);
     if (path.length !== 1 || !uuid.safeParse(path[0]).success) throw new CommerceError("Página não encontrada.", 404);
     const blocked = await enforcePublicRateLimit(request, `nfc:${slug}:${session.customer_id}`, { action: "nfc.update", limit: 60, windowSeconds: 60 });
     if (blocked) return blocked;

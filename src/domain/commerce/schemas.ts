@@ -40,6 +40,8 @@ export const storeSettingsSchema = z
     logoUrl: safeImageUrl,
     returnPolicy: commerceReturnPolicySchema.optional(),
     nfcEnabled: z.boolean().optional(),
+    nfcTestMode: z.boolean().optional(),
+    nfcTestEmails: z.array(z.string().trim().toLowerCase().email().max(254)).max(50).transform(values => [...new Set(values)]).optional(),
     faviconUrl: safeImageUrl.optional(),
     bannerUrl: safeImageUrl,
     theme: z.enum(["light", "dark", "system"]).optional(),

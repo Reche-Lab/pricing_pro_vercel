@@ -2,8 +2,8 @@
 
 ## Meu NFC Opcional Por Loja
 
-Aplicar `0095_commerce_nfc.sql` após as migrations anteriores. A migration não
-ativa o recurso. Em **Loja online > Loja**, marque **Habilitar Meu NFC nesta loja**,
+Aplicar `0095_commerce_nfc.sql` e `0096_commerce_nfc_activation.sql` após as migrations anteriores. As migrations não
+ativam o recurso. Em **Loja online > Loja**, marque **Habilitar Meu NFC nesta loja**,
 marque **Este produto possui NFC** nos produtos pertinentes e salve loja e catálogo.
 Somente administradores com acesso à configuração da loja podem ativá-lo.
 Não há credencial, bucket ou variável adicional; mantenha `COMMERCE_ENABLED=true`,
@@ -12,20 +12,25 @@ o login por e-mail e um endereço público HTTPS (`APP_URL` ou domínio autoriza
 Rotas, usando `ground-shop` como exemplo:
 
 - `/loja/ground-shop/nfc`: entrada pública, link próprio sem login e guia NFC Tools.
-- `/loja/ground-shop/nfc/meus`: projetos privados na conta existente do comprador.
-- `/loja/ground-shop/n/{codigo}`: somente a versão explicitamente publicada.
+- `/loja/ground-shop/nfc/meus`: editor local demonstrativo para visitantes;
+  projetos persistidos somente na conta verificada do comprador.
+- `/loja/ground-shop/n/{codigo}`: versão preparada e ativada por compra paga,
+  ou teste temporário autorizado ainda válido.
 - No domínio autorizado, os caminhos são `/nfc`, `/nfc/meus` e `/n/{codigo}`.
 - `/api/store/{slug}/nfc`: listar/criar projetos; `PUT /{id}` salva, publica ou
   despublica com versão esperada e confirmação explícita para publicar.
 - `POST /{id}/image`: foto/capa privada; `GET /images/{id}` exige o proprietário.
-- `GET /{id}/qr`: QR da página publicada, baixado pelo proprietário; contém
-  somente a URL pública. `GET /guide-qr` gera o QR identificado como guia.
+- `GET /{id}/qr`: QR definitivo somente com página ativa; teste autorizado
+  permite QR temporário. `?preview=1` gera um QR de prévia privada, que exige
+  login na mesma conta e nunca deve ser gravado no produto.
+  `GET /guide-qr` gera o QR identificado como guia.
 - `GET /public/{codigo}/image` e `/contact`: imagem e `.vcf` da versão publicada.
 - `POST /api/commerce/admin/orders/{id}/nfc`: conferência física declarada pela
   equipe, com permissão `commerce:orders:manage`, pagamento real e produção iniciada.
 
-Cartão de visita, links reordenáveis e mensagem/convite usam rascunho e publicação
-separados. Campos, fotos e contatos do rascunho não são expostos pela rota pública.
+Cartão de visita, links reordenáveis e mensagem/convite usam rascunho e versão
+preparada separados. Preparar uma versão não a torna pública sem ativação.
+Campos, fotos e contatos do rascunho não são expostos pela rota pública.
 O código aleatório e a URL são reservados uma vez; editar, despublicar e republicar
 não os altera. Ao trocar o domínio, mantenha o domínio antigo e seu roteamento:
 uma etiqueta gravada continua apontando para o endereço originalmente gerado.
@@ -36,11 +41,49 @@ Endpoints de leitura usam `no-store` para refletir a despublicação imediatamen
 Mídia: PNG/JPEG/WebP sem animação, até 3 MB e 25 megapixels; normalização WebP
 de até 512 px e 256 KiB. As imagens ficam em tabela privada, com isolamento por
 projeto, cliente e tenant, e sem acesso direto de `anon`/`authenticated`.
-São preservadas somente as imagens do rascunho e da publicação atual. Limites:
-20 páginas por cliente e 5.000 por loja, além de limitação de frequência na API.
+São preservadas somente as imagens do rascunho e da versão preparada. Limites:
+3 projetos sem ativação, 20 páginas totais por cliente e 5.000 por loja, além de
+limitação de frequência na API. A demonstração sem login não chama as APIs de
+criação/upload: os dados ficam no navegador. Ao pedir login, a prévia selecionada
+é guardada temporariamente na sessão da aba e pode ser importada explicitamente
+para a conta; o cache é removido após importação ou descarte.
+
+### Acesso De Teste E Ativação Por Compra
+
+Ao lado de **Modo de teste restrito**, informe até 50 e-mails. A conta precisa
+ter sido autenticada pelo código de e-mail da loja. A verificação é feita no
+servidor com o e-mail da conta, nunca com um e-mail enviado no corpo da requisição.
+A lista é removida dos dados entregues à vitrine; apenas um resultado de acesso
+é enviado ao cliente. Contas não autorizadas não acessam o editor, seus endpoints
+ou o QR de teste. Na publicação normal, visitantes podem explorar o editor local,
+mas salvar, preparar versões e baixar uma prévia privada exigem login.
+
+O modo de teste permite links públicos temporários por **7 dias**, contados da
+primeira preparação no modo de teste. Editar, despublicar/republicar ou alternar
+o modo não renova o prazo. Páginas de teste têm aviso de expiração. Ao desligar
+o modo de teste, páginas sem compra deixam de ser públicas. Páginas já ativadas
+por compras válidas continuam públicas mesmo durante o modo de teste; a gestão
+do editor permanece restrita à lista até a publicação normal.
+
+Cada **unidade NFC com pagamento real confirmado** libera uma página. Quantidade
+3 libera até 3 páginas, ainda que o grupo inteiro use um único endereço. A compra
+e seus produtos são conferidos no snapshot; pedidos comuns, pagamentos pendentes,
+cancelados, de teste ou reembolsados não concedem ativação. A licença é vinculada
+a pedido, linha e unidade, com bloqueio transacional e unicidade no banco.
+Republicar uma página já ativa não consome outra unidade. Despublicar não transfere
+essa licença para outro projeto: edite o projeto existente para manter seu endereço.
+
+A página preparada selecionada na compra é ativada automaticamente quando for
+consultada após o pagamento confirmado, sem depender de um cron. Na conta, a
+lista faz a mesma reconciliação. Quem comprou para gravar em casa pode preparar
+e ativar uma página depois, na publicação normal, usando uma unidade disponível da compra paga.
+Reembolsos suspendem a ativação, sem apagar os dados ou trocar o endereço.
+Arquivar um pedido pela exclusão lógica administrativa não equivale a reembolso.
+As páginas antigas sem compra válida passam a ser prévias privadas após a 0096;
+a URL permanece reservada e pode ser ativada com uma compra válida.
 
 Na compra, **Gravar em casa** é padrão e dispensa link. **Receber já gravado** exige
-HTTPS e confirmação do endereço; páginas próprias precisam estar publicadas na
+HTTPS e confirmação do endereço; páginas próprias precisam ter uma versão preparada na
 mesma conta/loja. O servidor revalida no carrinho e no checkout. Cada linha mantém
 o endereço exato, quantidade e escolha no snapshot do pedido, inclusive em linhas
 do mesmo produto com links diferentes. A equipe consulta/copia por grupo em
@@ -53,6 +96,17 @@ O guia usa os links oficiais da Wakdev para Android/iOS, orienta registro URL/UR
 aproximação pela frente, teste físico e manutenção da tag regravável. Não utiliza
 Web NFC. **Testes com botton e celular físicos continuam necessários**: nenhuma
 leitura, gravação ou regravação física foi realizada no ambiente de desenvolvimento.
+
+### Recomendações Comerciais
+
+As restrições de ativação controlam páginas hospedadas na plataforma, não links
+externos como Instagram ou WhatsApp. Um QR criado por outra ferramenta também
+não ativa uma página: o destino continuará indisponível sem o direito de acesso.
+Evite prometer hospedagem eterna; descreva a dependência da loja/plataforma ativa
+e a possibilidade de suspensão por abuso ou estorno. Como próximas políticas,
+considere retenção de rascunhos inativos com aviso prévio, limites por plano e
+um canal de denúncia para conteúdo indevido. Não foi implementada exclusão
+automática de rascunhos nem cobrança adicional por manutenção nesta entrega.
 
 Verificações reproduzíveis: testes `commerce-nfc*` em `src/tests/unit` e
 `src/tests/integration/commerce-nfc-database.test.ts` com PostgreSQL local isolado

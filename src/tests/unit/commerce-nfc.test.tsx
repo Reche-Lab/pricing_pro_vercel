@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { newNfcDocument, nfcChoiceSchema, nfcDocumentSchema, nfcHttpsUrl, nfcProjectMutation, publishedNfcDocument } from "@/domain/commerce/nfc";
+import { newNfcDocument, nfcChoiceSchema, nfcCustomerAllowed, nfcDocumentSchema, nfcHttpsUrl, nfcProjectIsLive, nfcProjectMutation, publicNfcSettings, publishedNfcDocument } from "@/domain/commerce/nfc";
 import { cartLineSchema, storeSettingsSchema } from "@/domain/commerce/schemas";
 import { nfcVcard } from "@/services/commerce/nfc-vcard";
 import { nfcOrderFingerprint } from "@/services/commerce/nfc-order";
@@ -9,6 +9,20 @@ import { NfcPageView } from "@/components/commerce/NfcPageView";
 import { discoverySettings } from "../fixtures/commerce-discovery";
 
 describe("NFC documents and safe public destinations", () => {
+  it("normalizes the beta allowlist, hides private emails and does not trust an unauthenticated email", () => {
+    const settings = storeSettingsSchema.parse({ ...discoverySettings, nfcEnabled: true, nfcTestMode: true, nfcTestEmails: [" BETA@example.com ", "beta@example.com"] });
+    expect(settings.nfcTestEmails).toEqual(["beta@example.com"]);
+    expect(nfcCustomerAllowed(settings, "BETA@example.com")).toBe(true);
+    expect(nfcCustomerAllowed(settings, "another@example.com")).toBe(false); expect(nfcCustomerAllowed(settings)).toBe(false);
+    const publicSettings = publicNfcSettings(settings);
+    expect(publicSettings.nfcEnabled).toBe(false); expect(JSON.stringify(publicSettings)).not.toContain("beta@example.com");
+    expect("nfcTestEmails" in publicSettings).toBe(false);
+    expect(nfcCustomerAllowed({ ...settings, nfcTestMode: false })).toBe(true);
+  });
+  it("does not treat a prepared, expired or suspended page as a publicly active QR destination", () => {
+    for (const status of ["pending_purchase", "test_expired", "suspended"] as const) expect(nfcProjectIsLive({ published: newNfcDocument("card"), activation: { status, testExpiresAt: null } })).toBe(false);
+    expect(nfcProjectIsLive({ published: newNfcDocument("card"), activation: { status: "active", testExpiresAt: null } })).toBe(true);
+  });
   it.each(["http://example.com", "javascript:alert(1)", "data:text/html,test", "https://user:secret@example.com", "https://127.0.0.1", "https://localhost", "https://host.internal", "https://example.com:8443", "https://example.com/\nattack"])("rejects unsafe destination %s", url => {
     expect(nfcHttpsUrl.safeParse(url).success).toBe(false);
   });

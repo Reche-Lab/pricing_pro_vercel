@@ -82,10 +82,9 @@ import { StoreAnalyticsScreen } from "./StoreAnalyticsScreen";
 import { analyticsCartChanges, analyticsCommercePayload, type AnalyticsSettings } from "@/domain/commerce/analytics";
 import { quoteArtworkBenefits } from "@/domain/commerce/quote-artwork-benefit";
 import { StoreCartControls } from "./StoreCartControls";
-import { NfcGuide } from "./NfcGuide";
 import { NfcChoicePanel } from "./NfcChoicePanel";
 import type { NfcChoice } from "@/domain/commerce/nfc";
-const NfcManager = dynamic(() => import("./NfcManager").then(module => module.NfcManager), { loading: () => <p role="status">Abrindo Meu NFC…</p> });
+const NfcStoreArea = dynamic(() => import("./NfcStoreArea").then(module => module.NfcStoreArea), { loading: () => <p role="status">Abrindo Meu NFC…</p> });
 const StoreLibrary = dynamic(() => import("./StoreLibrary").then(m => m.StoreLibrary));
 const FeaturedLibraryCampaigns = dynamic(() => import("./StoreLibrary").then(m => m.FeaturedLibraryCampaigns));
 const StoreBuyerQuotes = dynamic(() => import("./StoreBuyerQuotes").then(module => module.StoreBuyerQuotes), { loading: () => <p role="status">Carregando seus orçamentos…</p> });
@@ -122,7 +121,7 @@ export function Storefront(props: Props) {
 
 function StorefrontContent({
   slug,
-  settings,
+  settings: initialSettings,
   products,
   path,
   paused,
@@ -141,12 +140,13 @@ function StorefrontContent({
   const router = useRouter();
   const searchParams = useSearchParams();
   const focusedItem = searchParams.get("item");
-  const { theme, toggle } = useStoreTheme(slug, settings.theme);
+  const { theme, toggle } = useStoreTheme(slug, initialSettings.theme);
   const base = preview ? `/commerce/${slug}/preview` : (basePath ?? `/loja/${slug}`);
   const api = preview ? `/api/commerce/${slug}/preview` : `/api/store/${slug}`;
-  const { cart: buyerCart, error: cartError, refresh: refreshBuyerCart, reset: resetBuyerCart } = useBuyerCart(api, !preview && !children);
+  const { cart: buyerCart, error: cartError, refresh: refreshBuyerCart, reset: resetBuyerCart } = useBuyerCart(api, !preview && (!children || Boolean(initialSettings.nfcTestMode)));
   const simulation = useCommercePreview();
   const cart = preview ? (simulation?.cart ?? null) : buyerCart;
+  const settings = useMemo(() => ({ ...initialSettings, ...(typeof cart?.nfcAccess === "boolean" ? { nfcEnabled: cart.nfcAccess } : {}) }), [initialSettings, cart?.nfcAccess]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -428,7 +428,7 @@ function StorefrontContent({
             }
           />
         ) : null}
-        {view === "nfc" && settings.nfcEnabled ? path[1] === "meus" ? <BuyerSessionBoundary cart={cart} error={cartError} api={api} refresh={refresh} preview={preview}>{cart?.customer ? <NfcManager key={`${api}:${cart.customer.id}`} api={api}/> : null}</BuyerSessionBoundary> : <NfcGuide base={base} api={api} imageUrl={products.find(product => product.nfcEnabled)?.imageUrl}/> : null}
+        {view === "nfc" && (settings.nfcEnabled || initialSettings.nfcTestMode) ? <NfcStoreArea api={api} base={base} cart={cart} error={cartError} refresh={refresh} preview={preview} testMode={Boolean(initialSettings.nfcTestMode)} enabled={Boolean(settings.nfcEnabled)} manage={path[1] === "meus"} imageUrl={products.find(product => product.nfcEnabled)?.imageUrl}/> : null}
         {view === "conta" ? (
           <BuyerSessionBoundary cart={cart} error={cartError} api={api} refresh={refresh} preview={preview}>{cart?.customer ? <section className={accountStyles.profile}>
             <header className={accountStyles.profileHeading}><span className={accountStyles.avatar}><UserRound size={26}/></span><div><h1>Olá, {cart.customer.name}</h1><p>{cart.customer.email}</p></div></header>

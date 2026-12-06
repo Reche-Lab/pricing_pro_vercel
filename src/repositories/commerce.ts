@@ -21,6 +21,7 @@ import { commerceDomains, commerceStoreUrl } from "@/domain/commerce/domains";
 import { pricingQuoteCalculation, type CommerceCalculation } from "@/domain/commerce/pricing-quote";
 import { readPricingQuoteCart } from "@/services/commerce/pricing-quote-context";
 import { validateNfcCart } from "./commerce-nfc";
+import { nfcCustomerAllowed } from "@/domain/commerce/nfc";
 import {
   resolvePrintGeometry,
   resolvePrintMargins,
@@ -134,12 +135,17 @@ export async function commerceTransaction<T>(
 export async function getCommerceStore(
   slug: string,
   allowPaused = false,
+  publicView = false,
 ): Promise<CommerceStore | null> {
   if (!commerceEnabled() || !/^[a-z0-9][a-z0-9-]{0,99}$/.test(slug))
     return null;
   const result = await getPool().query<CommerceStore>(
-    `select s.*,t.slug,coalesce(pc.payment_environment,'production') as payment_environment,s.settings || jsonb_build_object('production',t.production_settings) as settings from commerce_stores s join tenants t on t.id=s.tenant_id left join commerce_payment_connections pc on pc.tenant_id=s.tenant_id where t.slug=$1 and t.status='active' and s.enabled and (s.status='published' or ($2 and s.status='paused'))`,
-    [slug, allowPaused],
+    `select s.tenant_id,s.enabled,s.status,s.platform_id,s.revision,s.updated_at,s.art_library_enabled,s.analytics_settings,
+      t.slug,coalesce(pc.payment_environment,'production') as payment_environment,
+      (case when $3::boolean then s.settings-'nfcTestEmails' else s.settings end) || jsonb_build_object('production',t.production_settings) as settings
+      from commerce_stores s join tenants t on t.id=s.tenant_id left join commerce_payment_connections pc on pc.tenant_id=s.tenant_id
+      where t.slug=$1 and t.status='active' and s.enabled and (s.status='published' or ($2 and s.status='paused'))`,
+    [slug, allowPaused, publicView],
   );
   return result.rows[0] ?? null;
 }
@@ -449,6 +455,7 @@ export async function cartView(store: CommerceStore, session: BuyerSession) {
     baseSubtotalCents: pendingOrder.subtotal_cents + (pendingOrder.snapshot.artworkDiscountCents ?? 0) + (pendingOrder.snapshot.quoteDiscountCents ?? 0), artworkDiscountCents: pendingOrder.snapshot.artworkDiscountCents ?? 0,
     ...(pendingOrder.snapshot.quoteDiscountCents ? { quoteDiscountCents: pendingOrder.snapshot.quoteDiscountCents } : {}) };
   return {
+    ...(store.settings.nfcEnabled ? { nfcAccess: nfcCustomerAllowed(store.settings, customer?.email) } : {}),
     ...(calculationError ? { calculationError } : {}),
     ...(importedQuote ? { pricingQuote: { quoteId: importedQuote.quoteId, buyerQuoteId: importedQuote.buyerQuoteId, discountCents: importedQuote.discountCents, shippingCents: importedQuote.shippingCents, delivery: importedQuote.delivery, postalCode: importedQuote.postalCode, validUntil: importedQuote.validUntil } } : {}),
     pendingOrder: pendingOrder ? { id: pendingOrder.id, total_cents: pendingOrder.total_cents, shipping_cents: pendingOrder.shipping_cents } : null,
