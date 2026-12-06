@@ -269,4 +269,46 @@ describe.skipIf(!url)("NFC isolated PostgreSQL publication and order persistence
     expect(tombstone.code).toBe(draft.code); expect(tombstone.draft).toEqual({}); expect(tombstone.customer_id).toBeNull(); expect(tombstone.deleted_at).not.toBeNull();
     expect((await getPool().query("select deleted_at from commerce_nfc_projects where id=$1", [paidProject.id])).rows[0].deleted_at).toBeNull();
   });
+  it("grants 180 trial days over a pending contract and permits enabling and publishing NFC in the store", async () => {
+    const before = await getNfcContract(store.tenant_id);
+    await requestNfcAddon(actorId, store.tenant_id, "subscribe", before.amount_cents);
+    const invoice = await getOrCreateOpenInvoice(actorId, store.tenant_id);
+    const baseOnly = (await getPool().query("insert into billing_invoices(tenant_id,subscription_id,status,amount_cents,metadata) values($1,$2,'open',5000,'{\"nfc_included\":false}') returning id", [store.tenant_id, invoice.subscription_id])).rows[0].id;
+    const paidBefore = (await getPool().query("select id,amount_cents,status from billing_invoices where tenant_id=$1 and status='paid' order by id", [store.tenant_id])).rows;
+    const pending = await getNfcContract(store.tenant_id);
+    await updateNfcContract(actorId, store.tenant_id, { amountCents: pending.amount_cents, policy: pending.policy, trialDays: 180, revision: pending.revision });
+    const trial = await getNfcContract(store.tenant_id);
+    expect(trial.status).toBe("trial"); expect(trial.entitled).toBe(true);
+    expect(trial.valid_until).toMatch(/T.*Z$/);
+    expect(new Date(trial.valid_until!).getTime()).toBeGreaterThan(Date.now()+179*86400000);
+    expect((await getPool().query("select status,metadata from billing_invoices where id=$1", [invoice.id])).rows[0]).toMatchObject({ status: "cancelled", metadata: { cancelled_by_nfc_trial_grant: true } });
+    expect((await getPool().query("select status from billing_invoices where id=$1", [baseOnly])).rows[0].status).toBe("open");
+    expect((await getPool().query("select id,amount_cents,status from billing_invoices where tenant_id=$1 and status='paid' order by id", [store.tenant_id])).rows).toEqual(paidBefore);
+    const catalog = (await getPool().query("select snapshot from commerce_products where tenant_id=$1", [store.tenant_id])).rows;
+    await saveCommerceStore(actorId, store.tenant_id, { enabled: true, status: "published", platformId: store.platform_id,
+      settings: { ...store.settings, nfcEnabled: true, nfcTestMode: true, nfcTestEmails: ["nfc-buyer@example.com"] }, products: catalog.map(p => p.snapshot) });
+    store = (await getCommerceStore("ground-shop"))!;
+    expect(store.nfc_entitled).toBe(true); expect(store.status).toBe("published"); expect(store.settings.nfcTestMode).toBe(true);
+    let demo = await createNfcProject(store, session, "links");
+    demo = await mutateNfcProject(store, session, demo.id, { action: "publish", version: demo.version, confirmed: true });
+    expect(demo.activation?.status).toBe("test"); expect(await publicNfcProject(store, demo.code)).not.toBeNull();
+    expect((await getOrCreateOpenInvoice(actorId, store.tenant_id)).amount_cents).toBe(5000);
+    // A late approval of a superseded checkout must not replace the granted trial.
+    await applyMercadoPagoPayment({ paymentId: "late-nfc-checkout-after-trial", status: "approved", externalReference: invoice.id, payload: {} });
+    expect((await getNfcContract(store.tenant_id)).valid_until).toBe(trial.valid_until);
+  });
+  it("grants an explicit trial over active paid access without rewriting paid invoices or letting an old refund revoke the grant", async () => {
+    const current = await getNfcContract(store.tenant_id);
+    await requestNfcAddon(actorId, store.tenant_id, "subscribe", current.amount_cents);
+    const invoice = await getOrCreateOpenInvoice(actorId, store.tenant_id);
+    await applyMercadoPagoPayment({ paymentId: "paid-nfc-before-explicit-trial", status: "approved", externalReference: invoice.id, payload: {} });
+    const active = await getNfcContract(store.tenant_id); expect(active.status).toBe("active");
+    await updateNfcContract(actorId, store.tenant_id, { amountCents: active.amount_cents, policy: active.policy, trialDays: 180, revision: active.revision });
+    const trial = await getNfcContract(store.tenant_id);
+    expect(trial.status).toBe("trial"); expect(trial.entitled).toBe(true);
+    expect(new Date(trial.valid_until!).getTime()).toBeGreaterThanOrEqual(new Date(active.valid_until!).getTime());
+    expect((await getPool().query("select status,amount_cents from billing_invoices where id=$1", [invoice.id])).rows[0]).toEqual({ status: "paid", amount_cents: invoice.amount_cents });
+    await applyMercadoPagoPayment({ paymentId: "paid-nfc-before-explicit-trial", status: "refunded", externalReference: invoice.id, payload: {} });
+    expect((await getNfcContract(store.tenant_id)).entitled).toBe(true);
+  });
 });

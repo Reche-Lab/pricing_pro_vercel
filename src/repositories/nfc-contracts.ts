@@ -4,21 +4,27 @@ import { DEFAULT_NFC_POLICY, nfcPolicySchema, type NfcPolicy } from "@/domain/co
 
 export type NfcContract = { tenant_id: string; status: "disabled" | "trial" | "pending" | "active" | "cancelled"; amount_cents: number; valid_until: string | null; revision: number; policy: NfcPolicy; entitled: boolean };
 export async function getNfcContract(tenant: string): Promise<NfcContract> {
-  const row = (await getPool().query<NfcContract>(`select tenant_id,status,amount_cents,valid_until::text,revision,policy,commerce_nfc_entitled(tenant_id) as entitled from tenant_nfc_contracts where tenant_id=$1`, [tenant])).rows[0];
-  return row ? { ...row, policy: nfcPolicySchema.parse(row.policy) } : { tenant_id: tenant, status: "disabled", amount_cents: 15000, valid_until: null, revision: 0, policy: DEFAULT_NFC_POLICY, entitled: false };
+  const row = (await getPool().query<Omit<NfcContract, "valid_until"> & { valid_until: Date | null }>(`select tenant_id,status,amount_cents,valid_until,revision,policy,commerce_nfc_entitled(tenant_id) as entitled from tenant_nfc_contracts where tenant_id=$1`, [tenant])).rows[0];
+  return row ? { ...row, valid_until: row.valid_until?.toISOString() ?? null, policy: nfcPolicySchema.parse(row.policy) } : { tenant_id: tenant, status: "disabled", amount_cents: 15000, valid_until: null, revision: 0, policy: DEFAULT_NFC_POLICY, entitled: false };
 }
 export async function updateNfcContract(actor: string, tenant: string, input: { amountCents: number; policy: NfcPolicy; trialDays: number; revision: number }) {
   return withTenantContext(actor, tenant, async client => {
     if (!(await client.query("select id from app_users where id=$1 and status='active' and is_super_admin", [actor])).rowCount) throw new CommerceError("Sem permissão.", 403);
-    if (!(await client.query("select id from tenants where id=$1 for update", [tenant])).rowCount) throw new CommerceError("Tenant não encontrado.", 404);
+    if (!(await client.query("select id from tenants where id=$1 for key share", [tenant])).rowCount) throw new CommerceError("Tenant não encontrado.", 404);
+    // Match checkout/webhook lock order before superseding unpaid NFC invoices.
+    await client.query("select id from tenant_subscriptions where tenant_id=$1 for update", [tenant]);
     const created = await client.query("insert into tenant_nfc_contracts(tenant_id) values($1) on conflict do nothing returning tenant_id", [tenant]);
     const previous = (await client.query<NfcContract>("select * from tenant_nfc_contracts where tenant_id=$1 for update", [tenant])).rows[0];
-    if (input.trialDays > 0 && ["pending", "active"].includes(previous.status)) throw new CommerceError("Cancele ou conclua a contratação antes de conceder outro trial; uma assinatura paga não será convertida silenciosamente.", 409);
     if (input.revision === 0 ? !created.rowCount : previous.revision !== input.revision) throw new CommerceError("Configuração alterada em outra aba. Atualize a página.", 409);
     await client.query(`update tenant_nfc_contracts set amount_cents=$2,policy=$3,revision=revision+1,updated_at=now(),
       status=case when $4::int>0 then 'trial' else status end,
-      valid_until=case when $4::int>0 then now()+make_interval(days=>$4::int) else valid_until end where tenant_id=$1`, [tenant, input.amountCents, JSON.stringify(nfcPolicySchema.parse(input.policy)), input.trialDays]);
-    // Never amend an already issued checkout merely because settings changed.
+      valid_until=case when $4::int>0 then greatest(valid_until,now()+make_interval(days=>$4::int)) else valid_until end,
+      activated_invoice_id=case when $4::int>0 then null else activated_invoice_id end where tenant_id=$1`, [tenant, input.amountCents, JSON.stringify(nfcPolicySchema.parse(input.policy)), input.trialDays]);
+    if (input.trialDays > 0) await client.query(`update billing_invoices set status='cancelled',updated_at=now(),
+      metadata=metadata||'{"cancelled_by_nfc_trial_grant":true}'::jsonb
+      where tenant_id=$1 and status in ('open','pending') and metadata->>'nfc_included'='true'`, [tenant]);
+    console.info("Tenant NFC policy saved.", { tenantId: tenant, trialDays: input.trialDays, previousStatus: previous.status });
+    // A price/policy edit alone never changes invoices; an explicit trial supersedes only unpaid NFC checkouts.
     await client.query(`insert into audit_logs(tenant_id,actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,'nfc.policy_update','tenant',$1,$3)`, [tenant, actor, JSON.stringify({ previous, next: input })]);
     return { ok: true };
   });

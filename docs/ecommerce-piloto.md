@@ -11,6 +11,15 @@ marque **Este produto possui NFC** nos produtos pertinentes e salve loja e catá
 Somente administradores com acesso à configuração da loja podem ativá-lo.
 O superadmin pode conceder um teste temporário sem cobrança. Lojas que já tinham
 NFC habilitado recebem 30 dias de transição na migration, sem contratação automática.
+Em **Superadmin > Tenants > Meu NFC**, o campo **Conceder teste gratuito ao tenant
+(dias)** libera o acesso ao módulo, inclusive sobre um contrato pendente ou ativo.
+Essa concessão explícita preserva faturas pagas e invalida apenas checkouts NFC
+abertos/pendentes. Não encurta uma validade maior já concedida. O campo **Validade
+de cada link público de teste** é outro prazo: controla as páginas criadas pelos
+clientes e não libera o módulo para o tenant. A configuração da loja consulta o
+acesso ao abrir/retomar a aba e oferece **Atualizar acesso NFC**, sem descartar
+alterações não salvas. Com acesso liberado, marcar o modo restrito também habilita
+o NFC da loja; informe os e-mails autorizados e salve loja e catálogo.
 Não há credencial, bucket ou variável adicional; mantenha `COMMERCE_ENABLED=true`,
 o login por e-mail e um endereço público HTTPS (`APP_URL` ou domínio autorizado).
 

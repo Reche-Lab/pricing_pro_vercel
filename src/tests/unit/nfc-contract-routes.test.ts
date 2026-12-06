@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { POST } from "@/app/api/billing/nfc/route";
+import { GET, POST } from "@/app/api/billing/nfc/route";
 import { PATCH, POST as manage } from "@/app/api/superadmin/tenants/[tenantId]/nfc/route";
 import { getCurrentSession } from "@/lib/auth/session";
 import { userHasPermission } from "@/repositories/users";
@@ -21,6 +21,16 @@ beforeEach(() => {
   vi.mocked(getNfcContract).mockResolvedValue({ tenant_id: tenantId, status: "pending", amount_cents: 15000, valid_until: null, revision: 1, policy: DEFAULT_NFC_POLICY, entitled: false });
 });
 describe("NFC contract HTTP boundaries", () => {
+  it("returns fresh access for the session tenant without caching or changing the subscription", async () => {
+    vi.mocked(getCurrentSession).mockResolvedValueOnce(null);
+    expect((await GET()).status).toBe(401);
+    vi.mocked(userHasPermission).mockResolvedValueOnce(false);
+    expect((await GET()).status).toBe(403);
+    expect(getNfcContract).not.toHaveBeenCalled();
+    const response = await GET();
+    expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(getNfcContract).toHaveBeenCalledWith(tenantId); expect(requestNfcAddon).not.toHaveBeenCalled();
+  });
   it("requires the logged tenant admin and explicit confirmation without accepting tenant identity in the body", async () => {
     vi.mocked(getCurrentSession).mockResolvedValueOnce(null);
     expect((await POST(request({}))).status).toBe(401);
