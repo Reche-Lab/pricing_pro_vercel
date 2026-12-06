@@ -16,6 +16,7 @@ import { useStoreAnalytics } from "./StoreAnalytics";
 import { analyticsCommercePayload } from "@/domain/commerce/analytics";
 import { StoreCartControls } from "./StoreCartControls";
 import { StoreOrderTracking } from "./StoreOrderTracking";
+import { NfcOrderPanel } from "./NfcOrderPanel";
 const StorePayment = dynamic(() => import("./StorePayment").then(module => module.StorePayment), { ssr: false });
 export function StoreBuyerOrderDetail({ order, api, base, instructions, busy, onRefresh, products, cartRevision = 0, onCartChanged }: {
   order: BuyerOrder; api: string; base: string; instructions: string; busy: boolean; onRefresh: () => Promise<void>; products: OrderCatalogImage[]; cartRevision?: number; onCartChanged?: () => Promise<void>;
@@ -48,6 +49,7 @@ export function StoreBuyerOrderDetail({ order, api, base, instructions, busy, on
       </section>
       {!test && !order.cancelled_at && order.delivery !== "pickup" ? <StoreOrderTracking shipping={order.shipping ?? null}/> : null}
       <CommerceOrderArtworks key={order.id} endpoint={`${api}/orders/${order.id}/artworks`}/>
+      {order.nfcLines ? <NfcOrderPanel lines={order.nfcLines} base={base}/> : null}
       <details className={o.details}><summary><UserRound size={17}/>Dados de faturamento e recebimento</summary><StoreOrderContactDetails billing={order.billing} address={order.address} same={order.deliveryAddressSameAsBilling} shippingOption={order.shippingOption}/></details>
       {order.hasTerms ? <section className={o.terms}><h2>Condições desta compra</h2><p className={o.small}>Documento registrado na compra{order.termsVersion ? ` · versão ${order.termsVersion}` : ""}.</p><a href={`${api}/orders/${order.id}/conditions`} className={styles.secondary}><Download size={16}/>Baixar condições aceitas</a></section> : null}
     </div><aside className={o.financial} aria-label="Resumo financeiro do pedido"><h2>Resumo do pedido</h2><StoreOrderSummary subtotal={order.subtotal_cents} shipping={order.shipping_cents} artworkDiscountCents={order.artworkDiscountCents} quoteDiscountCents={order.quoteDiscountCents}/><div id={paymentId} className={o.paymentArea}>

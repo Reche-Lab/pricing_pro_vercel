@@ -59,6 +59,7 @@ export function StoreFooter({ settings, products, base, storeSlug, preview = fal
   }, [canMove]);
   const explore: FooterLink[] = [
     { href: `${base}/catalogo`, label: "Todos os produtos" },
+    ...(settings.nfcEnabled && !preview ? [{ href: `${base}/nfc`, label: "Meu NFC" }] : []),
     ...[...new Set(products.map(product => product.category))].filter(category => commerceCategoryLinkLabel(storeSlug, category) === "Bottons personalizados").map(category => ({ href: commerceCategoryPath(base, category), label: "Bottons personalizados" })),
     ...(blogEnabled ? [{ href: `${base}/blog`, label: blogTitle }] : []),
     ...(libraryEnabled ? [{ href: `${base}/campanhas`, label: "Campanhas" }, { href: `${base}/artes`, label: "Artes prontas" }] : []),

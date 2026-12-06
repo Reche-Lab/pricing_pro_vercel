@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import pg from "pg";
+import sharp from "sharp";
+import QRCode from "qrcode";
+const connectionString = process.env.COMMERCE_TEST_DATABASE_URL, base = process.env.COMMERCE_TEST_ORIGIN || "http://127.0.0.1:3105";
+const origin = process.env.COMMERCE_TEST_REQUEST_ORIGIN || "https://app.example.com";
+if (!connectionString || new URL(connectionString).hostname !== "127.0.0.1" || !new URL(connectionString).pathname.startsWith("/commerce_test_") || new URL(base).hostname !== "127.0.0.1") throw new Error("Use only an isolated commerce_test_* database and a loopback development server.");
+const db = new pg.Client({ connectionString }); await db.connect();
+let projectId, sessionId;
+try {
+  const customer = (await db.query("select c.id,c.tenant_id from commerce_customers c join tenants t on t.id=c.tenant_id where t.slug='ground-shop' order by c.created_at limit 1")).rows[0];
+  assert.ok(customer, "Prepare the isolated NFC database fixtures first");
+  const token = randomBytes(32).toString("base64url"), hash = createHash("sha256").update(token).digest("hex");
+  sessionId = (await db.query("insert into commerce_sessions(tenant_id,customer_id,token_hash) values($1,$2,$3) returning id", [customer.tenant_id, customer.id, hash])).rows[0].id;
+  const cookie = `commerce_${customer.tenant_id.replaceAll("-", "")}=${token}`, endpoint = `${base}/api/store/ground-shop/nfc`;
+  const call = (path = "", method = "GET", body) => fetch(`${endpoint}${path}`, { method, headers: { cookie, origin, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  let response = await call("", "POST", { template: "card" }); assert.equal(response.status, 201, await response.clone().text());
+  let project = (await response.json()).project; projectId = project.id; const stableUrl = project.url;
+  const publicPath = `/loja/ground-shop/n/${project.code}`;
+  assert.equal((await fetch(`${base}${publicPath}`)).status, 404);
+  const image = await sharp({ create: { width: 12, height: 8, channels: 3, background: "#087b83" } }).png().toBuffer();
+  response = await call(`/${project.id}/image`, "POST", { version: project.version, fileName: "nfc-test.png", mimeType: "image/png", fileSize: image.length, dataUrl: `data:image/png;base64,${image.toString("base64")}` }); assert.equal(response.status, 200, await response.clone().text()); project = (await response.json()).project;
+  assert.equal((await fetch(`${endpoint}/public/${project.code}/image`)).status, 404);
+  assert.equal((await call(`/images/${project.draft.imageId}`)).status, 200);
+  response = await call(`/${project.id}`, "PUT", { action: "save", version: project.version, draft: { ...project.draft, title: "Contato NFC publicado", email: "published@example.com" } }); assert.equal(response.status, 200); project = (await response.json()).project;
+  response = await call(`/${project.id}`, "PUT", { action: "publish", version: project.version, confirmed: true }); assert.equal(response.status, 200); project = (await response.json()).project;
+  response = await fetch(`${base}${publicPath}`); assert.equal(response.status, 200); const html = await response.text(); assert.ok(html.includes("Contato NFC publicado")); assert.ok(html.includes("Salvar contato"));
+  response = await fetch(`${endpoint}/public/${project.code}/image`); assert.equal(response.status, 200); assert.equal(response.headers.get("content-type"), "image/webp");
+  response = await call(`/${project.id}/qr`); assert.equal(response.status, 200); assert.deepEqual(Buffer.from(await response.arrayBuffer()), await QRCode.toBuffer(stableUrl, { width: 1024, margin: 4, errorCorrectionLevel: "M" }));
+  response = await call(`/${project.id}`, "PUT", { action: "save", version: project.version, draft: { ...project.draft, email: "private-draft@example.com" } }); assert.equal(response.status, 200); project = (await response.json()).project;
+  const vcard = await (await fetch(`${endpoint}/public/${project.code}/contact`)).text(); assert.ok(vcard.includes("published@example.com")); assert.equal(vcard.includes("private-draft@example.com"), false);
+  assert.equal((await fetch(`${endpoint}/images/${project.draft.imageId}`)).status, 401);
+  response = await call(`/${project.id}`, "PUT", { action: "unpublish", version: project.version }); assert.equal(response.status, 200); project = (await response.json()).project;
+  assert.equal((await fetch(`${base}${publicPath}`)).status, 404); assert.equal((await fetch(`${endpoint}/public/${project.code}/contact`)).status, 404);
+  response = await call(`/${project.id}`, "PUT", { action: "publish", version: project.version, confirmed: true }); assert.equal(response.status, 200); project = (await response.json()).project; assert.equal(project.url, stableUrl);
+  console.log("NFC real HTTP smoke passed: authenticated creation, image normalization/privacy, publication, anonymous page, exact QR destination, published-only vCard, unpublish and stable republish.");
+} finally {
+  if (projectId) await db.query("delete from commerce_nfc_projects where id=$1", [projectId]);
+  if (sessionId) await db.query("delete from commerce_sessions where id=$1", [sessionId]);
+  await db.end();
+}

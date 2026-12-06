@@ -6,6 +6,7 @@ import { productionSettingsSchema } from "@/domain/shipping/production-lead-time
 import { storeExperienceSchema } from "./studio-experience";
 import { commerceMerchantSchema } from "./merchant";
 import { commerceReturnPolicySchema } from "./return-policy";
+import { nfcChoiceSchema } from "./nfc";
 
 export const cartLineSchema = z
   .object({
@@ -17,6 +18,7 @@ export const cartLineSchema = z
     backArtworkId: z.string().uuid().nullable().optional(),
     productionNotes: z.string().trim().max(1000).optional(),
     preparation: z.enum(["customer", "team"]).optional(),
+    nfc: nfcChoiceSchema.optional(),
   })
   .strict();
 export const cartSchema = z
@@ -37,6 +39,7 @@ export const storeSettingsSchema = z
     }).strict().optional(),
     logoUrl: safeImageUrl,
     returnPolicy: commerceReturnPolicySchema.optional(),
+    nfcEnabled: z.boolean().optional(),
     faviconUrl: safeImageUrl.optional(),
     bannerUrl: safeImageUrl,
     theme: z.enum(["light", "dark", "system"]).optional(),
@@ -100,6 +103,7 @@ export const publicationSchema = z
     maxQuantity: z.number().int().min(1).max(50000),
     maxArtworks: z.number().int().min(1).max(20),
     personalized: z.boolean(),
+    nfcEnabled: z.boolean().optional(),
     artworkOptions: commerceArtworkOptionsSchema.optional(),
     merchant: commerceMerchantSchema.optional(),
     pricingRule: z.enum(["per_art", "total", "average"]),

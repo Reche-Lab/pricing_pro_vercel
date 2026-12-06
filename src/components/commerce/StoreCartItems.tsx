@@ -9,11 +9,13 @@ import { StorePriceBreakdown } from "./StorePriceBreakdown";
 import { StoreQuoteQuantity } from "./StoreQuoteQuantity";
 import styles from "./store.module.css";
 import s from "./cart-items.module.css";
+import { NfcChoicePanel } from "./NfcChoicePanel";
 
-export function StoreCartItems({ cart, products, api, disabled, quantitiesLocked = false, focusedItem, onUpdate, renderArtwork }: {
+export function StoreCartItems({ cart, products, api, base = "", nfcEnabled, onNfcPending, disabled, quantitiesLocked = false, focusedItem, onUpdate, renderArtwork }: {
   cart: Awaited<ReturnType<typeof cartView>>;
   products: ReturnType<typeof publicCommerceProduct>[];
   api: string;
+  base?: string; nfcEnabled?: boolean; onNfcPending?: (id: string, pending: boolean) => void;
   disabled: boolean;
   quantitiesLocked?: boolean;
   focusedItem?: string | null;
@@ -34,6 +36,7 @@ export function StoreCartItems({ cart, products, api, disabled, quantitiesLocked
       <div className={`${s.prices} ${styles.cartPrices}`}>{priced && product ? <StorePriceBreakdown compact quantity={line.quantity} originalUnitCents={product.offer.originalUnitCents} price={{ totalCents: priced.totalCents + (priced.quoteDiscountCents ?? 0), artworkDiscountCents: priced.artworkDiscountCents, items: [priced] }}/> : <p>Remova o item indisponível para continuar.</p>}</div>
       {product && !quantitiesLocked ? <details className={s.quantity}><summary><Package size={16}/>{line.quantity} unidades · alterar quantidade<ChevronDown size={15}/></summary><StoreQuoteQuantity key={line.id} value={line.quantity} label={`${name} · ${group}`} disabled={disabled} onCommit={quantity => onUpdate(cart.lines.map(item => item.id === line.id ? { ...item, quantity } : item))}/></details> : null}
       {product?.personalized ? renderArtwork(line, product) : null}
+      {product?.nfcEnabled && nfcEnabled ? <NfcChoicePanel value={line.nfc} api={api} base={base} disabled={disabled} onPendingChange={pending => onNfcPending?.(line.id, pending)} onChange={async nfc => { if (!await onUpdate(cart.lines.map(item => item.id === line.id ? { ...item, nfc } : item))) throw new Error("A opção NFC não foi salva. Confira o carrinho e tente novamente."); }}/> : null}
       {focusedItem === line.id ? <span className="sr-only">Grupo selecionado para revisão</span> : null}
     </article>;
   })}</div>;

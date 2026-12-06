@@ -24,6 +24,7 @@ export type PriceProduct = {
   curve: PricingCurve;
   platform: PlatformRule;
   personalized?: boolean;
+  nfcEnabled?: boolean;
   artworkOptions?: CommerceArtworkOptions;
 };
 export const COMMERCE_MAX_TOTAL_CENTS = 100000000;
@@ -48,7 +49,7 @@ export function distributeQuantity(total: number, groups: number) {
 }
 export function commerceSelectionError(
   lines: CartLine[],
-  product: Pick<PriceProduct, "id" | "minQuantity" | "maxQuantity" | "maxArtworks">,
+  product: Pick<PriceProduct, "id" | "minQuantity" | "maxQuantity" | "maxArtworks" | "personalized" | "nfcEnabled">,
 ): string | null {
   if (!lines.length || lines.some(line => !Number.isInteger(line.quantity) || line.quantity < 1))
     return "Informe quantidades válidas de produtos e artes para consultar a entrega.";
@@ -57,7 +58,7 @@ export function commerceSelectionError(
   const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   if (quantity < product.minQuantity || quantity > product.maxQuantity)
     return `Selecione de ${product.minQuantity} a ${product.maxQuantity} unidades para consultar a entrega.`;
-  if (lines.length > artworkLimit(quantity, product.maxArtworks))
+  if (lines.length > (product.nfcEnabled && product.personalized === false ? Math.min(quantity, 40) : artworkLimit(quantity, product.maxArtworks)))
     return `Para esta quantidade, selecione até ${artworkLimit(quantity, product.maxArtworks)} artes.`;
   return null;
 }
@@ -84,7 +85,7 @@ export function calculateCart(lines: CartLine[], products: PriceProduct[], ready
       line.quantity < 1 ||
       total < product.minQuantity ||
       total > product.maxQuantity ||
-      group.length > artworkLimit(total, product.maxArtworks)
+      group.length > (product.nfcEnabled && product.personalized === false ? Math.min(total, 40) : artworkLimit(total, product.maxArtworks))
     )
       throw new CommerceError(`Revise as quantidades de ${product.name}.`);
     const reference =

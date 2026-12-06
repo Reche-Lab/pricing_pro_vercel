@@ -18,12 +18,12 @@ type MenuProduct = Pick<ReturnType<typeof publicCommerceProduct>, "id" | "slug" 
 type MenuGroup = { key: string; name: string; kind: "products"; items: MenuProduct[] } | { key: string; name: string; kind: "campaigns" } | { key: string; name: string; kind: "blog"; items: BlogCard[] };
 const noArticles: BlogCard[] = [];
 
-export function StoreCategoryNavigation({ products, base, preview, view, storeSlug, activeCategory, libraryEnabled = false, libraryApi = "", navigationKey = "", quoteActive = false, blogEnabled = false, blogArticles = noArticles, blogTitle = "Blog", activeBlogSlug, layout = "bar" }: {
+export function StoreCategoryNavigation({ products, base, preview, view, storeSlug, activeCategory, libraryEnabled = false, libraryApi = "", navigationKey = "", quoteActive = false, blogEnabled = false, blogArticles = noArticles, blogTitle = "Blog", activeBlogSlug, layout = "bar", nfcEnabled = false }: {
   products: MenuProduct[]; base: string; preview: boolean; view: string; activeCategory?: string | null;
   libraryEnabled?: boolean; libraryApi?: string; navigationKey?: string; quoteActive?: boolean;
   blogEnabled?: boolean; blogArticles?: BlogCard[]; blogTitle?: string; activeBlogSlug?: string;
   layout?: "bar" | "drawer";
-  storeSlug?: string;
+  storeSlug?: string; nfcEnabled?: boolean;
 }) {
   const categories = useMemo(() => {
     const grouped = new Map<string, MenuProduct[]>();
@@ -87,6 +87,7 @@ export function StoreCategoryNavigation({ products, base, preview, view, storeSl
     onKeyDown={event => { if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); close(true); } }}>
     <div className={styles.categoryNavInner}><div className={styles.categoryNavBar}>
       <Link className={styles.categoryCatalogLink} href={`${base}/catalogo`} aria-label="Pesquisar produtos" aria-current={view === "catalogo" && !activeCategory ? "page" : undefined} onClick={() => close()}><Grid2X2 size={16} aria-hidden="true"/>Todos os produtos</Link>
+      {nfcEnabled ? <Link className={styles.categoryCatalogLink} href={`${base}/nfc`} aria-current={view === "nfc" ? "page" : undefined} onClick={() => close()}>Meu NFC</Link> : null}
       {categories.map((category, index) => <button key={category.key} type="button"
         ref={element => { if (element) triggers.current.set(category.key, element); else triggers.current.delete(category.key); }}
         id={`${id}-trigger-${index}`} className={styles.categoryTrigger} title={layout === "drawer" && open === category.key ? "Voltar às categorias" : category.name} aria-expanded={open === category.key}

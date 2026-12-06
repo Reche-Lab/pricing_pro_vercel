@@ -20,6 +20,7 @@ import { commercePublicationIssues } from "@/domain/commerce/publication";
 import { commerceDomains, commerceStoreUrl } from "@/domain/commerce/domains";
 import { pricingQuoteCalculation, type CommerceCalculation } from "@/domain/commerce/pricing-quote";
 import { readPricingQuoteCart } from "@/services/commerce/pricing-quote-context";
+import { validateNfcCart } from "./commerce-nfc";
 import {
   resolvePrintGeometry,
   resolvePrintMargins,
@@ -227,6 +228,7 @@ function buildPublicCommerceProduct(product: CommerceProduct) {
     ...(quantityPricing ? { quantityPricing } : {}),
     ...(merchant.success ? { merchant: merchant.data } : {}),
     ...(product.artworkOptions ? { artworkOptions: product.artworkOptions } : {}),
+    ...(product.nfcEnabled ? { nfcEnabled: true } : {}),
   };
 }
 const publicProductCache = new Map<string, ReturnType<typeof buildPublicCommerceProduct>>();
@@ -479,6 +481,7 @@ export async function replaceCart(
     if (pending) throw new CommerceError("Seu carrinho possui um pedido aguardando pagamento. Use Editar itens para encerrar o pagamento anterior e continuar.", 409, { code: "pending_order" });
     const products = await commerceProducts(store.tenant_id, client);
     const imported = await readPricingQuoteCart(store.tenant_id, session.id, client, false);
+    await validateNfcCart(client, store, current, lines, products);
     if (imported && lines.length) {
       await calculateCommerceCart(store.tenant_id, session.id, lines, products, client);
     }
@@ -548,6 +551,7 @@ export async function createCommerceOrder(
       throw new CommerceError("A loja não está recebendo novos pedidos.", 409);
     const settings = lockedStore.settings;
     const products = await commerceProducts(store.tenant_id, client);
+    await validateNfcCart(client, { ...store, settings }, current, current.cart, products);
     const imported = await readPricingQuoteCart(store.tenant_id, session.id, client, false);
     if (imported) await client.query("select id from quotes where tenant_id=$1 and id=$2 for update", [store.tenant_id, imported.quoteId]);
     const calculated = await calculateCommerceCart(store.tenant_id, session.id, current.cart, products, client);
@@ -761,6 +765,7 @@ export async function buyerOrders(tenantId: string, customerId: string) {
       cancellation_reason: cancellation_reason ?? null,
       converted_quote_id: converted_quote_id ?? null,
       items: snapshot.items,
+      ...((snapshot.lines ?? []).some(line => line.nfc) ? { nfcLines: snapshot.lines.filter(line => line.nfc).map(line => ({ id: line.id, quantity: line.quantity, name: snapshot.items.find(item => item.id === line.id)?.name ?? "Produto NFC", nfc: line.nfc! })) } : {}),
       payment_environment: paymentEnvironment(payment_environment),
       address: snapshot.address,
       billing: snapshot.billing ?? null,

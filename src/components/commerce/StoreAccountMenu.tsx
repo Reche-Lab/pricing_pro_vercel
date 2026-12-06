@@ -1,10 +1,11 @@
 "use client";
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, FileText, LogOut, ShoppingBag, UserRound } from "lucide-react";
+import { ChevronDown, FileText, LogOut, Nfc, ShoppingBag, UserRound } from "lucide-react";
 import a from "./buyer-account.module.css";
-export function StoreAccountMenu({ base, customer, loading, busy, navigationKey, onLogout }: {
+export function StoreAccountMenu({ base, customer, loading, busy, navigationKey, onLogout, nfcEnabled }: {
   base: string; customer: { name: string } | null; loading: boolean; busy: boolean; navigationKey: string; onLogout: () => Promise<void>;
+  nfcEnabled?: boolean;
 }) {
   const [open, setOpen] = useState(false), id = useId();
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
@@ -24,6 +25,7 @@ export function StoreAccountMenu({ base, customer, loading, busy, navigationKey,
       <Link prefetch={false} href={`${base}/conta`} onClick={() => setOpen(false)}><UserRound size={17}/>Minha conta</Link>
       <Link prefetch={false} href={`${base}/orcamentos`} onClick={() => setOpen(false)}><FileText size={17}/>Meus orçamentos</Link>
       <Link prefetch={false} href={`${base}/pedidos`} onClick={() => setOpen(false)}><ShoppingBag size={17}/>Minhas compras</Link>
+      {nfcEnabled ? <Link prefetch={false} href={`${base}/nfc/meus`} onClick={() => setOpen(false)}><Nfc size={17}/>Meu NFC</Link> : null}
       {customer ? <button type="button" disabled={busy} onClick={() => { setOpen(false); void onLogout(); }}><LogOut size={17}/>Sair</button> : null}
     </nav> : null}
   </div>;

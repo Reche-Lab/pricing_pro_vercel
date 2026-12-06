@@ -82,6 +82,10 @@ import { StoreAnalyticsScreen } from "./StoreAnalyticsScreen";
 import { analyticsCartChanges, analyticsCommercePayload, type AnalyticsSettings } from "@/domain/commerce/analytics";
 import { quoteArtworkBenefits } from "@/domain/commerce/quote-artwork-benefit";
 import { StoreCartControls } from "./StoreCartControls";
+import { NfcGuide } from "./NfcGuide";
+import { NfcChoicePanel } from "./NfcChoicePanel";
+import type { NfcChoice } from "@/domain/commerce/nfc";
+const NfcManager = dynamic(() => import("./NfcManager").then(module => module.NfcManager), { loading: () => <p role="status">Abrindo Meu NFC…</p> });
 const StoreLibrary = dynamic(() => import("./StoreLibrary").then(m => m.StoreLibrary));
 const FeaturedLibraryCampaigns = dynamic(() => import("./StoreLibrary").then(m => m.FeaturedLibraryCampaigns));
 const StoreBuyerQuotes = dynamic(() => import("./StoreBuyerQuotes").then(module => module.StoreBuyerQuotes), { loading: () => <p role="status">Carregando seus orçamentos…</p> });
@@ -146,6 +150,8 @@ function StorefrontContent({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [nfcPending, setNfcPending] = useState<Set<string>>(new Set());
+  const markNfcPending = useCallback((id: string, pending: boolean) => setNfcPending(current => { if (current.has(id) === pending) return current; const next = new Set(current); if (pending) next.add(id); else next.delete(id); return next; }), []);
   const refresh = useCallback(async () => {
     if (preview || children) return;
     await refreshBuyerCart();
@@ -227,7 +233,7 @@ function StorefrontContent({
   }
   const selectedProduct =
     view === "produto" ? findCommerceProduct(products, path[1]) : undefined;
-  const categoryNavigation = (layout: "bar" | "drawer") => <StoreCategoryNavigation products={products} base={base} preview={preview} view={view} storeSlug={slug}
+  const categoryNavigation = (layout: "bar" | "drawer") => <StoreCategoryNavigation products={products} base={base} preview={preview} view={view} storeSlug={slug} nfcEnabled={settings.nfcEnabled && !preview}
     blogEnabled={blogEnabled} blogTitle={blogTitle} blogArticles={blogArticles} activeBlogSlug={view === "blog" ? path[1] : undefined}
     activeCategory={selectedProduct?.category ?? categoryPage ?? (view === "catalogo" ? searchParams.get("categoria") : null)}
     quoteActive={quoting} libraryEnabled={libraryEnabled} libraryApi={`${api}/library`} navigationKey={`${base}/${path.join("/")}?${searchParams.toString()}`} layout={layout}/>;
@@ -334,7 +340,7 @@ function StorefrontContent({
               {quoting ? <FileText size={21}/> : <ShoppingBag size={21} />}
               <span className="text-sm">{cart?.lines.length ?? 0}</span>
             </Link>
-            {!preview ? <div className={styles.desktopUtility}><StoreAccountMenu key={api} base={base} customer={cart?.customer ?? null} loading={!cart && !cartError && !children} busy={busy} navigationKey={`${base}/${path.join("/")}`} onLogout={logout}/></div> : null}
+            {!preview ? <div className={styles.desktopUtility}><StoreAccountMenu key={api} base={base} nfcEnabled={settings.nfcEnabled} customer={cart?.customer ?? null} loading={!cart && !cartError && !children} busy={busy} navigationKey={`${base}/${path.join("/")}`} onLogout={logout}/></div> : null}
             <StoreMobileMenu name={settings.name} logoUrl={settings.logoUrl} base={base} preview={preview} customer={cart?.customer ?? null}
               loading={!cart && !cartError && !children} busy={busy} theme={theme} onToggleTheme={toggle} onLogout={logout}
               navigationKey={`${base}/${path.join("/")}?${searchParams.toString()}`}>{categoryNavigation("drawer")}</StoreMobileMenu>
@@ -422,10 +428,12 @@ function StorefrontContent({
             }
           />
         ) : null}
+        {view === "nfc" && settings.nfcEnabled ? path[1] === "meus" ? <BuyerSessionBoundary cart={cart} error={cartError} api={api} refresh={refresh} preview={preview}>{cart?.customer ? <NfcManager key={`${api}:${cart.customer.id}`} api={api}/> : null}</BuyerSessionBoundary> : <NfcGuide base={base} api={api} imageUrl={products.find(product => product.nfcEnabled)?.imageUrl}/> : null}
         {view === "conta" ? (
           <BuyerSessionBoundary cart={cart} error={cartError} api={api} refresh={refresh} preview={preview}>{cart?.customer ? <section className={accountStyles.profile}>
             <header className={accountStyles.profileHeading}><span className={accountStyles.avatar}><UserRound size={26}/></span><div><h1>Olá, {cart.customer.name}</h1><p>{cart.customer.email}</p></div></header>
             <nav className={accountStyles.shortcuts} aria-label="Sua área na loja"><Link href={`${base}/orcamentos`}><FileText size={22}/><div><strong>Meus orçamentos</strong><small>Consulte suas propostas e PDFs.</small></div></Link><Link href={`${base}/pedidos`}><ShoppingBag size={22}/><div><strong>Minhas compras</strong><small>Acompanhe pedidos, pagamentos e artes.</small></div></Link></nav>
+            {settings.nfcEnabled ? <Link href={`${base}/nfc/meus`} className={styles.secondary}>Meu NFC · minhas páginas digitais</Link> : null}
             <div><button type="button" className={styles.secondary} disabled={busy} onClick={() => void logout()}><LogOut size={16}/>Sair</button></div>
           </section> : null}</BuyerSessionBoundary>
         ) : null}
@@ -446,6 +454,7 @@ function StorefrontContent({
               <div className={styles.columns}>
                 <div className="min-w-0">{cart.calculationError ? <p role="alert" className="mb-4 text-sm text-amber-700">{cart.calculationError}</p> : null}<StoreCartItems quantitiesLocked={Boolean(cart.pricingQuote)}
                   cart={cart} products={products} api={api}
+                  base={base} nfcEnabled={settings.nfcEnabled && !preview} onNfcPending={markNfcPending}
                   disabled={busy || paused || Boolean(cart.pendingOrder)}
                   focusedItem={focusedItem}
                   onUpdate={lines => action(() => update(lines))}
@@ -481,6 +490,8 @@ function StorefrontContent({
                   <Link
                     className={`${styles.primary} mt-5 w-full`}
                     href={cart.pendingOrder ? `${base}/pedidos/${cart.pendingOrder.id}` : quoting ? `${base}/orcamento?etapa=dados` : `${base}/checkout`}
+                    aria-disabled={nfcPending.size > 0}
+                    onClick={event => { if (nfcPending.size) { event.preventDefault(); setError("Aplique a escolha NFC de cada grupo antes de continuar."); } }}
                   >
                     {cart.pendingOrder ? "Continuar pagamento do pedido" : quoting ? "Continuar para dados e entrega" : "Continuar para entrega"}
                     <ArrowRight size={17} />
@@ -708,6 +719,9 @@ function ProductDetail({
 }) {
   const analytics = useStoreAnalytics(), viewedProduct = useRef(""), internallyViewedProduct = useRef("");
   const botton = groundShopBotton(slug, product);
+  const [nfcChoice, setNfcChoice] = useState<NfcChoice>({ mode: "home" });
+  const [nfcPending, setNfcPending] = useState(false), [nfcReset, setNfcReset] = useState(0);
+  const nfcUnavailable = Boolean(product.nfcEnabled && !settings.nfcEnabled);
   const productSearch = useSearchParams();
   const quantityInput = useRef<HTMLInputElement>(null);
   const quantityQuery = productSearch.getAll("quantidade");
@@ -774,11 +788,12 @@ function ProductDetail({
         ...(product.artworkOptions?.doubleSided ? { backArtworkId: draftBackArtworks[i] ?? null } : {}),
         ...(draftNotes[i] ? { productionNotes: draftNotes[i] } : {}),
         preparation: draftPreparation[i] ?? (product.artworkOptions?.allowTeamPreparation ? "team" as const : "customer" as const),
+        ...(product.nfcEnabled ? { nfc: nfcChoice } : {}),
       }));
     } catch {
       return [];
     }
-  }, [quantity, groups, product.id, product.personalized, product.artworkOptions, draftArtworks, draftBackArtworks, draftNotes, draftPreparation, draftNames]);
+  }, [quantity, groups, product.id, product.personalized, product.artworkOptions, product.nfcEnabled, nfcChoice, draftArtworks, draftBackArtworks, draftNotes, draftPreparation, draftNames]);
   const approvalRevision = artworks.map(art => `${art.id}:${art.approved_at ?? ""}:${JSON.stringify(art.crop)}`).join("|");
   const previewPriceEvidence = JSON.stringify({ readyArtworkIds: artworks.filter(art => art.approved_at && art.crop).map(art => art.id) });
   const attachedCount = lines.filter(line => line.artworkId).length;
@@ -807,7 +822,7 @@ function ProductDetail({
     return () => clearTimeout(timer);
   }, [analytics, deliveryIssue, displayPrice, quantity, groups, preview, product]);
   async function addToCart() {
-    if (disabled || !price || deliveryIssue || artworkBusy || addingRef.current || (unusedArtworks > 0 && !allowUnused)) return;
+    if (disabled || nfcPending || nfcUnavailable || !price || deliveryIssue || artworkBusy || addingRef.current || (unusedArtworks > 0 && !allowUnused)) return;
     addingRef.current = true;
     setAdding(true);
     setConfirmation(null);
@@ -821,6 +836,7 @@ function ProductDetail({
       setDraftBackArtworks({}); setDraftNotes({});
       setDraftNames({});
       setDraftPreparation({});
+      setNfcChoice({ mode: "home" }); setNfcReset(current => current + 1);
       setArtworksOpen(false);
     } finally {
       addingRef.current = false;
@@ -975,9 +991,11 @@ function ProductDetail({
               </div> : null}
             </section>
           ) : null}
+          {product.nfcEnabled && settings.nfcEnabled && !preview ? <NfcChoicePanel key={nfcReset} value={nfcChoice} api={api} base={base} disabled={disabled || adding} onChange={setNfcChoice} onPendingChange={setNfcPending}/> : null}
+          {nfcUnavailable ? <p role="status" className={styles.muted}>Este produto com NFC está temporariamente indisponível. Fale com a loja.</p> : null}
           <button
             className={`${styles.primary} w-full`}
-            disabled={disabled || !price || Boolean(deliveryIssue) || artworkBusy || adding || (unusedArtworks > 0 && !allowUnused)}
+            disabled={disabled || nfcPending || nfcUnavailable || !price || Boolean(deliveryIssue) || artworkBusy || adding || (unusedArtworks > 0 && !allowUnused)}
             onClick={() => void addToCart()}
           >
             {adding || artworkBusy ? <Loader2 className="animate-spin motion-reduce:animate-none" size={18} /> : <ShoppingBag size={18} />}

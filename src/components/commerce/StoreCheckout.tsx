@@ -23,6 +23,7 @@ import q from "./quote.module.css";
 import { useStoreAnalytics } from "./StoreAnalytics";
 import { analyticsCommercePayload } from "@/domain/commerce/analytics";
 import { StoreItemThumbnail } from "./StoreItemThumbnail";
+import { nfcHttpsUrl, nfcLineLabel } from "@/domain/commerce/nfc";
 import { cartItemPreview } from "@/domain/commerce/item-preview";
 
 function CheckoutSummary({ quoting, total, totalLabel, children, action }: { quoting: boolean; total: number; totalLabel: string; children: React.ReactNode; action: React.ReactNode }) {
@@ -300,7 +301,7 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
         const product = products.find(p => p.id === item.productId), line = cart.lines.find(l => l.id === item.id);
         return <div className="mb-3 flex min-w-0 items-center gap-3 text-sm" key={item.id}>
           {product ? <StoreItemThumbnail name={item.name} size={48} api={api ?? ""} preview={cartItemPreview(product, cart.artworks.find(art => art.id === line?.artworkId))}/> : null}
-          <span className="min-w-0 flex-1 break-words">{item.quantity} × {item.name}<small className="block text-zinc-500">{item.artworkName}</small></span><span className="shrink-0">{storeMoney(item.totalCents)}</span>
+          <span className="min-w-0 flex-1 break-words">{item.quantity} × {item.name}<small className="block text-zinc-500">{item.artworkName}</small>{line?.nfc ? <small className="mt-1 block break-all">NFC: {nfcLineLabel(line.nfc)}{line.nfc.mode === "team" ? <><br/>{line.nfc.url}{nfcHttpsUrl.safeParse(line.nfc.url).success ? <a href={line.nfc.url} className="mt-1 block underline" target="_blank" rel="noopener noreferrer">Abrir para conferir</a> : null}</> : null}</small> : null}</span><span className="shrink-0">{storeMoney(item.totalCents)}</span>
         </div>;
       })}
       <StoreOrderSummary subtotal={cart.calculation?.totalCents ?? 0} shipping={shipping} shippingPending={Boolean(missingFreight)} shippingExcluded={quoting && !includeQuoteShipping} artworkDiscountCents={cart.calculation?.artworkDiscountCents} quoteDiscountCents={cart.calculation?.quoteDiscountCents}/>

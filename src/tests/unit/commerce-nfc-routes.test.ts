@@ -1,0 +1,78 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET, POST, PUT } from "@/app/api/store/[slug]/nfc/[[...path]]/route";
+import { getCommerceStore } from "@/repositories/commerce";
+import { createNfcProject, listNfcProjects, mutateNfcProject, publicNfcProject, readNfcImage } from "@/repositories/commerce-nfc";
+import { buyerContext } from "@/services/commerce/http";
+import { enforcePublicRateLimit } from "@/lib/security/public-rate-limit";
+import { newNfcDocument } from "@/domain/commerce/nfc";
+import { discoverySettings } from "../fixtures/commerce-discovery";
+import { CommerceError } from "@/domain/commerce/commerce";
+import { NextResponse } from "next/server";
+import QRCode from "qrcode";
+vi.mock("@/repositories/commerce", async original => ({ ...await original<typeof import("@/repositories/commerce")>(), getCommerceStore: vi.fn() }));
+vi.mock("@/repositories/commerce-nfc", async original => ({ ...await original<typeof import("@/repositories/commerce-nfc")>(), createNfcProject: vi.fn(), listNfcProjects: vi.fn(), mutateNfcProject: vi.fn(), publicNfcProject: vi.fn(), readNfcImage: vi.fn(), saveNfcImage: vi.fn() }));
+vi.mock("@/services/commerce/http", async original => ({ ...await original<typeof import("@/services/commerce/http")>(), buyerContext: vi.fn() }));
+vi.mock("@/lib/security/public-rate-limit", () => ({ enforcePublicRateLimit: vi.fn() }));
+const id = "11111111-1111-4111-8111-111111111111", code = "abcdefghijklmnop";
+const store = { tenant_id: "tenant-a", slug: "shop", enabled: true, status: "published", revision: 1, platform_id: id, settings: { ...discoverySettings, nfcEnabled: true } };
+const session = { id, tenant_id: store.tenant_id, customer_id: "customer-a", revision: 0, cart: [] };
+const props = (...path: string[]) => ({ params: Promise.resolve({ slug: "shop", path }) });
+const request = (method = "GET", body?: unknown, origin = "https://app.example.com") => new Request("https://app.example.com/api/store/shop/nfc", { method, headers: { origin }, ...(body ? { body: JSON.stringify(body) } : {}) });
+beforeEach(() => {
+  vi.stubEnv("APP_URL", "https://app.example.com"); vi.stubEnv("COMMERCE_CUSTOM_DOMAINS", "");
+  vi.mocked(getCommerceStore).mockResolvedValue(store); vi.mocked(buyerContext).mockResolvedValue({ store, session });
+  vi.mocked(enforcePublicRateLimit).mockResolvedValue(null); vi.mocked(listNfcProjects).mockResolvedValue([]);
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+describe("NFC HTTP permissions, publication and downloads", () => {
+  it("hides both management and public resources while the tenant feature is off", async () => {
+    const disabled = { ...store, settings: { ...store.settings, nfcEnabled: false } };
+    vi.mocked(getCommerceStore).mockResolvedValue(disabled); vi.mocked(buyerContext).mockResolvedValue({ store: disabled, session });
+    expect((await GET(request(), props("public", code, "contact"))).status).toBe(404);
+    expect((await POST(request("POST", { template: "card" }), props())).status).toBe(404);
+    expect(publicNfcProject).not.toHaveBeenCalled(); expect(createNfcProject).not.toHaveBeenCalled();
+  });
+  it("requires the existing buyer account and denies cross-origin writes", async () => {
+    vi.mocked(buyerContext).mockRejectedValueOnce(new CommerceError("Entre na conta.", 401));
+    expect((await GET(request(), props())).status).toBe(401);
+    expect((await POST(request("POST", { template: "card" }, "https://attacker.example.com"), props())).status).toBe(403);
+    expect(createNfcProject).not.toHaveBeenCalled();
+  });
+  it("derives tenant and customer from the session and rejects identity fields in the body", async () => {
+    expect((await POST(request("POST", { template: "card", tenantId: "other", customerId: "other" }), props())).status).toBe(400);
+    expect(createNfcProject).not.toHaveBeenCalled();
+    await POST(request("POST", { template: "card" }), props());
+    expect(createNfcProject).toHaveBeenCalledWith(store, session, "card");
+    await PUT(request("PUT", { action: "publish", version: 1, confirmed: true }), props(id));
+    expect(mutateNfcProject).toHaveBeenCalledWith(store, session, id, { action: "publish", version: 1, confirmed: true });
+  });
+  it("serves only the published vCard without login and never serves an unpublished image", async () => {
+    vi.mocked(publicNfcProject).mockResolvedValue({ code, url: `https://example.com/n/${code}`, document: { ...newNfcDocument("card"), email: "published@example.com" } });
+    const response = await GET(request(), props("public", code, "contact"));
+    expect(response.status).toBe(200); expect(response.headers.get("content-type")).toContain("text/vcard");
+    expect(response.headers.get("cache-control")).toBe("no-store"); expect(await response.text()).toContain("published@example.com");
+    expect(buyerContext).not.toHaveBeenCalled();
+    vi.mocked(publicNfcProject).mockResolvedValue(null);
+    expect((await GET(request(), props("public", code, "image"))).status).toBe(404);
+    expect(readNfcImage).not.toHaveBeenCalled();
+  });
+  it("generates a real QR PNG for the stable published URL and blocks private drafts", async () => {
+    const project = { id, code, url: `https://example.com/n/${code}`, version: 1, draft: newNfcDocument("card"), published: null, hasChanges: true, publishedAt: null, updatedAt: "2026-12-05T12:00:00Z" };
+    vi.mocked(listNfcProjects).mockResolvedValue([project]);
+    expect((await GET(request(), props(id, "qr"))).status).toBe(409);
+    vi.mocked(listNfcProjects).mockResolvedValue([{ ...project, published: project.draft }]);
+    const response = await GET(request(), props(id, "qr"));
+    expect(response.status).toBe(200); expect(response.headers.get("content-disposition")).toContain("meu-nfc.png");
+    const bytes = Buffer.from(await response.arrayBuffer());
+    expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect(bytes).toEqual(await QRCode.toBuffer(project.url, { width: 1024, margin: 4, errorCorrectionLevel: "M" }));
+  });
+  it("honors rate limits before writes and rejects malformed project paths", async () => {
+    vi.mocked(enforcePublicRateLimit).mockResolvedValueOnce(NextResponse.json({ ok: false, error: "Muitas solicitações." }, { status: 429 }));
+    expect((await POST(request("POST", { template: "card" }), props())).status).toBe(429);
+    expect(createNfcProject).not.toHaveBeenCalled();
+    expect((await PUT(request("PUT", { action: "publish", version: 1, confirmed: true }), props("hook.js"))).status).toBe(404);
+    expect(mutateNfcProject).not.toHaveBeenCalled();
+  });
+});

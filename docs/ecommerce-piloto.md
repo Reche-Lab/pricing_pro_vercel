@@ -1,5 +1,74 @@
 # Loja online opcional: piloto
 
+## Meu NFC Opcional Por Loja
+
+Aplicar `0095_commerce_nfc.sql` após as migrations anteriores. A migration não
+ativa o recurso. Em **Loja online > Loja**, marque **Habilitar Meu NFC nesta loja**,
+marque **Este produto possui NFC** nos produtos pertinentes e salve loja e catálogo.
+Somente administradores com acesso à configuração da loja podem ativá-lo.
+Não há credencial, bucket ou variável adicional; mantenha `COMMERCE_ENABLED=true`,
+o login por e-mail e um endereço público HTTPS (`APP_URL` ou domínio autorizado).
+
+Rotas, usando `ground-shop` como exemplo:
+
+- `/loja/ground-shop/nfc`: entrada pública, link próprio sem login e guia NFC Tools.
+- `/loja/ground-shop/nfc/meus`: projetos privados na conta existente do comprador.
+- `/loja/ground-shop/n/{codigo}`: somente a versão explicitamente publicada.
+- No domínio autorizado, os caminhos são `/nfc`, `/nfc/meus` e `/n/{codigo}`.
+- `/api/store/{slug}/nfc`: listar/criar projetos; `PUT /{id}` salva, publica ou
+  despublica com versão esperada e confirmação explícita para publicar.
+- `POST /{id}/image`: foto/capa privada; `GET /images/{id}` exige o proprietário.
+- `GET /{id}/qr`: QR da página publicada, baixado pelo proprietário; contém
+  somente a URL pública. `GET /guide-qr` gera o QR identificado como guia.
+- `GET /public/{codigo}/image` e `/contact`: imagem e `.vcf` da versão publicada.
+- `POST /api/commerce/admin/orders/{id}/nfc`: conferência física declarada pela
+  equipe, com permissão `commerce:orders:manage`, pagamento real e produção iniciada.
+
+Cartão de visita, links reordenáveis e mensagem/convite usam rascunho e publicação
+separados. Campos, fotos e contatos do rascunho não são expostos pela rota pública.
+O código aleatório e a URL são reservados uma vez; editar, despublicar e republicar
+não os altera. Ao trocar o domínio, mantenha o domínio antigo e seu roteamento:
+uma etiqueta gravada continua apontando para o endereço originalmente gerado.
+Páginas despublicadas respondem 404. Não entram no sitemap; páginas de clientes
+usam `noindex, nofollow`, sem chat, carrinho, analytics ou scripts de conteúdo do usuário.
+Endpoints de leitura usam `no-store` para refletir a despublicação imediatamente.
+
+Mídia: PNG/JPEG/WebP sem animação, até 3 MB e 25 megapixels; normalização WebP
+de até 512 px e 256 KiB. As imagens ficam em tabela privada, com isolamento por
+projeto, cliente e tenant, e sem acesso direto de `anon`/`authenticated`.
+São preservadas somente as imagens do rascunho e da publicação atual. Limites:
+20 páginas por cliente e 5.000 por loja, além de limitação de frequência na API.
+
+Na compra, **Gravar em casa** é padrão e dispensa link. **Receber já gravado** exige
+HTTPS e confirmação do endereço; páginas próprias precisam estar publicadas na
+mesma conta/loja. O servidor revalida no carrinho e no checkout. Cada linha mantém
+o endereço exato, quantidade e escolha no snapshot do pedido, inclusive em linhas
+do mesmo produto com links diferentes. A equipe consulta/copia por grupo em
+**Pedidos da loja**, grava com NFC Tools e registra sua conferência no histórico.
+Essa declaração não é leitura automática da tag e não altera a etapa do pedido.
+Desativar o módulo retira as páginas públicas e impede novas compras de produtos
+marcados NFC; os projetos e snapshots dos pedidos permanecem preservados.
+
+O guia usa os links oficiais da Wakdev para Android/iOS, orienta registro URL/URI,
+aproximação pela frente, teste físico e manutenção da tag regravável. Não utiliza
+Web NFC. **Testes com botton e celular físicos continuam necessários**: nenhuma
+leitura, gravação ou regravação física foi realizada no ambiente de desenvolvimento.
+
+Verificações reproduzíveis: testes `commerce-nfc*` em `src/tests/unit` e
+`src/tests/integration/commerce-nfc-database.test.ts` com PostgreSQL local isolado
+(`COMMERCE_TEST_DATABASE_URL`, banco `commerce_test_*` preparado com
+`scripts/setup-commerce-test.mjs`). O script `scripts/commerce-nfc-browser.mjs`
+testa componentes com API simulada e capturas em `/tmp/commerce-nfc-browser`,
+nas larguras 1440, 390 e 320 px, temas claro/escuro e movimento reduzido.
+`scripts/commerce-nfc-http-smoke.mjs` verifica também as rotas reais do servidor
+Next.js local, com sessão e dados temporários. Exige o mesmo banco isolado em
+`COMMERCE_TEST_DATABASE_URL`, servidor em `COMMERCE_TEST_ORIGIN` (padrão
+`http://127.0.0.1:3105`) e origem de escrita igual ao `APP_URL` do servidor em
+`COMMERCE_TEST_REQUEST_ORIGIN` (padrão `https://app.example.com`). Não use o
+banco de produção nesses scripts. A execução local validou as migrations,
+publicação/privacidade, QR, conta/tenant, carrinho e snapshots dos pedidos;
+o ensaio de hardware permanece pendente.
+
 ## Aparência do Tema Claro
 
 O tema claro diferencia o fundo neutro, as superfícies brancas e as áreas suaves

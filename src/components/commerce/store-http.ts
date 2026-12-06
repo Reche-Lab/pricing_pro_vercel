@@ -1,4 +1,4 @@
-export async function storeRequest(
+export async function storeRequest<T = Awaited<ReturnType<Response["json"]>>>(
   url: string,
   method = "GET",
   body?: unknown,
@@ -15,7 +15,7 @@ export async function storeRequest(
     Object.assign(error, { details: data?.details, status: response.status });
     throw error;
   }
-  return data;
+  return data as T;
 }
 export const storeMoney = (cents: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
