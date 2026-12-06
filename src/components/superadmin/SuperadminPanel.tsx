@@ -12,6 +12,7 @@ import { EditableNumberInput } from "@/components/ui/EditableNumberInput";
 import dynamic from "next/dynamic";
 const CommerceDomainsSection = dynamic(() => import("./CommerceDomainsPanel").then(module => module.CommerceDomainsSection));
 const CommerceAssistantPolicies = dynamic(() => import("./CommerceAssistantPolicies").then(module => module.CommerceAssistantPolicies));
+const NfcTenantPolicy = dynamic(() => import("./NfcTenantPolicy").then(module => module.NfcTenantPolicy));
 
 export function SuperadminPanel({
   accessRequests,
@@ -300,6 +301,7 @@ export function SuperadminPanel({
                 </div>
 
                 <div className="grid gap-3 border-t border-zinc-800 p-4">
+                  <NfcTenantPolicy tenantId={tenant.id}/>
                   <details className="rounded-md border border-zinc-800 bg-zinc-900/50">
                     <summary className="focus-ring flex cursor-pointer list-none items-center justify-between gap-3 rounded-md px-3 py-3 text-sm font-medium text-zinc-200 hover:bg-zinc-900">
                       <span className="inline-flex items-center gap-2">

@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.mocked(getCommerceStore).mockResolvedValue(store); vi.mocked(buyerContext).mockResolvedValue({ store, session });
   vi.mocked(enforcePublicRateLimit).mockResolvedValue(null); vi.mocked(listNfcProjects).mockResolvedValue([]);
   vi.mocked(assertNfcCustomer).mockResolvedValue(undefined);
+  vi.mocked(publicNfcProject).mockResolvedValue(null);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 describe("NFC HTTP permissions, publication and downloads", () => {
@@ -42,12 +43,12 @@ describe("NFC HTTP permissions, publication and downloads", () => {
     expect(response.status).toBe(200); expect(response.headers.get("content-disposition")).toContain("nfc-previa-privada.png");
     expect(Buffer.from(await response.arrayBuffer())).toEqual(await QRCode.toBuffer(`https://app.example.com/loja/shop/nfc/meus?projeto=${id}`, { width: 1024, margin: 4, errorCorrectionLevel: "M" }));
   });
-  it("hides both management and public resources while the tenant feature is off", async () => {
+  it("blocks new management while the feature is off, but still checks purchased public entitlements", async () => {
     const disabled = { ...store, settings: { ...store.settings, nfcEnabled: false } };
     vi.mocked(getCommerceStore).mockResolvedValue(disabled); vi.mocked(buyerContext).mockResolvedValue({ store: disabled, session });
     expect((await GET(request(), props("public", code, "contact"))).status).toBe(404);
     expect((await POST(request("POST", { template: "card" }), props())).status).toBe(404);
-    expect(publicNfcProject).not.toHaveBeenCalled(); expect(createNfcProject).not.toHaveBeenCalled();
+    expect(publicNfcProject).toHaveBeenCalledWith(disabled, code); expect(createNfcProject).not.toHaveBeenCalled();
   });
   it("requires the existing buyer account and denies cross-origin writes", async () => {
     vi.mocked(buyerContext).mockRejectedValueOnce(new CommerceError("Entre na conta.", 401));
@@ -90,5 +91,15 @@ describe("NFC HTTP permissions, publication and downloads", () => {
     expect(createNfcProject).not.toHaveBeenCalled();
     expect((await PUT(request("PUT", { action: "publish", version: 1, confirmed: true }), props("hook.js"))).status).toBe(404);
     expect(mutateNfcProject).not.toHaveBeenCalled();
+  });
+  it("exports only the owner's project and its private image as an attachment", async () => {
+    expect((await GET(request(), props(id, "export"))).status).toBe(404);
+    const imageId = "22222222-2222-4222-8222-222222222222";
+    vi.mocked(listNfcProjects).mockResolvedValue([{ id, code, url: `https://example.com/n/${code}`, version: 1, draft: { ...newNfcDocument("card"), imageId }, published: null, hasChanges: true, publishedAt: null, updatedAt: "2026-12-06T12:00:00Z" }]);
+    vi.mocked(readNfcImage).mockResolvedValue(Buffer.from("private-webp"));
+    const response = await GET(request(), props(id, "export"));
+    expect(response.status).toBe(200); expect(response.headers.get("content-disposition")).toContain("meu-nfc.json");
+    expect((await response.json()).images[imageId]).toBe(`data:image/webp;base64,${Buffer.from("private-webp").toString("base64")}`);
+    expect(readNfcImage).toHaveBeenCalledWith(store, { id: imageId, session });
   });
 });

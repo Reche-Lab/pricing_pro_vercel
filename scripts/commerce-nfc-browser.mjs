@@ -10,15 +10,18 @@ import tailwind from "tailwindcss";
 import QRCode from "qrcode";
 const require = createRequire(import.meta.url), { chromium } = require(process.env.COMMERCE_PLAYWRIGHT_PATH || "playwright");
 const root = fileURLToPath(new URL("../", import.meta.url)), output = "/tmp/commerce-nfc-browser";
+const contractOnly = process.env.NFC_BROWSER_CONTRACT_ONLY === "true";
 await mkdir(output, { recursive: true });
 const bundle = await build({ stdin: { contents: `
  import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';
  import{NfcGuide}from'./src/components/commerce/NfcGuide';import{NfcManager}from'./src/components/commerce/NfcManager';import{NfcChoicePanel}from'./src/components/commerce/NfcChoicePanel';import{NfcOrderPanel}from'./src/components/commerce/NfcOrderPanel';import{NfcPageView}from'./src/components/commerce/NfcPageView';
  import{CommerceNfcSettings}from'./src/components/commerce/CommerceNfcSettings';
+ import{NfcAddonPanel}from'./src/components/billing/NfcAddonPanel';import{NfcTenantPolicy}from'./src/components/superadmin/NfcTenantPolicy';import{DEFAULT_NFC_POLICY}from'./src/domain/commerce/nfc-policy';
  const api='/api/store/shop',base='';
  function App(){const[choice,setChoice]=useState({mode:'home'});const[pending,setPending]=useState(false);const[page,setPage]=useState(null);const[nfcSettings,setNfcSettings]=useState({nfcEnabled:true,nfcTestMode:false});const[signIn,setSignIn]=useState(false);const dark=new URLSearchParams(location.search).get('theme')==='dark';useEffect(()=>{if(location.pathname.startsWith('/n/'))fetch(api+'/nfc').then(r=>r.json()).then(d=>setPage(d.projects.find(p=>p.code===location.pathname.split('/').pop())))},[]);
  return <main data-theme={dark?'dark':'light'} style={{minHeight:'100vh',padding:'24px 16px',background:dark?'#101819':'#f3f7f6',color:dark?'#edf6f5':'#172123','--ink':dark?'#edf6f5':'#172123','--muted':dark?'#aebfbe':'#5c6c6b','--surface':dark?'#182425':'#ffffff','--soft':dark?'#213436':'#e8f3f1','--line':dark?'#435555':'#cedbd7','--highlight':dark?'#70ddcf':'#087b83','--on-highlight':dark?'#092322':'#ffffff'}}><div style={{maxWidth:1120,margin:'auto'}}>
  <nav style={{display:'flex',gap:14,marginBottom:24,flexWrap:'wrap'}}><a href='/nfc'>Meu NFC</a><a href='/nfc/meus'>Minhas páginas</a><a href='/produto'>Produto NFC</a><a href='/producao'>Produção</a></nav>
+ {location.pathname==='/contrato'?<div style={{background:'#09090b',color:'#f4f4f5',padding:20}}><NfcAddonPanel initial={{tenant_id:'shop',status:'disabled',amount_cents:15000,valid_until:null,revision:1,policy:DEFAULT_NFC_POLICY,entitled:false}}/><NfcTenantPolicy tenantId='shop'/></div>:null}
  {location.pathname==='/config'?<div style={{background:'#09090b',color:'#f4f4f5',padding:20}}><CommerceNfcSettings value={nfcSettings} onChange={patch=>setNfcSettings(current=>({...current,...patch}))}/><output data-settings>{JSON.stringify(nfcSettings)}</output></div>:location.pathname==='/demo'?<><NfcManager api={api} demo onSignIn={()=>setSignIn(true)}/>{signIn?<p role='status'>Login solicitado</p>:null}</>:location.pathname==='/nfc/meus'?<NfcManager api={api}/>:location.pathname==='/produto'?<><h1>Botton NFC</h1><NfcChoicePanel api={api} base={base} value={choice} onChange={setChoice} onPendingChange={setPending}/><output data-choice>{JSON.stringify(choice)}</output><button disabled={pending}>Adicionar ao carrinho</button></>:location.pathname==='/producao'?<NfcOrderPanel admin orderId='11111111-1111-4111-8111-111111111111' canCheck lines={[{id:'a',name:'Botton NFC · Grupo A',quantity:3,nfc:{mode:'team',source:'external',url:'https://example.com/equipe-a'}},{id:'b',name:'Botton NFC · Grupo B',quantity:2,nfc:{mode:'team',source:'external',url:'https://example.com/equipe-b'}}]}/>:location.pathname.startsWith('/n/')?page?.published?<NfcPageView document={page.published} imageUrl={page.published.imageId?api+'/nfc/public/'+page.code+'/image':undefined} contactUrl={api+'/nfc/public/'+page.code+'/contact'}/>:<p>Página indisponível</p>:<NfcGuide api={api} base={base} imageUrl='/product.jpeg'/>}
  </div></main>;}createRoot(document.getElementById('root')).render(<App/>);`, loader: "tsx", sourcefile: "nfc-fixture.tsx", resolveDir: root }, bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", loader: { ".module.css": "local-css" }, alias: { "@": resolve(root, "src") }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [{ name: "next-fixture", setup(builder) {
   builder.onResolve({ filter: /^next\/(link|navigation)$/ }, args => ({ path: args.path, namespace: "fixture" }));
@@ -26,13 +29,21 @@ const bundle = await build({ stdin: { contents: `
 } }] });
 const assets = new Map(bundle.outputFiles.map(file => [`/${file.path.split("/").at(-1)}`, file.contents]));
 assets.set("/product.jpeg", await readFile(resolve(root, "public/brands/ground-shop.jpeg")));
-const css = await postcss([tailwind({ content: [resolve(root, "src/components/commerce/Nfc*.tsx"), resolve(root, "src/components/commerce/CommerceNfcSettings.tsx")] })]).process("@tailwind base;@tailwind components;@tailwind utilities;", { from: undefined }); assets.set("/tailwind.css", css.css);
+const css = await postcss([tailwind({ content: [resolve(root, "src/components/commerce/Nfc*.tsx"), resolve(root, "src/components/commerce/CommerceNfcSettings.tsx"), resolve(root, "src/components/billing/NfcAddonPanel.tsx"), resolve(root, "src/components/superadmin/NfcTenantPolicy.tsx")] })]).process("@tailwind base;@tailwind components;@tailwind utilities;", { from: undefined }); assets.set("/tailwind.css", css.css);
 const html = '<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/tailwind.css"><link rel="stylesheet" href="/app.css"><style>body{margin:0;font-family:system-ui,sans-serif}button,input,select,textarea{font:inherit}nav a{min-height:44px;display:flex;align-items:center}output{display:block;overflow-wrap:anywhere}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>';
 const projects = [], mutations = []; let checks = 0, scenario = "legacy";
+let contract = { tenant_id: "shop", status: "disabled", amount_cents: 15000, valid_until: null, revision: 1, entitled: false, policy: { inactiveDays: 90, recoveryDays: 30, testDays: 7, hostingMonths: 24, freeProjects: 3, accountPages: 20, tenantPages: 5000, draftWarnings: [30,7], hostingWarnings: [60,30,7], renewal: "contact", closureNoticeDays: 90 } };
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url, "http://127.0.0.1").pathname;
     const send = (value, status = 200) => { response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(value)); };
+    if (path === "/api/billing/nfc" || path === "/api/superadmin/tenants/shop/nfc") {
+      if (request.method !== "GET") { const chunks = []; for await (const part of request) chunks.push(part); const body = JSON.parse(Buffer.concat(chunks).toString()); mutations.push(body);
+        if (body.action === "subscribe") contract.status = "pending";
+        if (body.policy) contract = { ...contract, amount_cents: body.amountCents, policy: body.policy, revision: contract.revision+1 };
+      }
+      send({ contract }); return;
+    }
     if (path === "/__scenario") { scenario = new URL(request.url, "http://127.0.0.1").searchParams.get("mode"); if (scenario === "paid") for (const project of projects) project.activation = { status: "active", testExpiresAt: null }; send({ ok: true }); return; }
     if (path.startsWith("/api/commerce/")) { checks++; send({ ok: true }); return; }
     if (path.startsWith("/api/store/shop/nfc")) {
@@ -68,7 +79,7 @@ try {
   const page = await context.newPage(), errors = []; page.on("pageerror", error => errors.push(error.message));
   page.on("requestfailed", request => console.log("NFC fixture request failed.", { url: request.url(), failure: request.failure()?.errorText }));
   const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, "No horizontal overflow");
-  for (const width of [1440, 390, 320]) for (const theme of ["light", "dark"]) {
+  for (const width of contractOnly ? [] : [1440, 390, 320]) for (const theme of ["light", "dark"]) {
     projects.length = 0; mutations.length = 0; await page.setViewportSize({ width, height: 1000 });
     await page.goto(`${origin}/nfc?theme=${theme}`, { waitUntil: "networkidle" }); await page.getByLabel("Endereço completo").fill("https://example.com/meu-link"); await page.getByRole("button", { name: "Copiar link", exact: true }).click(); await page.getByText("Link copiado. Agora cole no NFC Tools.").waitFor();
     await fits(); await page.screenshot({ path: `${output}/guide-${theme}-${width}.png`, fullPage: true });
@@ -96,7 +107,7 @@ try {
     await page.goto(`${origin}/producao?theme=${theme}`); assert.equal(await page.getByRole("button", { name: "Copiar link", exact: true }).count(), 2); await page.getByText("Registrar conferência da gravação", { exact: true }).click(); await page.getByRole("checkbox").check(); await page.getByLabel("Observação da conferência").fill("Tags gravadas e testadas fisicamente pela equipe de teste."); await page.getByRole("button", { name: "Confirmar conferência", exact: true }).click(); await page.getByText("Conferência registrada pela equipe. O site não realizou a escrita da tag.").waitFor(); await fits();
     console.log(`NFC: guide, editor, upload, reorder, preview, publish, stable QR, unpublish/republish, choice and staff confirmation passed at ${width}px (${theme}).`);
   }
-  assert.equal(checks, 6);
+  if (!contractOnly) assert.equal(checks, 6);
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(`${origin}/config`); await page.getByRole("checkbox", { name: /Modo de teste restrito/ }).check();
@@ -114,6 +125,15 @@ try {
     await context.request.get(`${origin}/__scenario?mode=paid`); await page.reload(); await page.getByRole("button", { name: "Editar", exact: true }).click(); await page.getByRole("link", { name: "Baixar QR Code", exact: true }).waitFor(); assert.equal(projects[0].url, reserved);
     projects.length = 0; await context.request.get(`${origin}/__scenario?mode=test`); await page.goto(`${origin}/nfc/meus`); await page.getByRole("button", { name: "Cartão de visita", exact: true }).click(); await page.getByRole("button", { name: "Publicar teste", exact: true }).click(); await page.getByRole("button", { name: "Confirmar", exact: true }).click(); await page.getByText("Teste publicado por até 7 dias.", { exact: false }).waitFor(); await fits(); await page.screenshot({ path: `${output}/beta-${width}.png`, fullPage: true });
     console.log(`NFC access: tenant controls, guest demo without API writes, preview carry-over, unpaid gating, private QR, paid activation and temporary test passed at ${width}px.`);
+    await page.goto(`${origin}/contrato`); await page.getByRole("button", { name: "Contratar módulo", exact: true }).click(); await page.getByRole("dialog").waitFor(); await fits();
+    const modal = await page.getByRole("dialog").boundingBox();
+    assert.ok(Math.abs(modal.y + modal.height/2 - 500) < 2, "Contract confirmation is centered in the viewport");
+    assert.match(await page.getByRole("dialog").textContent(), /150,00/); await page.screenshot({ path: `${output}/contract-${width}.png`, fullPage: true });
+    await page.getByRole("button", { name: "Confirmar", exact: true }).click(); await page.getByText("Aguardando pagamento da assinatura", { exact: false }).waitFor();
+    await page.getByText("Meu NFC · adicional e hospedagem", { exact: true }).click(); await page.getByLabel("Adicional mensal (R$)", { exact: false }).fill("180");
+    await page.getByLabel("Inatividade antes de arquivar (dias)", { exact: false }).fill("120"); await page.getByRole("button", { name: "Salvar política e preço" }).click();
+    await page.getByText("Política salva.", { exact: false }).waitFor(); assert.equal(contract.amount_cents, 18000); assert.equal(contract.policy.inactiveDays, 120); await fits(); await page.screenshot({ path: `${output}/policy-${width}.png`, fullPage: true });
+    console.log(`NFC billing/policy: confirmed add-on subscription and editable superadmin limits passed at ${width}px.`);
   }
   assert.deepEqual(errors, []);
 } finally { await browser?.close(); await new Promise(done => server.close(done)); }

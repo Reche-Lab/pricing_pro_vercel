@@ -2,7 +2,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { purchaseConditionsPage, purchaseConditionsText, PURCHASE_CONDITIONS_VERSION } from "@/domain/commerce/purchase-conditions";
+import { purchaseConditionsPage, purchaseConditionsText, PURCHASE_CONDITIONS_VERSION, PURCHASE_CONDITIONS_UPDATED } from "@/domain/commerce/purchase-conditions";
 import { StoreInstitutionalPage } from "@/components/commerce/StoreInstitutionalPage";
 import { storeSettingsSchema } from "@/domain/commerce/schemas";
 import { storePageMetadata, institutionalStructuredData } from "@/services/commerce/store-seo";
@@ -64,6 +64,6 @@ describe("clear purchase conditions", () => {
     expect(meta.robots).toMatchObject({ index: true });
     expect(storePageMetadata("other", ["condicoes", "extra"], settings, true).robots).toMatchObject({ index: false });
     expect(storePageMetadata("other", ["condicoes"], settings, false).robots).toMatchObject({ index: false });
-    expect(institutionalStructuredData("other", "condicoes", settings)?.["@graph"][1]).toMatchObject({ name: "Condições de compra | Ground Shop", dateModified: "2026-11-09" });
+    expect(institutionalStructuredData("other", "condicoes", settings)?.["@graph"][1]).toMatchObject({ name: "Condições de compra | Ground Shop", dateModified: PURCHASE_CONDITIONS_UPDATED });
   });
 });

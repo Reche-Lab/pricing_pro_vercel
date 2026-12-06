@@ -1,9 +1,10 @@
 import { GROUND_SHOP_IDENTITY, type StoreInstitutionalPage } from "./institutional";
 import type { StoreSettings } from "./schemas";
 import { commerceReturnPolicySection } from "./return-policy";
+import { nfcPolicySchema, nfcTerms } from "./nfc-policy";
 
-export const PURCHASE_CONDITIONS_UPDATED = "2026-11-09";
-export const PURCHASE_CONDITIONS_VERSION = "2026-11-09-v1";
+export const PURCHASE_CONDITIONS_UPDATED = "2026-12-06";
+export const PURCHASE_CONDITIONS_VERSION = "2026-12-06-v2";
 
 export function purchaseConditionsPage(slug: string, settings: StoreSettings): StoreInstitutionalPage {
   const returnPolicy = commerceReturnPolicySection(settings.returnPolicy);
@@ -27,6 +28,7 @@ export function purchaseConditionsPage(slug: string, settings: StoreSettings): S
       { id: "garantia", title: "Defeitos, divergências e garantia", paragraphs: ["Produto com defeito, quantidade incorreta ou impressão diferente da arte aprovada deve ser comunicado à loja. A aprovação não elimina esses direitos. Fotos e uma descrição ajudam, mas não é obrigatório ter filmado a abertura da embalagem para reclamar.", "Para problemas aparentes, a lei prevê 30 dias para produtos não duráveis e 90 dias para duráveis. Em defeitos ocultos, a contagem começa quando o problema se torna evidente. Esses prazos não se confundem com os 7 dias de arrependimento.", "A solução observará as regras legais de correção, substituição, redução do preço ou devolução de valores, conforme o caso. A loja orientará eventual devolução e o envio de retorno. A falta da embalagem original, por si só, não elimina a garantia."] },
       { id: "dados-e-seguranca", title: "Seus dados e seus arquivos", paragraphs: ["Os dados necessários à compra e os arquivos enviados são utilizados para atendimento, personalização, pagamento, entrega e obrigações legais. Podem ser compartilhados com os prestadores necessários, conforme a finalidade e a base legal aplicáveis.", "Ao solicitar criação ou alteração com IA, o conteúdo necessário pode ser enviado ao provedor desse recurso. Evite informações sensíveis ou de terceiros que não sejam necessárias. Você pode pedir informações e correção de dados pelo atendimento. Aceitar a compra não é uma autorização obrigatória para publicidade ou envio de propaganda."] },
       ...(returnPolicy ? [returnPolicy] : []),
+      ...(settings.nfcEnabled ? [{ id: "pagina-nfc", title: "Página digital NFC e hospedagem", paragraphs: [nfcTerms(nfcPolicySchema.parse(settings.nfcPolicy ?? {}))] }] : []),
       ...(settings.terms.trim() ? [{ id: "condicoes-da-loja", title: "Condições específicas desta loja", paragraphs: ["O texto abaixo complementa o combinado sobre produção, entrega e atendimento. Deve ser lido junto à oferta do seu pedido e não pode reduzir direitos assegurados por lei.", settings.terms] }] : []),
       { id: "atendimento", title: "Ajuda, registros e solução de dúvidas", paragraphs: [`Para atendimento, informe o número do pedido e o que precisa resolver. ${settings.contactEmail ? `E-mail: ${settings.contactEmail}.` : "Use o canal de contato divulgado pela loja."}${settings.contactPhone ? ` Telefone/WhatsApp informado pela loja: ${settings.contactPhone}.` : ""}`, "As solicitações eletrônicas devem receber confirmação de recebimento e resposta em até 5 dias, conforme as regras do comércio eletrônico. O atendimento não impede o acesso aos órgãos de defesa do consumidor e demais meios legais de solução.", "Guarde as informações da compra e as comunicações com a equipe. As condições registradas no pedido continuam válidas para aquela compra: mudanças posteriores nesta página não alteram o que já foi contratado. Nenhuma regra aqui exige renúncia de direitos ou obriga o comprador a resolver conflitos apenas na cidade da loja."] },
     ],

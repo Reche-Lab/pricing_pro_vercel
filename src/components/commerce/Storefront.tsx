@@ -428,7 +428,7 @@ function StorefrontContent({
             }
           />
         ) : null}
-        {view === "nfc" && (settings.nfcEnabled || initialSettings.nfcTestMode) ? <NfcStoreArea api={api} base={base} cart={cart} error={cartError} refresh={refresh} preview={preview} testMode={Boolean(initialSettings.nfcTestMode)} enabled={Boolean(settings.nfcEnabled)} manage={path[1] === "meus"} imageUrl={products.find(product => product.nfcEnabled)?.imageUrl}/> : null}
+        {view === "nfc" && (settings.nfcEnabled || initialSettings.nfcTestMode) ? <NfcStoreArea api={api} base={base} cart={cart} error={cartError} refresh={refresh} preview={preview} testMode={Boolean(initialSettings.nfcTestMode)} enabled={Boolean(settings.nfcEnabled)} manage={path[1] === "meus"} imageUrl={products.find(product => product.nfcEnabled)?.imageUrl} policy={settings.nfcPolicy}/> : null}
         {view === "conta" ? (
           <BuyerSessionBoundary cart={cart} error={cartError} api={api} refresh={refresh} preview={preview}>{cart?.customer ? <section className={accountStyles.profile}>
             <header className={accountStyles.profileHeading}><span className={accountStyles.avatar}><UserRound size={26}/></span><div><h1>Olá, {cart.customer.name}</h1><p>{cart.customer.email}</p></div></header>

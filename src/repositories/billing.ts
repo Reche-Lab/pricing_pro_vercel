@@ -11,6 +11,8 @@ export type BillingOverview = {
   plan_key: string;
   plan_name: string;
   amount_cents: number;
+  base_amount_cents: number;
+  nfc_amount_cents: number;
   discount_percent: number;
   discount_expires_at: string | null;
   discounted_amount_cents: number;
@@ -283,13 +285,15 @@ export async function getBillingOverview(userId: string, tenantId: string): Prom
           ts.current_period_end,
           p.key as plan_key,
           p.name as plan_name,
-          p.amount_cents,
+          p.amount_cents as base_amount_cents,
+          case when nfc.status in ('pending','active') then nfc.amount_cents else 0 end as nfc_amount_cents,
+          p.amount_cents + case when nfc.status in ('pending','active') then nfc.amount_cents else 0 end as amount_cents,
           ts.discount_percent,
           ts.discount_expires_at,
           greatest(
-            100,
+            0,
             round(p.amount_cents * (1 - case when ts.discount_expires_at is null or ts.discount_expires_at > now() then ts.discount_percent else 0 end / 100.0))
-          )::int as discounted_amount_cents,
+          )::int + case when nfc.status in ('pending','active') then nfc.amount_cents else 0 end as discounted_amount_cents,
           p.currency::text as currency,
           latest.id as latest_invoice_id,
           latest.status as latest_invoice_status,
@@ -298,6 +302,7 @@ export async function getBillingOverview(userId: string, tenantId: string): Prom
         from tenants t
         join tenant_subscriptions ts on ts.tenant_id = t.id
         join billing_plans p on p.id = ts.plan_id
+        left join tenant_nfc_contracts nfc on nfc.tenant_id=t.id
         left join lateral (
           select id, status, checkout_url, due_at
           from billing_invoices bi
@@ -395,6 +400,7 @@ export async function getOrCreateOpenInvoice(
   tenantId: string
 ): Promise<BillingInvoice & { tenant_name: string; plan_name: string }> {
   return withTenantContext(userId, tenantId, async (client) => {
+    await client.query("select id from tenant_subscriptions where tenant_id=$1 for update", [tenantId]);
     const existing = await client.query<BillingInvoice & { tenant_name: string; plan_name: string }>(
       `
         select
@@ -409,7 +415,7 @@ export async function getOrCreateOpenInvoice(
           bi.provider_preference_id,
           bi.provider_payment_id,
           t.name as tenant_name,
-          p.name as plan_name
+          p.name || case when bi.metadata->>'nfc_included'='true' then ' + Meu NFC' else '' end as plan_name
         from billing_invoices bi
         join tenant_subscriptions ts on ts.id = bi.subscription_id
         join billing_plans p on p.id = ts.plan_id
@@ -432,7 +438,8 @@ export async function getOrCreateOpenInvoice(
           amount_cents,
           currency,
           due_at,
-          external_reference
+          external_reference,
+          metadata
         )
         select
           ts.tenant_id,
@@ -441,12 +448,15 @@ export async function getOrCreateOpenInvoice(
           greatest(
             0,
             round(p.amount_cents * (1 - case when ts.discount_expires_at is null or ts.discount_expires_at > now() then ts.discount_percent else 0 end / 100.0))
-          )::int,
+          )::int + case when nfc.status in ('pending','active') then nfc.amount_cents else 0 end,
           p.currency,
           now() + interval '7 days',
-          gen_random_uuid()::text
+          gen_random_uuid()::text,
+          jsonb_build_object('base_amount_cents',p.amount_cents,'nfc_amount_cents',case when nfc.status in ('pending','active') then nfc.amount_cents else 0 end,
+            'nfc_included',coalesce(nfc.status in ('pending','active'),false))
         from tenant_subscriptions ts
         join billing_plans p on p.id = ts.plan_id
+        left join tenant_nfc_contracts nfc on nfc.tenant_id=ts.tenant_id
         where ts.tenant_id = $1
         returning id, tenant_id, subscription_id, status, amount_cents, currency::text as currency, due_at, checkout_url, provider_preference_id, provider_payment_id
       `,
@@ -477,6 +487,9 @@ export async function getOrCreateOpenInvoice(
         `,
         [tenantId]
       );
+      await client.query(`update tenant_nfc_contracts nfc set status='active',valid_until=ts.current_period_end,activated_invoice_id=bi.id,updated_at=now()
+        from tenant_subscriptions ts,billing_invoices bi where nfc.tenant_id=$1 and ts.tenant_id=nfc.tenant_id
+        and bi.id=$2 and bi.metadata->>'nfc_included'='true' and nfc.status in ('pending','active')`, [tenantId, created.rows[0].id]);
       await client.query(
         `
           update tenants
@@ -505,7 +518,7 @@ export async function getOrCreateOpenInvoice(
           bi.provider_preference_id,
           bi.provider_payment_id,
           t.name as tenant_name,
-          p.name as plan_name
+          p.name || case when bi.metadata->>'nfc_included'='true' then ' + Meu NFC' else '' end as plan_name
         from billing_invoices bi
         join tenant_subscriptions ts on ts.id = bi.subscription_id
         join billing_plans p on p.id = ts.plan_id
@@ -649,19 +662,26 @@ export async function applyMercadoPagoPayment(input: {
       id: string;
       tenant_id: string;
       subscription_id: string;
+      status: string;
     }>(
       `
-        select id, tenant_id, subscription_id
+        select id, tenant_id, subscription_id, status
         from billing_invoices
         where id::text = $1 or external_reference = $1 or provider_payment_id = $2
         order by created_at desc
         limit 1
-        for update
       `,
       [input.externalReference, input.paymentId]
     );
 
     const target = invoice.rows[0];
+    if (target) {
+      // Use the same lock order as checkout and add-on changes: subscription, then invoice.
+      await client.query("select id from tenant_subscriptions where id=$1 for update", [target.subscription_id]);
+      const fresh = (await client.query<{ status: string }>("select status from billing_invoices where id=$1 for update", [target.id])).rows[0];
+      if (!fresh) { await client.query("commit"); return; }
+      target.status = fresh.status;
+    }
     await client.query(
       `
         insert into payment_events (tenant_id, invoice_id, event_type, provider_event_id, payload, processed_at)
@@ -682,6 +702,10 @@ export async function applyMercadoPagoPayment(input: {
     }
 
     if (input.status === "approved") {
+      if (target.status === "paid" || target.status === "cancelled") {
+        console.info("Billing payment ignored for settled or superseded invoice.", { invoiceId: target.id, status: target.status });
+        await client.query("commit"); return;
+      }
       await client.query(
         `
           update billing_invoices
@@ -716,7 +740,11 @@ export async function applyMercadoPagoPayment(input: {
         `,
         [target.tenant_id]
       );
+      await client.query(`update tenant_nfc_contracts nfc set status='active',valid_until=ts.current_period_end,activated_invoice_id=bi.id,updated_at=now()
+        from tenant_subscriptions ts,billing_invoices bi where nfc.tenant_id=$1 and ts.tenant_id=nfc.tenant_id
+        and bi.id=$2 and bi.metadata->>'nfc_included'='true' and nfc.status in ('pending','active')`, [target.tenant_id, target.id]);
     } else if (["cancelled", "rejected", "refunded", "charged_back"].includes(input.status)) {
+      if (["refunded", "charged_back"].includes(input.status)) await client.query("update tenant_nfc_contracts set status='cancelled',valid_until=now(),updated_at=now() where tenant_id=$1 and activated_invoice_id=$2", [target.tenant_id, target.id]);
       await client.query(
         `
           update billing_invoices

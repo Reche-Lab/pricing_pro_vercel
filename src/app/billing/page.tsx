@@ -4,6 +4,7 @@ import { BillingPanel } from "@/components/billing/BillingPanel";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getBillingOverview } from "@/repositories/billing";
 import { getSessionProfile } from "@/repositories/users";
+import { getNfcContract } from "@/repositories/nfc-contracts";
 
 export default async function BillingPage({
   searchParams
@@ -29,7 +30,7 @@ export default async function BillingPage({
       tenantLogoUrl={profile.tenant_logo_url}
       tenantName={profile.tenant_name}
     >
-      <BillingPanel billing={billing} returnStatus={params.status} />
+      <BillingPanel billing={billing} nfc={await getNfcContract(session.tenantId)} returnStatus={params.status} />
     </AppShell>
   );
 }

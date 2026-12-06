@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getPool } from "@/lib/db/client";
 import { buyerOrders, commerceProducts, createBuyerSession, createCommerceOrder, getCommerceStore, replaceCart, saveCommerceStore, type BuyerSession, type CommerceStore } from "@/repositories/commerce";
 import { createNfcProject, listNfcProjects, mutateNfcProject, publicNfcProject, readNfcImage, saveNfcImage } from "@/repositories/commerce-nfc";
@@ -7,24 +7,34 @@ import { calculateCart } from "@/domain/commerce/commerce";
 import { cartLineSchema, type CartLine } from "@/domain/commerce/schemas";
 import { testCommerceBilling } from "../fixtures/commerce-checkout";
 import { discoverySettings } from "../fixtures/commerce-discovery";
+import { DEFAULT_NFC_POLICY } from "@/domain/commerce/nfc-policy";
+import { getNfcContract, requestNfcAddon, updateNfcContract, renewNfcHosting, moderateNfcPage } from "@/repositories/nfc-contracts";
+import { applyMercadoPagoPayment, getBillingOverview, getOrCreateOpenInvoice } from "@/repositories/billing";
+import { processNfcLifecycle } from "@/services/commerce/nfc-lifecycle";
+import { sendStoreEmail } from "@/services/email/store-email";
+vi.mock("@/services/email/store-email", () => ({ sendStoreEmail: vi.fn().mockResolvedValue({ sent: true }) }));
 const url = process.env.COMMERCE_TEST_DATABASE_URL;
 describe.skipIf(!url)("NFC isolated PostgreSQL publication and order persistence", () => {
   let store: CommerceStore, otherStore: CommerceStore, session: BuyerSession, otherCustomer: BuyerSession, otherTenantSession: BuyerSession;
   let project: Awaited<ReturnType<typeof createNfcProject>>;
+  let actorId: string;
   beforeAll(async () => {
     if (!url || new URL(url).hostname !== "127.0.0.1" || !new URL(url).pathname.startsWith("/commerce_test_")) throw new Error("Only an isolated local database is permitted.");
     process.env.DATABASE_URL = url; process.env.DATABASE_SSL = "false"; process.env.COMMERCE_ENABLED = "true"; process.env.APP_URL = "https://app.example.com"; process.env.COMMERCE_CUSTOM_DOMAINS = JSON.stringify({ "groundshop.example.com": "ground-shop" });
     const pool = getPool(), tenant = (await pool.query("select id from tenants where slug='ground-shop'")).rows[0].id;
     const actor = (await pool.query("insert into app_users(email,name,password_hash,status) values('nfc-admin@example.com','NFC Admin','not-real','active') returning id")).rows[0].id;
+    actorId = actor;
     await pool.query("insert into tenant_members(tenant_id,user_id,role_id,status) select $1,$2,id,'active' from roles where key='owner'", [tenant, actor]);
     const platform = (await pool.query("select id from platform_rules where tenant_id=$1 limit 1", [tenant])).rows[0].id;
     const variant = (await pool.query("select id from product_variants where tenant_id=$1 limit 1", [tenant])).rows[0].id;
+    await pool.query("insert into tenant_nfc_contracts(tenant_id,status,valid_until) values($1,'trial',now()+interval '30 days')", [tenant]);
     await saveCommerceStore(actor, tenant, { enabled: true, status: "draft", platformId: platform, settings: { ...discoverySettings, nfcEnabled: true, nfcTestMode: true, nfcTestEmails: ["nfc-buyer@example.com", "nfc-other@example.com"], pickupEnabled: true, pickupAddress: "Local de retirada" }, products: [{ variantId: variant, active: true, nfcEnabled: true, name: "Botton NFC", description: "NFC de teste", category: "Bottons", imageUrl: "https://example.com/product.webp", minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, personalized: false, pricingRule: "total" }] });
     await pool.query("insert into commerce_payment_connections(tenant_id,manual_enabled,manual_instructions) values($1,true,'Pagar na loja')", [tenant]);
     await pool.query("update commerce_stores set status='published' where tenant_id=$1", [tenant]);
     store = (await getCommerceStore("ground-shop"))!;
     const other = (await pool.query("insert into tenants(name,slug) values('NFC outra loja','nfc-other') returning id")).rows[0].id;
     await pool.query("insert into commerce_stores(tenant_id,enabled,status,settings) values($1,true,'published',$2)", [other, JSON.stringify(store.settings)]);
+    await pool.query("insert into tenant_nfc_contracts(tenant_id,status,valid_until) values($1,'trial',now()+interval '30 days')", [other]);
     otherStore = (await getCommerceStore("nfc-other"))!;
     async function customerSession(tenantId: string, email: string) {
       const created = (await createBuyerSession(tenantId)).session;
@@ -104,7 +114,7 @@ describe.skipIf(!url)("NFC isolated PostgreSQL publication and order persistence
   });
   it("disables new NFC access without deleting order snapshots and denies direct browser-role database reads", async () => {
     const disabled = { ...store, settings: { ...store.settings, nfcEnabled: false } };
-    await expect(publicNfcProject(disabled, project.code)).rejects.toMatchObject({ status: 404 });
+    expect(await publicNfcProject(disabled, project.code)).not.toBeNull(); // The database owns the public entitlement, not an in-memory flag.
     await expect(listNfcProjects(disabled, session)).rejects.toMatchObject({ status: 404 });
     const product = (await commerceProducts(store.tenant_id))[0];
     await expect(replaceCart(disabled, otherCustomer, 0, [line(product.id)])).rejects.toMatchObject({ status: 409 });
@@ -174,5 +184,89 @@ describe.skipIf(!url)("NFC isolated PostgreSQL publication and order persistence
     const extras = []; for (let i = 0; i < 2; i++) extras.push((await createNfcProject(store, session, "card")).id);
     await expect(createNfcProject(store, session, "card")).rejects.toThrow("até três projetos");
     await getPool().query("delete from commerce_nfc_projects where id=any($1::uuid[])", [extras]);
+  });
+  it("charges the NFC add-on only after explicit tenant subscription and activates it through the paid consolidated invoice", async () => {
+    await requestNfcAddon(actorId, store.tenant_id, "subscribe", 15000);
+    expect((await getNfcContract(store.tenant_id)).status).toBe("pending");
+    const invoice = await getOrCreateOpenInvoice(actorId, store.tenant_id);
+    expect(invoice.amount_cents).toBe(20000);
+    expect((await getPool().query("select metadata from billing_invoices where id=$1", [invoice.id])).rows[0].metadata).toMatchObject({ base_amount_cents: 5000, nfc_amount_cents: 15000, nfc_included: true });
+    await Promise.all([1, 2].map(() => applyMercadoPagoPayment({ paymentId: "nfc-addon-payment", status: "approved", externalReference: invoice.id, payload: {} })));
+    const active = await getNfcContract(store.tenant_id); expect(active.entitled).toBe(true); expect(active.status).toBe("active");
+    await applyMercadoPagoPayment({ paymentId: "nfc-addon-payment", status: "approved", externalReference: invoice.id, payload: {} });
+    expect((await getNfcContract(store.tenant_id)).valid_until).toBe(active.valid_until);
+    const overview = await getBillingOverview(actorId, store.tenant_id); expect(overview).toMatchObject({ amount_cents: 20000, nfc_amount_cents: 15000, base_amount_cents: 5000 });
+    await applyMercadoPagoPayment({ paymentId: "nfc-addon-payment", status: "refunded", externalReference: invoice.id, payload: {} });
+    expect((await getNfcContract(store.tenant_id)).entitled).toBe(false);
+    await requestNfcAddon(actorId, store.tenant_id, "subscribe", 15000);
+    const retry = await getOrCreateOpenInvoice(actorId, store.tenant_id);
+    await applyMercadoPagoPayment({ paymentId: "nfc-addon-payment-retry", status: "approved", externalReference: retry.id, payload: {} });
+    expect((await getNfcContract(store.tenant_id)).entitled).toBe(true);
+    const simultaneous = await getOrCreateOpenInvoice(actorId, store.tenant_id);
+    await Promise.all([
+      applyMercadoPagoPayment({ paymentId: "nfc-concurrent-cancellation", status: "approved", externalReference: simultaneous.id, payload: {} }),
+      requestNfcAddon(actorId, store.tenant_id, "cancel", 15000),
+    ]);
+    expect((await getNfcContract(store.tenant_id)).status).toBe("cancelled");
+    await requestNfcAddon(actorId, store.tenant_id, "subscribe", 15000);
+    const resumed = await getOrCreateOpenInvoice(actorId, store.tenant_id);
+    await applyMercadoPagoPayment({ paymentId: "nfc-addon-resumed", status: "approved", externalReference: resumed.id, payload: {} });
+  });
+  it("restricts policy changes to superadmin and does not rewrite accepted purchase terms or issued invoices", async () => {
+    const current = await getNfcContract(store.tenant_id);
+    await expect(updateNfcContract(actorId, store.tenant_id, { amountCents: 10000, policy: DEFAULT_NFC_POLICY, trialDays: 0, revision: current.revision })).rejects.toMatchObject({ status: 403 });
+    await getPool().query("update app_users set is_super_admin=true where id=$1", [actorId]);
+    const snapshot = (await getPool().query("select snapshot from commerce_orders where id=$1", [firstOrder])).rows[0].snapshot;
+    const open = await getOrCreateOpenInvoice(actorId, store.tenant_id);
+    await updateNfcContract(actorId, store.tenant_id, { amountCents: 12000, policy: { ...DEFAULT_NFC_POLICY, hostingMonths: 12 }, trialDays: 0, revision: current.revision });
+    expect((await getOrCreateOpenInvoice(actorId, store.tenant_id)).amount_cents).toBe(open.amount_cents);
+    expect((await getPool().query("select snapshot from commerce_orders where id=$1", [firstOrder])).rows[0].snapshot).toEqual(snapshot);
+    await expect(updateNfcContract(actorId, store.tenant_id, { amountCents: 12000, policy: DEFAULT_NFC_POLICY, trialDays: 0, revision: current.revision })).rejects.toMatchObject({ status: 409 });
+  });
+  it("preserves purchased public pages when the module renewal is cancelled, and renews hosting at the same URL", async () => {
+    await mode(false);
+    const active = (await listNfcProjects(store, otherCustomer)).find(p => p.activation?.status === "active")!;
+    await requestNfcAddon(actorId, store.tenant_id, "cancel", 12000);
+    expect((await getNfcContract(store.tenant_id)).status).toBe("cancelled");
+    await getPool().query("update tenant_nfc_contracts set valid_until=now()-interval '1 day' where tenant_id=$1", [store.tenant_id]);
+    expect((await publicNfcProject({ ...store, nfc_entitled: false }, active.code))?.url).toBe(active.url);
+    await expect(createNfcProject({ ...store, nfc_entitled: false }, session, "card")).rejects.toMatchObject({ status: 404 });
+    await getPool().query("update commerce_nfc_projects set hosting_expires_at=now()-interval '1 day' where id=$1", [active.id]);
+    expect(await publicNfcProject(store, active.code)).toBeNull();
+    await renewNfcHosting(actorId, store.tenant_id, active.id, 12);
+    expect((await publicNfcProject(store, active.code))?.url).toBe(active.url);
+    await moderateNfcPage(actorId, store.tenant_id, active.id, "suspend", "Conteúdo reportado, em análise pela equipe.");
+    expect(await publicNfcProject(store, active.code)).toBeNull();
+    await moderateNfcPage(actorId, store.tenant_id, active.id, "resume", "Revisão concluída e conteúdo liberado.");
+    expect((await publicNfcProject(store, active.code))?.url).toBe(active.url);
+    await expect(renewNfcHosting(actorId, otherStore.tenant_id, active.id, 12)).rejects.toMatchObject({ status: 404 });
+    await getPool().query("update tenant_nfc_contracts set status='trial',valid_until=now()+interval '30 days' where tenant_id=$1", [store.tenant_id]);
+  });
+  it("postpones retention when SMTP fails, archives after full advance notice, and supports restoring a project", async () => {
+    await mode(false);
+    let draft = await createNfcProject(store, session, "links");
+    await getPool().query("update commerce_nfc_projects set last_activity_at=now()-interval '100 days' where id=$1", [draft.id]);
+    vi.mocked(sendStoreEmail).mockResolvedValue({ sent: false, provider: "smtp", message: "test unavailable" });
+    await processNfcLifecycle(50);
+    expect((await getPool().query("select archived_at from commerce_nfc_projects where id=$1", [draft.id])).rows[0].archived_at).toBeNull();
+    const deadline = new Date(Date.now()-10*86400000);
+    await getPool().query("update commerce_nfc_notices set sent_at=now()-interval '40 days',deadline=$2 where project_id=$1", [draft.id, (await getPool().query("select last_activity_at+interval '90 days' as deadline from commerce_nfc_projects where id=$1", [draft.id])).rows[0].deadline]);
+    await processNfcLifecycle(50);
+    draft = (await listNfcProjects(store, session)).find(p => p.id === draft.id)!;
+    expect(draft.archivedAt).not.toBeNull(); expect(new Date(draft.purgeAfter!).getTime()).toBeGreaterThan(deadline.getTime());
+    draft = await mutateNfcProject(store, session, draft.id, { action: "restore", version: draft.version });
+    expect(draft.archivedAt).toBeNull();
+    const kept = await mutateNfcProject(store, session, draft.id, { action: "keep", version: draft.version });
+    expect(new Date(kept.inactiveDeadline!).getTime()).toBeGreaterThan(Date.now()+89*86400000);
+    vi.mocked(sendStoreEmail).mockResolvedValue({ sent: true, provider: "smtp", message: "test accepted" });
+  });
+  it("erases abandoned content and images without reusing the code, and never erases projects with order references", async () => {
+    const draft = await createNfcProject(store, session, "card");
+    await getPool().query("update commerce_nfc_projects set archived_at=now()-interval '40 days',purge_after=now()-interval '1 day' where id=$1", [draft.id]);
+    await getPool().query("insert into commerce_nfc_notices(tenant_id,project_id,kind,deadline,sent_at) select tenant_id,id,'archived',purge_after,now()-interval '40 days' from commerce_nfc_projects where id=$1", [draft.id]);
+    await processNfcLifecycle(50);
+    const tombstone = (await getPool().query("select code,draft,customer_id,deleted_at from commerce_nfc_projects where id=$1", [draft.id])).rows[0];
+    expect(tombstone.code).toBe(draft.code); expect(tombstone.draft).toEqual({}); expect(tombstone.customer_id).toBeNull(); expect(tombstone.deleted_at).not.toBeNull();
+    expect((await getPool().query("select deleted_at from commerce_nfc_projects where id=$1", [paidProject.id])).rows[0].deleted_at).toBeNull();
   });
 });

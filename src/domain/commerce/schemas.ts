@@ -7,6 +7,7 @@ import { storeExperienceSchema } from "./studio-experience";
 import { commerceMerchantSchema } from "./merchant";
 import { commerceReturnPolicySchema } from "./return-policy";
 import { nfcChoiceSchema } from "./nfc";
+import { nfcPolicySchema } from "./nfc-policy";
 
 export const cartLineSchema = z
   .object({
@@ -41,6 +42,7 @@ export const storeSettingsSchema = z
     returnPolicy: commerceReturnPolicySchema.optional(),
     nfcEnabled: z.boolean().optional(),
     nfcTestMode: z.boolean().optional(),
+    nfcPolicy: nfcPolicySchema.optional(),
     nfcTestEmails: z.array(z.string().trim().toLowerCase().email().max(254)).max(50).transform(values => [...new Set(values)]).optional(),
     faviconUrl: safeImageUrl.optional(),
     bannerUrl: safeImageUrl,

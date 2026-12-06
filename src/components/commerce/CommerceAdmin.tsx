@@ -32,6 +32,7 @@ import { storeRequest, storeMoney } from "./store-http";
 import { CommerceImageUpload } from "./CommerceImageUpload";
 import { CommerceBrandingFields } from "./CommerceBrandingFields";
 import { CommerceNfcSettings } from "./CommerceNfcSettings";
+import { NfcAddonPanel } from "@/components/billing/NfcAddonPanel";
 import { CommerceExperienceSettings } from "./CommerceExperienceSettings";
 import { StoreBannersEditor } from "./StoreBannersEditor";
 import { CommerceProductMediaEditor } from "./CommerceProductMediaEditor";
@@ -316,7 +317,8 @@ export function CommerceAdmin({
             disabled={busy || pendingUploads > 0}
             className="min-w-0 space-y-6"
           >
-            <CommerceNfcSettings value={settings} onChange={patch => setSettings(current => ({ ...current, ...patch }))}/>
+            {data.nfcContract ? <NfcAddonPanel initial={data.nfcContract}/> : null}
+            <CommerceNfcSettings value={settings} policy={data.nfcContract?.policy} entitled={data.nfcContract?.entitled} onChange={patch => setSettings(current => ({ ...current, ...patch }))}/>
             <div className="grid gap-4 sm:grid-cols-3">
               <label className="flex items-center gap-2 text-sm">
                 <input

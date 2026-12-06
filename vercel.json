@@ -1,6 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
+    "src/app/api/schedules/commerce-nfc-lifecycle/route.ts": {
+      "maxDuration": 180,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
     "src/app/api/schedules/melhor-envio-health/route.ts": {
       "maxDuration": 180,
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
@@ -19,6 +23,12 @@
     }
   },
   "schedules": {
+    "commerce-nfc-lifecycle": {
+      "schedule": "*/15 * * * *",
+      "timezone": "America/Sao_Paulo",
+      "jitter": 15,
+      "function": "api/schedules/commerce-nfc-lifecycle"
+    },
     "melhor-envio-health": {
       "schedule": "*/15 * * * *",
       "timezone": "America/Sao_Paulo",

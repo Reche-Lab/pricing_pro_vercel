@@ -3,15 +3,19 @@
 import { useState } from "react";
 import { CreditCard, ExternalLink, ShieldCheck } from "lucide-react";
 import type { BillingOverview } from "@/repositories/billing";
+import type { NfcContract } from "@/repositories/nfc-contracts";
+import { NfcAddonPanel } from "./NfcAddonPanel";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 export function BillingPanel({
   billing,
-  returnStatus
+  returnStatus,
+  nfc
 }: {
   billing: BillingOverview;
   returnStatus?: string;
+  nfc?: NfcContract;
 }) {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(returnMessage(returnStatus));
@@ -46,6 +50,7 @@ export function BillingPanel({
             {statusLabel(billing.billing_status)}
           </span>
         </div>
+        {billing.nfc_amount_cents > 0 ? <p className="mt-3 text-sm text-zinc-300">Plano base: {brl.format(billing.base_amount_cents / 100)} + Meu NFC: {brl.format(billing.nfc_amount_cents / 100)}/mês. Voucher aplicado somente ao plano base.</p> : null}
 
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           <Metric
@@ -90,6 +95,7 @@ export function BillingPanel({
       </section>
 
       <aside className="rounded-lg border border-zinc-800 bg-zinc-900/70 p-5">
+        {nfc ? <NfcAddonPanel initial={nfc}/> : null}
         <div className="mb-4 flex items-center gap-2">
           <ShieldCheck className="text-emerald-300" size={18} />
           <h3 className="font-semibold text-white">O que está incluso</h3>

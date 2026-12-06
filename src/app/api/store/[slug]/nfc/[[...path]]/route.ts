@@ -9,6 +9,7 @@ import { buyerContext, checkCommerceOrigin, commerceFailure, commerceJson, readC
 import { enforcePublicRateLimit } from "@/lib/security/public-rate-limit";
 import { commerceMediaSchema, normalizeCommerceImage } from "@/services/commerce/media";
 import { nfcVcard } from "@/services/commerce/nfc-vcard";
+import { getNfcContract } from "@/repositories/nfc-contracts";
 export const maxDuration = 30;
 type Props = { params: Promise<{ slug: string; path?: string[] }> };
 const uuid = z.string().uuid();
@@ -21,10 +22,10 @@ export async function GET(request: Request, { params }: Props) {
   try {
     const { slug, path = [] } = await params, store = await getCommerceStore(slug);
     if (!store) throw new CommerceError("Loja indisponível.", 404);
-    assertNfcEnabled(store);
     const blocked = await enforcePublicRateLimit(request, `nfc:${slug}`, { action: "nfc.read", limit: 120, windowSeconds: 60 });
     if (blocked) return blocked;
     if (path.length === 1 && path[0] === "guide-qr") {
+      assertNfcEnabled(store);
       if (store.settings.nfcTestMode) { const { session } = await buyerContext(slug); await assertNfcCustomer(store, session); }
       const url = nfcHttpsUrl.parse(`${commerceStoreUrl(slug)}/nfc#guia`);
       return binary(await QRCode.toBuffer(url, { width: 768, margin: 4, errorCorrectionLevel: "M" }), "image/png", "guia-nfc.png");
@@ -39,10 +40,20 @@ export async function GET(request: Request, { params }: Props) {
       }
       if (path[2] === "contact" && project.document.template === "card") return binary(nfcVcard(project.document), "text/vcard; charset=utf-8", "contato.vcf");
     }
+    assertNfcEnabled(store);
     const { session } = await buyerContext(slug);
     if (!session.customer_id) throw new CommerceError("Entre na sua conta para acessar Meu NFC.", 401);
     await assertNfcCustomer(store, session);
-    if (!path.length) return commerceJson({ projects: await listNfcProjects(store, session), testMode: Boolean(store.settings.nfcTestMode) });
+    if (!path.length) return commerceJson({ projects: await listNfcProjects(store, session), testMode: Boolean(store.settings.nfcTestMode), policy: (await getNfcContract(store.tenant_id)).policy });
+    if (path.length === 2 && uuid.safeParse(path[0]).success && path[1] === "export") {
+      const project = (await listNfcProjects(store, session)).find(p => p.id === path[0]);
+      if (!project) throw new CommerceError("Projeto não encontrado.", 404);
+      const images: Record<string, string> = {};
+      for (const imageId of new Set([project.draft.imageId, project.published?.imageId].filter((id): id is string => Boolean(id)))) {
+        const bytes = await readNfcImage(store, { id: imageId, session }); if (bytes) images[imageId] = `data:image/webp;base64,${bytes.toString("base64")}`;
+      }
+      return binary(JSON.stringify({ title: project.draft.title, draft: project.draft, published: project.published, images, publicUrl: project.url, hostingExpiresAt: project.activation?.hostingExpiresAt }, null, 2), "application/json; charset=utf-8", "meu-nfc.json");
+    }
     if (path.length === 2 && path[0] === "images" && uuid.safeParse(path[1]).success) {
       const bytes = await readNfcImage(store, { id: path[1], session });
       if (!bytes) throw new CommerceError("Imagem indisponível.", 404);

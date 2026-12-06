@@ -22,6 +22,8 @@ import { pricingQuoteCalculation, type CommerceCalculation } from "@/domain/comm
 import { readPricingQuoteCart } from "@/services/commerce/pricing-quote-context";
 import { validateNfcCart } from "./commerce-nfc";
 import { nfcCustomerAllowed } from "@/domain/commerce/nfc";
+import { getNfcContract } from "./nfc-contracts";
+import { nfcTerms, nfcPolicySchema, NFC_TERMS_VERSION } from "@/domain/commerce/nfc-policy";
 import {
   resolvePrintGeometry,
   resolvePrintMargins,
@@ -58,6 +60,7 @@ export type CommerceProduct = PriceProduct & {
   merchant?: CommerceMerchant;
 };
 export type CommerceStore = {
+  nfc_entitled?: boolean;
   analytics_settings?: import("@/domain/commerce/analytics").AnalyticsSettings;
   payment_environment?: "production" | "test";
   art_library_enabled?: boolean;
@@ -142,8 +145,10 @@ export async function getCommerceStore(
   const result = await getPool().query<CommerceStore>(
     `select s.tenant_id,s.enabled,s.status,s.platform_id,s.revision,s.updated_at,s.art_library_enabled,s.analytics_settings,
       t.slug,coalesce(pc.payment_environment,'production') as payment_environment,
-      (case when $3::boolean then s.settings-'nfcTestEmails' else s.settings end) || jsonb_build_object('production',t.production_settings) as settings
+      commerce_nfc_entitled(s.tenant_id) as nfc_entitled,
+      (case when $3::boolean then s.settings-'nfcTestEmails' else s.settings end) || jsonb_build_object('production',t.production_settings,'nfcPolicy',coalesce(nfc.policy,'{}')) as settings
       from commerce_stores s join tenants t on t.id=s.tenant_id left join commerce_payment_connections pc on pc.tenant_id=s.tenant_id
+      left join tenant_nfc_contracts nfc on nfc.tenant_id=s.tenant_id
       where t.slug=$1 and t.status='active' and s.enabled and (s.status='published' or ($2 and s.status='paused'))`,
     [slug, allowPaused, publicView],
   );
@@ -286,6 +291,7 @@ export async function getCommerceAdmin(userId: string, tenantId: string) {
     payments: payments.rows[0] ?? null,
     orders: orders.rows,
     readiness,
+    nfcContract: await getNfcContract(tenantId),
     olistConfigured: Boolean(olist.rows[0]?.configured),
     urls: {
       public: commerceStoreUrl(store.rows[0].slug),
@@ -300,6 +306,7 @@ export async function saveCommerceStore(
   tenantId: string,
   input: StoreAdminInput,
 ) {
+  if (input.settings.nfcEnabled && !(await getNfcContract(tenantId)).entitled) throw new CommerceError("Contrate o módulo Meu NFC em Assinatura ou solicite um teste ao superadmin antes de habilitá-lo.", 409);
   await assertCommerceVideosReady(tenantId, input.products);
   const [variants, platforms] = await Promise.all([
     listProductVariants(userId, tenantId),
@@ -358,6 +365,7 @@ export async function saveCommerceStore(
       },
     };
   });
+  const storedSettings = { ...input.settings }; delete storedSettings.nfcPolicy;
   await commerceTransaction(async (client) => {
     await client.query(
       `insert into commerce_stores(tenant_id,enabled,status,platform_id,settings) values($1,$2,$3,$4,$5) on conflict(tenant_id) do update set enabled=$2,status=$3,platform_id=$4,settings=$5,revision=commerce_stores.revision+1,updated_at=now()`,
@@ -366,7 +374,7 @@ export async function saveCommerceStore(
         input.enabled,
         input.status,
         input.platformId,
-        JSON.stringify(input.settings),
+        JSON.stringify(storedSettings),
       ],
     );
     await client.query(
@@ -455,7 +463,7 @@ export async function cartView(store: CommerceStore, session: BuyerSession) {
     baseSubtotalCents: pendingOrder.subtotal_cents + (pendingOrder.snapshot.artworkDiscountCents ?? 0) + (pendingOrder.snapshot.quoteDiscountCents ?? 0), artworkDiscountCents: pendingOrder.snapshot.artworkDiscountCents ?? 0,
     ...(pendingOrder.snapshot.quoteDiscountCents ? { quoteDiscountCents: pendingOrder.snapshot.quoteDiscountCents } : {}) };
   return {
-    ...(store.settings.nfcEnabled ? { nfcAccess: nfcCustomerAllowed(store.settings, customer?.email) } : {}),
+    ...(store.settings.nfcEnabled ? { nfcAccess: store.nfc_entitled !== false && nfcCustomerAllowed(store.settings, customer?.email) } : {}),
     ...(calculationError ? { calculationError } : {}),
     ...(importedQuote ? { pricingQuote: { quoteId: importedQuote.quoteId, buyerQuoteId: importedQuote.buyerQuoteId, discountCents: importedQuote.discountCents, shippingCents: importedQuote.shippingCents, delivery: importedQuote.delivery, postalCode: importedQuote.postalCode, validUntil: importedQuote.validUntil } } : {}),
     pendingOrder: pendingOrder ? { id: pendingOrder.id, total_cents: pendingOrder.total_cents, shipping_cents: pendingOrder.shipping_cents } : null,
@@ -550,7 +558,7 @@ export async function createCommerceOrder(
       );
     const lockedStore = (
       await client.query<CommerceStore>(
-        "select s.*,s.settings || jsonb_build_object('production',t.production_settings) as settings from commerce_stores s join tenants t on t.id=s.tenant_id where s.tenant_id=$1 for share of s,t",
+        "select s.*,commerce_nfc_entitled(s.tenant_id) as nfc_entitled,s.settings || jsonb_build_object('production',t.production_settings,'nfcPolicy',coalesce(nfc.policy,'{}')) as settings from commerce_stores s join tenants t on t.id=s.tenant_id left join tenant_nfc_contracts nfc on nfc.tenant_id=s.tenant_id where s.tenant_id=$1 for share of s,t",
         [store.tenant_id],
       )
     ).rows[0];
@@ -648,6 +656,7 @@ export async function createCommerceOrder(
       )
     ).rows[0];
     const snapshot = {
+      ...(current.cart.some(line => products.some(p => p.id === line.productId && p.nfcEnabled)) ? { nfcTerms: { version: NFC_TERMS_VERSION, policy: nfcPolicySchema.parse(settings.nfcPolicy ?? {}), text: nfcTerms(nfcPolicySchema.parse(settings.nfcPolicy ?? {})), acceptedAt: new Date().toISOString() } } : {}),
       ...(imported ? { pricingQuoteId: imported.quoteId, pricingQuoteBuyerId: imported.buyerQuoteId, quoteDiscountCents: imported.discountCents } : {}),
       items: calculated.items,
       lines: current.cart,

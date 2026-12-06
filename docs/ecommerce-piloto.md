@@ -2,10 +2,15 @@
 
 ## Meu NFC Opcional Por Loja
 
-Aplicar `0095_commerce_nfc.sql` e `0096_commerce_nfc_activation.sql` após as migrations anteriores. As migrations não
-ativam o recurso. Em **Loja online > Loja**, marque **Habilitar Meu NFC nesta loja**,
+Aplicar `0095_commerce_nfc.sql`, `0096_commerce_nfc_activation.sql` e
+`0097_nfc_contracts_retention.sql` após as migrations anteriores. Em **Assinatura**
+ou **Loja online > Loja**, contrate o adicional **Meu NFC** e confirme o preço.
+Antes disso, a loja online deve estar configurada, habilitada e salva; ela pode estar em rascunho.
+Após o pagamento, marque **Habilitar Meu NFC nesta loja**,
 marque **Este produto possui NFC** nos produtos pertinentes e salve loja e catálogo.
 Somente administradores com acesso à configuração da loja podem ativá-lo.
+O superadmin pode conceder um teste temporário sem cobrança. Lojas que já tinham
+NFC habilitado recebem 30 dias de transição na migration, sem contratação automática.
 Não há credencial, bucket ou variável adicional; mantenha `COMMERCE_ENABLED=true`,
 o login por e-mail e um endereço público HTTPS (`APP_URL` ou domínio autorizado).
 
@@ -25,6 +30,8 @@ Rotas, usando `ground-shop` como exemplo:
   login na mesma conta e nunca deve ser gravado no produto.
   `GET /guide-qr` gera o QR identificado como guia.
 - `GET /public/{codigo}/image` e `/contact`: imagem e `.vcf` da versão publicada.
+- `GET /{id}/export`: exportação autenticada dos textos, links, contatos e imagens em JSON.
+- `PUT /{id}` também aceita `keep`, `restore` e `delete` (este com confirmação).
 - `POST /api/commerce/admin/orders/{id}/nfc`: conferência física declarada pela
   equipe, com permissão `commerce:orders:manage`, pagamento real e produção iniciada.
 
@@ -42,7 +49,8 @@ Mídia: PNG/JPEG/WebP sem animação, até 3 MB e 25 megapixels; normalização 
 de até 512 px e 256 KiB. As imagens ficam em tabela privada, com isolamento por
 projeto, cliente e tenant, e sem acesso direto de `anon`/`authenticated`.
 São preservadas somente as imagens do rascunho e da versão preparada. Limites:
-3 projetos sem ativação, 20 páginas totais por cliente e 5.000 por loja, além de
+3 projetos sem ativação, 20 páginas totais por cliente e 5.000 por loja por padrão,
+editáveis somente pelo superadmin para cada tenant, além de
 limitação de frequência na API. A demonstração sem login não chama as APIs de
 criação/upload: os dados ficam no navegador. Ao pedir login, a prévia selecionada
 é guardada temporariamente na sessão da aba e pode ser importada explicitamente
@@ -89,24 +97,93 @@ o endereço exato, quantidade e escolha no snapshot do pedido, inclusive em linh
 do mesmo produto com links diferentes. A equipe consulta/copia por grupo em
 **Pedidos da loja**, grava com NFC Tools e registra sua conferência no histórico.
 Essa declaração não é leitura automática da tag e não altera a etapa do pedido.
-Desativar o módulo retira as páginas públicas e impede novas compras de produtos
-marcados NFC; os projetos e snapshots dos pedidos permanecem preservados.
+Desativar novas vendas ou cancelar o adicional impede novas criações/compras após
+o acesso vencer, mas páginas de compras pagas mantêm o prazo individual de hospedagem.
+Páginas de teste não têm essa garantia. Despublicação pelo dono, suspensão por abuso,
+estorno da compra, expiração da hospedagem ou encerramento da loja são situações distintas.
+O domínio e a loja precisam continuar operacionais para atender os contratos vigentes;
+não desligue a loja ou o domínio sem organizar o atendimento/migração dos compradores.
 
 O guia usa os links oficiais da Wakdev para Android/iOS, orienta registro URL/URI,
 aproximação pela frente, teste físico e manutenção da tag regravável. Não utiliza
 Web NFC. **Testes com botton e celular físicos continuam necessários**: nenhuma
 leitura, gravação ou regravação física foi realizada no ambiente de desenvolvimento.
 
-### Recomendações Comerciais
+### Adicional Mensal E Políticas Por Tenant
+
+O padrão do adicional é **R$ 150,00/mês**, somado ao plano base. Vouchers existentes
+descontam somente o plano base. O tenant confirma a contratação em modal; o próximo
+checkout mensal cobra o plano completo e o adicional, sem proporcionalidade.
+Não há débito automático ou nova autorização recorrente no Mercado Pago: utiliza-se
+o fluxo mensal da assinatura já existente. O módulo só é liberado após confirmação
+do pagamento, ou por trial concedido pelo superadmin. Webhooks repetidos não renovam
+duas vezes o mesmo período. Estorno da fatura que concedeu o acesso suspende o adicional.
+
+Em **Superadmin > Tenants > Meu NFC · adicional e hospedagem**, configure preço,
+trial, inatividade, recuperação, validade dos testes, hospedagem, limites de páginas,
+prazos de aviso, condição de renovação e antecedência do encerramento planejado.
+Alterações são auditadas e exigem versão atual da configuração. Preço novo vale
+para novas faturas: checkouts já emitidos são preservados. Contratar/cancelar o
+módulo invalida checkouts pendentes para evitar composição desatualizada.
+Cancelar a renovação mantém o acesso até a validade já concedida e não cancela
+a hospedagem individual das páginas compradas. Ao recontratar, o preço é confirmado
+novamente. A política em `settings.nfcPolicy` é somente uma projeção: salvar a loja
+não altera a política administrativa em `tenant_nfc_contracts`.
+
+Padrões de retenção: **90 dias sem edição ou confirmação de interesse**, avisos
+**30 e 7 dias antes**, arquivamento e **mais 30 dias para recuperar**. Apenas abrir
+a conta não reinicia o prazo. Edição, upload, Manter meu projeto ou Restaurar
+reiniciam a atividade. O cliente pode excluir imediatamente um projeto sem pedido.
+Projetos vinculados a qualquer pedido, inclusive pendente, não entram na exclusão
+automática. A reconciliação com pagamento é refeita antes de decidir a retenção.
+Se os avisos não forem aceitos pelo SMTP, o arquivamento é adiado, preservando os
+prazos completos de antecedência. Aviso de arquivamento atrasado também estende a recuperação.
+Aceitação SMTP não garante entrega na caixa de entrada; mantenha o e-mail configurado.
+
+Na exclusão são removidos conteúdo, imagens e vínculo com o cliente. Um registro
+mínimo com código/endereço permanece para que o QR nunca seja atribuído a outra pessoa.
+Dados de pedidos, auditoria e obrigações legais têm retenção própria. Backups seguem
+o ciclo do provedor, não são apagados instantaneamente por essa rotina nem devem
+ser restaurados para republicar conteúdo que foi excluído.
+
+Cada página de compra paga inclui **24 meses de hospedagem por padrão**, contados
+do pagamento. A versão, texto e política são registrados no snapshot do pedido no
+aceite das condições de compra. Alterar o padrão não reduz o prazo de pedidos anteriores.
+Ativações anteriores à 0097 recebem 24 meses a partir da migration. Hospedagem vencida
+não permite acesso público nem QR definitivo, mas não apaga o conteúdo comprado.
+Avisos de renovação seguem o snapshot: **60, 30 e 7 dias antes** por padrão.
+Não há renovação financeira automática para o comprador: ele contata a loja,
+que informa eventual preço antes de contratar. Mesmo a opção de renovação gratuita
+exige solicitação. O superadmin pode renovar por ID do projeto sem mudar a URL,
+ou suspender/restabelecer após análise, registrando o motivo. Estorno da compra
+continua bloqueando a página, mesmo depois de uma renovação administrativa.
+
+A rotina privada **commerce-nfc-lifecycle** roda a cada 15 minutos via Vercel Schedules,
+com lotes limitados, travas e avisos deduplicados. Após o deploy confira:
+
+```bash
+vercel schedules list
+vercel schedules inspect commerce-nfc-lifecycle
+```
+
+O agendamento de produção precisa estar ativo; em Preview fica desativado por padrão.
+Não exponha essa função como rota pública nem chame a rotina com dados de produção
+durante testes locais. Testes usam somente `commerce_test_*` e SMTP simulado.
+O encerramento planejado é um compromisso descrito nas condições (90 dias por
+padrão), não um botão automático de desligamento: comunicação, migração e revisão
+de obrigações vigentes precisam ser organizadas pela operação antes de encerrar.
+
+### Condições Comerciais
 
 As restrições de ativação controlam páginas hospedadas na plataforma, não links
 externos como Instagram ou WhatsApp. Um QR criado por outra ferramenta também
 não ativa uma página: o destino continuará indisponível sem o direito de acesso.
 Evite prometer hospedagem eterna; descreva a dependência da loja/plataforma ativa
-e a possibilidade de suspensão por abuso ou estorno. Como próximas políticas,
-considere retenção de rascunhos inativos com aviso prévio, limites por plano e
-um canal de denúncia para conteúdo indevido. Não foi implementada exclusão
-automática de rascunhos nem cobrança adicional por manutenção nesta entrega.
+e a possibilidade de suspensão por abuso ou estorno. O contato com a loja atende
+denúncias e solicitações; a moderação exige decisão humana e motivo auditado.
+Revise a redação jurídica e a política operacional de backups/retenção antes de
+divulgar a oferta. O adicional do tenant não é uma cobrança automática de renovação
+da hospedagem ao comprador.
 
 Verificações reproduzíveis: testes `commerce-nfc*` em `src/tests/unit` e
 `src/tests/integration/commerce-nfc-database.test.ts` com PostgreSQL local isolado

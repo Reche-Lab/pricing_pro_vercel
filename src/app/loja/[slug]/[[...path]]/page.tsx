@@ -41,7 +41,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!store) return { title: "Loja indisponível", robots: { index: false } };
   const metadata = storePageMetadata(slug, path, store.settings, store.status === "published");
   if (["n", "nfc"].includes(path[0])) {
-    if (!store.settings.nfcEnabled) return { title: "Página indisponível", robots: { index: false, follow: false } };
+    if (path[0] === "nfc" && (!store.settings.nfcEnabled || store.nfc_entitled === false)) return { title: "Página indisponível", robots: { index: false, follow: false } };
     if (path[0] === "n") {
       const page = path.length === 2 ? await publicNfcProject(store, path[1]) : null;
       const title = page?.document.title ?? "Página indisponível", description = page?.document.description || "Página digital publicada pelo cliente.";
@@ -87,13 +87,13 @@ export default async function StorePage({ params, searchParams }: Props) {
   if (!store) notFound();
   const customDomain = commerceHostSlug((await headers()).get("host")) === slug;
   if (path[0] === "n") {
-    if (!store.settings.nfcEnabled || path.length !== 2) notFound();
+    if (path.length !== 2) notFound();
     const page = await publicNfcProject(store, path[1]);
     if (!page) notFound();
     const base = customDomain ? "" : `/loja/${slug}`, api = `/api/store/${slug}/nfc/public/${page.code}`;
     return <main className={nfcStyles.public}><header className={nfcStyles.publicBrand}><a href={commerceStoreUrl(slug)}>{store.settings.name}</a><span>Página digital</span></header>{page.testExpiresAt ? <p className={`${nfcStyles.notice} mx-auto mb-4 max-w-[500px]`}>Página de teste · disponível até {new Date(page.testExpiresAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}. Não é uma ativação definitiva.</p> : null}<NfcPageView document={page.document} imageUrl={page.document.imageId ? `${api}/image` : undefined} contactUrl={page.document.template === "card" ? `${api}/contact` : undefined}/><footer>Conteúdo publicado pelo cliente. <a href={`mailto:${store.settings.contactEmail}`}>Falar com a loja</a> · <a href={`${base}/nfc`}>Meu NFC</a></footer></main>;
   }
-  if (path[0] === "nfc" && (!store.settings.nfcEnabled || !(path.length === 1 || path.length === 2 && path[1] === "meus"))) notFound();
+  if (path[0] === "nfc" && (!store.settings.nfcEnabled || store.nfc_entitled === false || !(path.length === 1 || path.length === 2 && path[1] === "meus"))) notFound();
   const legacy = storeLegacyDestination(slug, path);
   if (legacy) {
     const products = ["product", "category"].includes(legacy.kind) ? await loadProducts(store.tenant_id) : [];
@@ -150,7 +150,7 @@ export default async function StorePage({ params, searchParams }: Props) {
     <Storefront
       analytics={store.payment_environment === "test" || path[0] === "proposta" ? undefined : publicAnalyticsSettings(store.analytics_settings)}
       slug={slug}
-      settings={publicNfcSettings(store.settings)}
+      settings={publicNfcSettings({ ...store.settings, nfcEnabled: store.settings.nfcEnabled && store.nfc_entitled !== false })}
       products={products}
       libraryEnabled={Boolean(store.art_library_enabled) && store.status === "published"}
       libraryInitial={library}
@@ -168,7 +168,7 @@ export default async function StorePage({ params, searchParams }: Props) {
         <StoreBlog base={customDomain ? "" : `/loja/${slug}`} article={blogArticle} products={products} blog={blog} name={store.settings.name} slug={slug}/>
       </> : institutional ? <>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(institutionalStructuredData(slug, institutional.slug, store.settings)) }} />
-        <StoreInstitutionalPage slug={slug} page={institutional} settings={publicNfcSettings(store.settings)} basePath={customDomain ? "" : undefined} featuredProduct={products.find(product => Boolean(product.imageUrl))} />
+        <StoreInstitutionalPage slug={slug} page={institutional} settings={publicNfcSettings({ ...store.settings, nfcEnabled: store.settings.nfcEnabled && store.nfc_entitled !== false })} basePath={customDomain ? "" : undefined} featuredProduct={products.find(product => Boolean(product.imageUrl))} />
       </> : null}
     </Storefront>
     </>
