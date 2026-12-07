@@ -102,8 +102,8 @@ describe("public consent controls", () => {
   it("offers equal refusal/acceptance and allows editing the choice in the footer", () => {
     render(<StoreAnalyticsProvider slug="shop" settings={config} base="" disabled={false}><Trigger/><StoreAnalyticsConsent/></StoreAnalyticsProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Medir carrinho" })); expect(events()).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Recusar Google Analytics" })); expect(screen.queryByLabelText("Preferências de privacidade")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Privacidade e cookies" })); fireEvent.click(screen.getByRole("button", { name: "Aceitar Google Analytics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Só os essenciais" })); expect(screen.queryByLabelText("Preferências de privacidade")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Privacidade e cookies" })); fireEvent.click(screen.getByRole("switch", { name: "Análise de navegação" })); fireEvent.click(screen.getByRole("button", { name: "Salvar preferências" }));
     fireEvent.click(screen.getByRole("button", { name: "Medir carrinho" })); expect(events().at(-1)?.[1]).toBe("view_cart");
   });
   it("never initializes analytics in the private preview", () => {
@@ -120,7 +120,8 @@ describe("public consent controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Contar página" })); expect(fetch).toHaveBeenCalledTimes(1); expect(win.dataLayer).toBeUndefined();
     fireEvent.click(screen.getByRole("button", { name: "Privacidade e cookies" }));
     expect(screen.queryByRole("button", { name: "Aceitar Google Analytics" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Não participar das estatísticas internas" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Estatísticas da loja" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar preferências" }));
     fireEvent.click(screen.getByRole("button", { name: "Contar página" })); expect(fetch).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("commerce_shop:internal-metrics-opt-out:v1")).toBe("true"); expect(sessionStorage.length).toBe(0);
   });

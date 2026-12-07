@@ -88,10 +88,10 @@ try {
     await fits(); assert.equal(googleRequests, before, "No Google tag before consent");
     await page.screenshot({ path: `${output}/consent-${width}.png`, fullPage: true });
     assert.equal(await page.evaluate(() => localStorage.getItem("commerce_test:traffic-browser:v1")), null, "No browser identifier before consent");
-    await page.getByRole("button", { name: "Permitir visitas" }).click();
+    await page.getByRole("button", { name: "Aceitar opcionais" }).click();
     await page.waitForFunction(() => !!localStorage.getItem("commerce_test:traffic-browser:v1"));
-    await page.getByRole("button", { name: "Recusar Google Analytics" }).click(); assert.equal(googleRequests, before);
-    await page.getByRole("button", { name: "Privacidade e cookies" }).click(); await page.getByRole("button", { name: "Aceitar Google Analytics" }).click();
+    await page.getByRole("status").filter({ hasText: "Sua escolha foi salva" }).waitFor(); await fits();
+    await page.screenshot({ path: `${output}/consent-saved-${width}.png`, fullPage: true });
     await page.waitForFunction(() => (window.dataLayer || []).some(value => value[0] === "event" && value[1] === "view_item"));
     assert.equal(engagement.filter(event => event.name === "view_item").length, viewsBefore + 1, "Accepting Google does not duplicate internal product views");
     await page.getByLabel("Quantidade de produtos", { exact: true }).fill("2");
@@ -109,9 +109,12 @@ try {
     const reloadMeasured = page.waitForResponse(response => response.url().endsWith("/analytics") && response.request().postDataJSON()?.name === "page_view");
     await page.reload(); await page.getByRole("heading", { name: "Seu pedido", exact: true }).waitFor(); await reloadMeasured;
     assert.equal((await events()).filter(event => event[1] === "purchase").length, 0, "Paid order not repeated on refresh");
-    await page.getByRole("button", { name: "Privacidade e cookies" }).click(); await page.getByLabel("Não participar das estatísticas internas").check();
+    await page.getByRole("button", { name: "Privacidade e cookies" }).click(); await fits();
+    await page.screenshot({ path: `${output}/privacy-preferences-${width}.png`, fullPage: true });
+    await page.getByRole("switch", { name: "Estatísticas da loja" }).uncheck();
+    await page.getByRole("button", { name: "Salvar preferências" }).click();
     assert.equal(await page.evaluate(() => localStorage.getItem("commerce_test:traffic-browser:v1")), null, "Opposition erases browser measurement ID");
-    await page.getByRole("button", { name: "Fechar preferências" }).click(); const afterOpposition = engagement.length;
+    const afterOpposition = engagement.length;
     await page.goto(`${origin}/loja/test/produto/botton-3-5-cm`); await page.waitForFunction(() => (window.dataLayer || []).some(value => value[1] === "view_item")); await page.waitForTimeout(700);
     assert.equal(engagement.length, afterOpposition, "Internal opposition survives navigation without disabling Google");
     assert.equal(await page.evaluate(() => sessionStorage.getItem("commerce_test:engagement-visit:v1")), null);
@@ -121,5 +124,31 @@ try {
   assert.equal(engagement.filter(event => event.name === "price_simulation").length, 3);
   assert.doesNotMatch(JSON.stringify(engagement), /never-send|cliente@example|postalCode|12345678|artworkName|visitId|sessionId/);
   assert.ok(engagement.some(event => event.traffic?.consent === true));
+  for (const theme of ["light", "dark"]) {
+    for (const [width,height] of [[1440,1000],[390,844],[320,740]]) {
+      await page.setViewportSize({ width,height }); await page.emulateMedia({ colorScheme: theme,reducedMotion: "no-preference" });
+      await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+      await page.goto(`${origin}/loja/test/produto/botton-3-5-cm`);
+      const notice = page.getByRole("region",{ name: "Preferências de privacidade" }); await notice.waitFor();
+      await page.locator(`main[data-theme="${theme}"]`).waitFor(); await fits();
+      await notice.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+      assert.ok((await notice.boundingBox()).height <= (width > 700 ? 230 : 300), "Initial notice stays compact");
+      assert.equal(await notice.getByRole("switch").count(),0,"No granular controls in first layer");
+      await page.screenshot({ path: `${output}/privacy-${theme}-${width}.png` });
+      await notice.getByRole("button",{ name: "Aceitar opcionais" }).hover();
+      await notice.getByRole("button",{ name: "Aceitar opcionais" }).click();
+      const confirmation = page.getByRole("status").filter({ hasText: "Sua escolha foi salva" }); await confirmation.waitFor();
+      assert.notEqual(await confirmation.locator("svg").evaluate(svg => getComputedStyle(svg.parentElement).animationName),"none","Acceptance has a confirmation animation");
+      await page.waitForTimeout(450); await fits(); await page.screenshot({ path: `${output}/privacy-confirmed-${theme}-${width}.png` });
+    }
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" }); await page.getByRole("button",{ name: "Privacidade e cookies" }).click();
+  await page.getByRole("button",{ name: "Voltar",exact: true }).click(); await page.getByRole("button",{ name: "Só os essenciais" }).click();
+  const reducedFeedback = page.getByRole("status").filter({ hasText: "Sua escolha foi salva" }); await reducedFeedback.waitFor();
+  assert.equal(await reducedFeedback.locator("svg").evaluate(svg => getComputedStyle(svg.parentElement).animationName),"none","Reduced motion disables the effect");
+  await page.reload(); await page.getByRole("button",{ name: "Adicionar ao carrinho",exact: true }).waitFor();
+  assert.equal(await page.getByRole("region",{ name: "Preferências de privacidade" }).count(),0,"Refusal is remembered");
+  await page.getByRole("button",{ name: "Privacidade e cookies" }).click();
+  for (const toggle of await page.getByRole("switch").all()) assert.equal(await toggle.isChecked(),false,"Only essentials disables all optional measurements");
   assert.deepEqual(errors, []); console.log(`Analytics dashboard/consent/cart/checkout/purchase checks passed. Screenshots: ${output}`);
 } finally { await browser.close(); server.close(); }

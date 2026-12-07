@@ -59,7 +59,7 @@ describe("optional store traffic", () => {
     render(<StoreAnalyticsProvider slug="shop" settings={settings} base="" disabled={false}><StoreAnalyticsConsent/></StoreAnalyticsProvider>);
     expect(screen.getByRole("region", { name: "Preferências de privacidade" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Aceitar Google Analytics" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Recusar visitas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Só os essenciais" }));
     expect(screen.queryByRole("region")).not.toBeInTheDocument(); expect(localStorage.getItem("commerce_shop:traffic-browser:v1")).toBeNull();
     expect(document.querySelector("script[data-commerce-ga4]")).toBeNull();
   });

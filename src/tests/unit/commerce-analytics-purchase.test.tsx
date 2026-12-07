@@ -17,7 +17,7 @@ function fixture(order = buyerOrder) {
 describe("confirmed purchase measurement", () => {
   it("waits for consent, uses the actual paid amount and shipping separately, and does not repeat after refresh", () => {
     const view = render(fixture()); expect(purchases()).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Aceitar Google Analytics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Aceitar opcionais" }));
     expect(purchases()).toHaveLength(1);
     expect(purchases()[0][2]).toMatchObject({ transaction_id: buyerOrder.id, value: 150, shipping: 12, currency: "BRL" });
     expect(JSON.stringify(purchases())).not.toContain(buyerOrder.billing!.email);
@@ -28,6 +28,6 @@ describe("confirmed purchase measurement", () => {
     { ...buyerOrder, payment_status: "refunded" },
     { ...buyerOrder, payment_environment: "test" as const },
   ])("does not report a pending/refunded/test order as a purchase", order => {
-    render(fixture(order)); fireEvent.click(screen.getByRole("button", { name: "Aceitar Google Analytics" })); expect(purchases()).toHaveLength(0);
+    render(fixture(order)); fireEvent.click(screen.getByRole("button", { name: "Aceitar opcionais" })); expect(purchases()).toHaveLength(0);
   });
 });
