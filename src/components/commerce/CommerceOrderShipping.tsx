@@ -8,6 +8,7 @@ import { storeMoney } from "./store-http";
 import { MelhorEnvioReconnectBoundary } from "@/components/shipping/MelhorEnvioReconnectBoundary";
 import { MELHOR_ENVIO_CONNECTED_EVENT, requestMelhorEnvioReconnect } from "@/lib/melhor-envio/browser-request";
 import { isMelhorEnvioReconnectRequired } from "@/lib/melhor-envio/oauth-errors";
+import s from "./order-progress.module.css";
 
 export type CommerceOrderShippingProps = { orderId: string; canManage: boolean; guided?: boolean; actionTarget?: HTMLElement | null; onStateChange?: (state: CommerceOrderShippingState) => void; onReadError?: (message: string) => void };
 type Action = "review" | "cart" | "checkout" | "generate" | "print" | "refresh" | "retry_notifications";
@@ -204,7 +205,7 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
   const primary = controls.find(control => control.key === (status === "quoted" ? review ? "cart" : "review" : status === "cart" ? "checkout" : status === "purchased" ? "generate" : "print"));
   const guidedButton = canManage && data ? blocked ? <button type="button" className={button} disabled={!!busy} onClick={() => void run("refresh")}><RefreshCw size={16}/>Conferir envio sem repetir compra</button> : primary ? <button type="button" className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-400 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-emerald-300 disabled:opacity-40" disabled={primary.disabled} onClick={primary.run}><primary.icon size={16}/>{primary.key === "checkout" ? "Comprar etiqueta de envio" : primary.key === "cart" ? "Preparar etiqueta" : primary.label}</button> : null : readError ? <button type="button" className={button} disabled={!!busy} onClick={readAgain}><RefreshCw size={16}/>Consultar envio novamente</button> : null;
 
-  return <section aria-label="Envio do pedido" className="min-w-0 space-y-3 border-y border-zinc-800 bg-zinc-950/40 py-4 text-zinc-200">
+  return <section aria-label="Envio do pedido" className={guided ? `${s.shippingConsole} space-y-3` : "min-w-0 space-y-3 border-y border-zinc-800 bg-zinc-950/40 py-4 text-zinc-200"}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 text-sm font-semibold"><Truck size={18} className="text-emerald-300" />Envio · Melhor Envio</h2>
       <button type="button" className={button} disabled={!!busy} title={canManage ? "Consultar e reconciliar sem repetir compras" : "Consultar situação do envio"} aria-label="Atualizar envio" onClick={() => canManage && data ? void run("refresh") : readAgain()}><RefreshCw size={15} className={busy === "refresh" || busy === "load" ? "animate-spin" : ""} /></button>

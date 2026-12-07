@@ -17,8 +17,8 @@ const order = { id: "00000000-0000-4000-8000-000000000001", customer_name: "Clie
 const initial: OrderOlistProgress = { configured: true, enabled: true, autoInvoice: true, autoDispatch: true,
   job: { status: "waiting", customer_id: "11", sales_order_id: "22", production_completed_at: null, invoice_status: null } as CommerceOlistJob };
 const shipping = { shipping: null, readiness: { eligible: true, reason: null }, contracted: { name: "SEDEX", priceCents: 2500 }, fiscal: { invoiceKey: null, senderStateRegister: null, productionReady: true, productionSource: "olist" }, notifications: { pending: 0, failed: 0 } };
-function show(options: { fact?: OrderWorkspaceItem; olist?: OrderOlistProgress; melhorEnvio?: boolean; pickup?: boolean; canManage?: boolean } = {}) {
-  return render(<CommerceOrderWorkflow order={options.fact ?? order} initialOlist={options.olist ?? initial} melhorEnvio={options.melhorEnvio ?? false} pickup={options.pickup ?? false} canManage={options.canManage ?? true} shippingBlockedReason={null} summary={<h2>Resumo da compra</h2>}><section><h2>Itens e artes</h2></section></CommerceOrderWorkflow>);
+function show(options: { fact?: OrderWorkspaceItem; olist?: OrderOlistProgress; melhorEnvio?: boolean; pickup?: boolean; canManage?: boolean; history?: React.ReactNode; deliveryAdjustment?: React.ReactNode } = {}) {
+  return render(<CommerceOrderWorkflow order={options.fact ?? order} initialOlist={options.olist ?? initial} melhorEnvio={options.melhorEnvio ?? false} pickup={options.pickup ?? false} canManage={options.canManage ?? true} shippingBlockedReason={null} history={options.history} deliveryAdjustment={options.deliveryAdjustment} summary={<h2>Resumo da compra</h2>}><section><h2>Itens e artes</h2></section></CommerceOrderWorkflow>);
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -34,7 +34,7 @@ describe("unified staff order journey", () => {
     show();
     const band = screen.getByRole("region", { name: "Andamento e próxima ação do pedido" });
     const action = await within(band).findByRole("button", { name: "Concluir produção e liberar NF-e" });
-    expect(screen.queryByRole("button", { name: "Concluir produção", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Concluir produção" })).not.toBeInTheDocument();
     fireEvent.click(action);
     const modal = screen.getByRole("dialog", { name: "Concluir produção e liberar faturamento" });
     expect(within(modal).getByRole("button", { name: "Confirmar" })).toBeDisabled();
@@ -58,6 +58,7 @@ describe("unified staff order journey", () => {
     const pending = { ...initial, job: { ...initial.job!, status: "pending" as const, production_completed_at: "now", invoice_id: "33", authorization_requested_at: "now" } };
     vi.mocked(storeRequest).mockResolvedValue(pending);
     show({ olist: pending });
+    await screen.findByText("Integrações e detalhes · Olist");
     expect(screen.getByRole("heading", { name: "Aguardando autorização da NF-e" })).toBeInTheDocument();
     const band = screen.getByRole("region", { name: "Andamento e próxima ação do pedido" });
     expect(within(band).queryByRole("button")).not.toBeInTheDocument();
@@ -124,5 +125,52 @@ describe("unified staff order journey", () => {
     expect(within(band).getByRole("heading", { name: "Conexão restabelecida" })).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
     expect(blocked.job.error_code).toBe("olist_oauth_invalid");
+  });
+
+  it("provides section shortcuts, an accessible progress indicator and a distinct financial summary", async () => {
+    show({ history: <details><summary>Histórico do pedido</summary><p>Compra recebida</p></details> });
+    await screen.findByText("Integrações e detalhes · Olist");
+    const navigation = screen.getByRole("navigation", { name: "Áreas do pedido" });
+    for (const link of within(navigation).getAllByRole("link")) {
+      expect(document.getElementById(link.getAttribute("href")!.slice(1))).not.toBeNull();
+    }
+    const progress = screen.getByRole("progressbar", { name: "Progresso do pedido" });
+    expect(progress).toHaveAttribute("aria-valuenow","2"); expect(progress).toHaveAttribute("aria-valuemax","6");
+    expect(screen.getByRole("complementary", { name: "Resumo financeiro e dados do cliente" })).toHaveAttribute("id","pedido-resumo");
+    const stages = screen.getByRole("list", { name: "Etapas do pedido" });
+    expect(within(stages).getByRole("link",{ name: /Pagamento/ })).toHaveAttribute("href","#pedido-resumo");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("orders item/artwork preparation before printing and keeps history independently collapsible", async () => {
+    show({ history: <details><summary>Histórico do pedido</summary><p>Atualização registrada</p></details> });
+    await screen.findByText("Integrações e detalhes · Olist");
+    const arts = document.getElementById("pedido-artes")!, production = document.getElementById("pedido-producao")!;
+    expect(arts.compareDocumentPosition(production) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.getElementById("pedido-historico")).toHaveTextContent("Histórico do pedido");
+    expect(screen.getByText("Atualização registrada")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Histórico do pedido")); expect(screen.getByText("Atualização registrada")).toBeVisible();
+    const erp = screen.getByText("Integrações e detalhes · Olist").closest("details")!;
+    expect(erp).not.toHaveAttribute("open");
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Áreas do pedido" })).getByRole("link", { name: "Olist e fiscal" }));
+    expect(erp).toHaveAttribute("open");
+    expect(vi.mocked(storeRequest).mock.calls.some(([,method]) => method === "POST")).toBe(false);
+  });
+
+  it("keeps optional sections out of the navigation when there is no ERP or carrier integration", () => {
+    show({ olist: { ...initial, configured: false, enabled: false, job: null }, pickup: true, canManage: false });
+    const navigation = screen.getByRole("navigation", { name: "Áreas do pedido" });
+    expect(within(navigation).queryByRole("link", { name: "Olist e fiscal" })).not.toBeInTheDocument();
+    expect(within(navigation).queryByRole("link", { name: "Envio" })).not.toBeInTheDocument();
+    expect(within(navigation).queryByRole("link", { name: "Histórico" })).not.toBeInTheDocument();
+    expect(storeRequest).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("makes a delivery adjustment discoverable even when the order originally had no carrier", async () => {
+    show({ deliveryAdjustment: <section>Entrega adicional</section> });
+    await screen.findByText("Integrações e detalhes · Olist");
+    expect(within(screen.getByRole("navigation", { name: "Áreas do pedido" })).getByRole("link", { name: "Envio" })).toHaveAttribute("href","#pedido-envio");
+    expect(document.getElementById("pedido-envio")).toHaveTextContent("Entrega adicional");
+    expect(screen.queryByRole("region", { name: "Envio do pedido" })).not.toBeInTheDocument(); expect(fetch).not.toHaveBeenCalled();
   });
 });

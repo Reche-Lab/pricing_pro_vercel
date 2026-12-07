@@ -11,6 +11,7 @@ import { fetchCepAddress, formatCep, normalizeCep } from "@/lib/cep";
 import { EditableNumberInput } from "@/components/ui/EditableNumberInput";
 import { MelhorEnvioReconnectBoundary } from "@/components/shipping/MelhorEnvioReconnectBoundary";
 import { melhorEnvioAwareFetch } from "@/lib/melhor-envio/browser-request";
+import s from "./order-progress.module.css";
 type State = { adjustment: DeliveryAdjustment | null; available: boolean; blockedReason: string | null; address: CommerceAddress | null };
 const field = "min-h-10 w-full min-w-0 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-zinc-700 px-3 py-2 text-sm disabled:opacity-40";
@@ -51,7 +52,7 @@ function DeliveryConsole({ orderId, canManage }: { orderId: string; canManage: b
     catch { setError("Não foi possível consultar o CEP. Preencha o endereço manualmente."); }
     finally { setBusy(false); }
   }
-  return <section className="min-w-0 space-y-3 border-y border-zinc-800 py-4" aria-label="Frete adicional do pedido"><h2 className="flex items-center gap-2 text-sm font-semibold"><Truck size={17} className="text-emerald-300"/>Entrega adicional</h2>
+  return <section className={`${s.additionalDelivery} min-w-0 space-y-3`} aria-label="Frete adicional do pedido"><h2 className="flex items-center gap-2 text-sm font-semibold"><Truck size={17} className="text-emerald-300"/>Entrega adicional</h2>
     <p className="text-xs leading-5 text-zinc-400">Inclua entrega em uma compra paga sem frete. O pedido e a nota fiscal originais não terão seus valores alterados; eventual cobrança será registrada separadamente.</p>
     {adjustment ? <div className="space-y-2 text-sm"><p>{adjustment.shipping_option.name} · cotação {storeMoney(adjustment.shipping_option.priceCents)}</p><p className={adjustment.payment_status === "pending" ? "text-amber-200" : "text-emerald-300"}>{adjustment.payer === "store" ? "Frete por conta da loja · sem cobrança ao cliente" : `${storeMoney(adjustment.amount_cents)} a cargo do cliente · ${adjustment.payment_status === "paid" ? "recebimento confirmado" : "aguardando recebimento"}`}</p>{adjustment.payment_instructions ? <p className="whitespace-pre-wrap break-words text-xs text-zinc-400">{adjustment.payment_instructions}</p> : null}{canManage && adjustment.payment_status === "pending" ? <button type="button" className={button} onClick={() => open("received")}><Check size={16}/>Confirmar recebimento do frete</button> : null}</div> : canManage ? <button type="button" className={button} disabled={!state?.available} onClick={() => open("add")}><Plus size={16}/>Incluir frete no pedido</button> : null}
     {!adjustment && state?.blockedReason ? <p className="text-xs text-zinc-500">{state.blockedReason}</p> : null}{message ? <p role="status" className="text-sm text-emerald-300">{message}</p> : null}{error && !modal ? <p role="alert" className="text-sm text-rose-300">{error}</p> : null}

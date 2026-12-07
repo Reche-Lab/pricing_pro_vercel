@@ -9,11 +9,12 @@ function PostalAddress({ address }: { address: CommerceAddress | Omit<CommerceAd
     {address.district} · {address.city}/{address.state} · {formatCep(address.postalCode)}
   </address>;
 }
-export function StoreOrderContactDetails({ billing, address, same = false, shippingOption }: {
+export function StoreOrderContactDetails({ billing, address, same = false, shippingOption, className }: {
   billing?: CommerceBillingSnapshot | null; address: CommerceAddress | null; same?: boolean;
   shippingOption?: { name: string; description?: string } | null;
+  className?: string;
 }) {
-  return <div className="mt-5 min-w-0 space-y-4 border-t border-current/15 pt-4">
+  return <div className={className ?? "mt-5 min-w-0 space-y-4 border-t border-current/15 pt-4"}>
     {billing ? <section aria-label="Dados de faturamento do pedido" className="space-y-1 text-sm">
       <h2 className="font-semibold">Faturamento</h2>
       <p className="break-words">{billing.name}</p>
