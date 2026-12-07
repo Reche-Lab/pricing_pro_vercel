@@ -9,4 +9,5 @@
 .consentActions button {flex:1;min-height:44px;padding:.625rem .75rem;border:1px solid #71717a;border-radius:6px;background:#27272a;font-size:.875rem;font-weight:600;}
 .consentActions button:hover:not(:disabled) {background:#3f3f46;border-color:#a1a1aa;}
 .consentActions button:disabled {opacity:.5;}
+.consentActions button[aria-pressed=true] {border-color:#5eead4;box-shadow:inset 0 0 0 1px #5eead4;}
 .consent button:focus-visible,.preferences button:focus-visible {outline:2px solid #5eead4;outline-offset:3px;}

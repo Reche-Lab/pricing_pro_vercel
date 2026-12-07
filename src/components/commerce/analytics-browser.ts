@@ -1,5 +1,6 @@
 import { analyticsPage, publicAnalyticsSettings, safeAnalyticsParameters, type AnalyticsEvent, type AnalyticsParameters, type AnalyticsSettings } from "@/domain/commerce/analytics";
 import { createEngagementCollector } from "./engagement-browser";
+import { createTrafficIdentity } from "./traffic-browser";
 
 type Tag = (...args: unknown[]) => void;
 type AnalyticsWindow = Window & { gtag?: Tag; dataLayer?: unknown[]; navigator: Navigator & { globalPrivacyControl?: boolean } };
@@ -26,8 +27,13 @@ export function createStoreAnalytics(slug: string, raw: AnalyticsSettings, base:
   const flag = `ga-disable-${settings.measurementId}`;
   const cookiePath = base || "/";
   function enabled() { return settings.enabled && consent === "granted" && !privacySignal && !blocked && !disposed; }
-  function internalEnabled() { return settings.internalEnabled && settings.privacyReviewed && !internalOptOut && !privacySignal && !blocked && !disposed; }
-  const collector = createEngagementCollector(slug, browser, internalEnabled);
+  function internalEnabled() {
+    let opposed = internalOptOut;
+    try { opposed ||= browser.localStorage.getItem(oppositionKey) === "true"; } catch { /* Current preference applies without storage. */ }
+    return settings.internalEnabled && settings.privacyReviewed && !opposed && !privacySignal && !blocked && !disposed;
+  }
+  const traffic = createTrafficIdentity(slug, browser, () => settings.trafficEnabled && internalEnabled());
+  const collector = createEngagementCollector(slug, browser, internalEnabled, traffic.identity);
   function tag() {
     browser.dataLayer ??= [];
     browser.gtag ??= function () {
@@ -87,12 +93,18 @@ export function createStoreAnalytics(slug: string, raw: AnalyticsSettings, base:
   }
   return {
     getConsent: () => consent,
+    getTrafficConsent: traffic.getConsent,
+    chooseTraffic(choice: "granted" | "denied") {
+      const result = traffic.choose(privacySignal ? "denied" : choice);
+      if (result === "granted") collector.refreshTraffic();
+      return result;
+    },
     privacySignal,
     getInternalOptOut: () => internalOptOut,
     measure: collector.track,
     setInternalOptOut(value: boolean) {
       internalOptOut = value;
-      if (value) collector.cancel();
+      if (value) { collector.cancel(); traffic.clear(); }
       try { browser.localStorage.setItem(oppositionKey, String(value)); } catch { /* Honor the current choice without storage. */ }
       return internalOptOut;
     },
@@ -120,7 +132,7 @@ export function createStoreAnalytics(slug: string, raw: AnalyticsSettings, base:
     setTestMode(value: boolean) {
       if (blocked === value) return;
       blocked = value;
-      if (value) { collector.cancel(); stop(); }
+      if (value) { collector.cancel(); traffic.clear(); stop(); }
       else { try { if (started && enabled()) browser.gtag?.("consent", "update", { ...denied, analytics_storage: "granted" }); initialize(); } catch { /* No impact on shopping. */ } }
     },
     dispose() { disposed = true; collector.cancel(); stop(); },

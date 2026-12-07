@@ -1,6 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
+    "src/app/api/schedules/commerce-traffic-cleanup/route.ts": {
+      "maxDuration": 30,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
     "src/app/api/schedules/commerce-nfc-lifecycle/route.ts": {
       "maxDuration": 180,
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
@@ -23,6 +27,12 @@
     }
   },
   "schedules": {
+    "commerce-traffic-cleanup": {
+      "schedule": "20 3 * * *",
+      "timezone": "America/Sao_Paulo",
+      "jitter": 15,
+      "function": "api/schedules/commerce-traffic-cleanup"
+    },
     "commerce-nfc-lifecycle": {
       "schedule": "*/15 * * * *",
       "timezone": "America/Sao_Paulo",

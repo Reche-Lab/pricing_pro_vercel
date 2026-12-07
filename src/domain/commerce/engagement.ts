@@ -6,10 +6,13 @@ export const engagementSources = ["studio", "product", "checkout", "quote"] as c
 export const engagementInteractions = ["text", "background", "layout", "product", "image", "restore", "quantity", "artwork_count", "quantity_table"] as const;
 export const engagementSchema = z.object({
   name: z.enum(engagementEvents),
+  eventId: z.string().uuid().optional(),
+  traffic: z.object({ consent: z.literal(true), browserId: z.string().uuid() }).strict().optional(),
   productId: z.string().uuid().optional(), quantity: z.number().int().min(1).max(1000000).optional(),
   artworkCount: z.number().int().min(1).max(10).optional(), source: z.enum(engagementSources).optional(),
   interaction: z.enum(engagementInteractions).optional(), result: z.enum(["success", "empty", "error"]).optional(),
 }).strict().superRefine((event, context) => {
+  if (event.traffic && !event.eventId) context.addIssue({ code: "custom", path: ["traffic"], message: "Evento necessário para medição com consentimento." });
   if (["view_item", "price_simulation"].includes(event.name) && !event.productId) context.addIssue({ code: "custom", path: ["productId"], message: "Produto necessário para esta métrica." });
   if (event.name.startsWith("shipping_quote") && !event.source) context.addIssue({ code: "custom", path: ["source"], message: "Etapa de consulta necessária." });
 });

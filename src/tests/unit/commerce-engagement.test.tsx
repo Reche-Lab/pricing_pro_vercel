@@ -13,16 +13,18 @@ describe("aggregate-only store engagement", () => {
     const parameters = safeAnalyticsParameters({ event_source: "product", quantity: 50, artwork_count: 2, interaction: "quantity", items: [{ item_id: id, item_name: "Botton", quantity: 50, price: 3 }], email: "secret@example.test", postalCode: "12345678", text: "private text", image: "data:image/png;base64,secret" } as never);
     expect(engagementPayload("price_simulation", parameters)).toEqual({ name: "price_simulation", productId: id, quantity: 50, artworkCount: 2, source: "product", interaction: "quantity" });
     expect(engagementPayload("purchase", {})).toBeNull(); expect(engagementPayload("view_item", {})).toBeNull();
-    for (const key of ["eventId", "visitId", "customerId", "sessionId", "email", "ip", "consent"]) expect(engagementSchema.safeParse({ name: "page_view", [key]: id }).success).toBe(false);
+    for (const key of ["visitId", "customerId", "sessionId", "email", "ip", "consent"]) expect(engagementSchema.safeParse({ name: "page_view", [key]: id }).success).toBe(false);
+    expect(engagementSchema.safeParse({ name: "page_view", eventId: id }).success).toBe(true);
     for (const quantity of [0, 1.5, 1000001]) expect(engagementPayload("price_simulation", { quantity })).toBeNull();
   });
-  it("sends only the counter without touching storage or generating identifiers", () => {
+  it("sends an ephemeral event receipt without touching storage or generating a visitor identifier", () => {
     const fetch = vi.fn<(url: string, init: RequestInit) => Promise<{ status: number }>>().mockResolvedValue({ status: 204 }); vi.stubGlobal("fetch", fetch);
     const read = vi.spyOn(Storage.prototype, "getItem"), write = vi.spyOn(Storage.prototype, "setItem"), uuid = vi.spyOn(crypto, "randomUUID");
     let enabled = true; const collector = createEngagementCollector("shop", window, () => enabled);
     expect(collector.track("page_view", {})).toBe(true);
-    expect(fetch).toHaveBeenCalledWith("/api/store/shop/analytics", expect.objectContaining({ body: '{"name":"page_view"}', referrerPolicy: "no-referrer", credentials: "same-origin", keepalive: true }));
-    expect(read).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled(); expect(uuid).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledWith("/api/store/shop/analytics", expect.objectContaining({ referrerPolicy: "no-referrer", credentials: "same-origin", keepalive: true }));
+    expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual({ name: "page_view", eventId: expect.any(String) });
+    expect(read).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled(); expect(uuid).toHaveBeenCalledTimes(1);
     enabled = false; expect(collector.track("page_view", {})).toBe(false); expect(fetch).toHaveBeenCalledTimes(1);
   });
   it("retries only a rejected session-cookie race, never a network or uncertain server failure", async () => {
@@ -53,7 +55,7 @@ describe("aggregate interest dashboard", () => {
     expect(screen.getByText("3 com opções · 1 sem opções · 1 falhas")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Métrica de interesse no gráfico"), { target: { value: "shippingRequests" } });
     fireEvent.click(screen.getByRole("button", { name: "03/12: 0" })); expect(screen.getByRole("button", { name: "03/12: 0" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/Não há contagem de pessoas únicas/)).toBeInTheDocument();
+    expect(screen.getByText(/não identificam visitantes/)).toBeInTheDocument();
   });
   it("explains a missing aggregate migration instead of inventing zeros", () => {
     render(<CommerceEngagement data={emptyEngagementReport(false)} days={[]}/>);

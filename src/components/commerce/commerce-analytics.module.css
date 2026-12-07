@@ -1,4 +1,10 @@
 .root {min-width:0;display:grid;gap:1.5rem;color:#e4e4e7;}
+.traffic {min-width:0;display:grid;gap:12px;}
+.traffic .sectionHeading h3 {font-size:16px;font-weight:600;}
+.traffic .pulse {margin:0;padding-block:16px;}
+.trafficHint {font-size:12px;line-height:1.6;color:#a1a1aa;overflow-wrap:anywhere;}
+.trafficBadge {display:inline-flex;align-items:center;gap:6px;color:#a7f3d0;font-size:12px;}
+.traffic .pulseMetric h4 {font-size:12px;line-height:1.5;color:#a1a1aa;}
 .headerActions {display:flex;align-items:center;gap:8px;}
 .timestamp {display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#a1a1aa;font-size:12px;}
 .timestamp span {font-size:11px;color:#a1a1aa;border-left:1px solid #3f3f46;padding-left:8px;}

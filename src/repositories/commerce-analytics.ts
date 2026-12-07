@@ -4,6 +4,8 @@ import { analyticsSettingsSchema, publicAnalyticsSettings, type AnalyticsReportQ
 import { CommerceError } from "@/domain/commerce/commerce";
 import { commerceEngagementReport } from "./commerce-engagement";
 import type { CommerceEngagementReport } from "@/domain/commerce/engagement";
+import type { CommerceTrafficReport } from "@/domain/commerce/traffic";
+import { commerceTrafficReport } from "./commerce-traffic";
 
 export async function loadCommerceAnalyticsSettings(tenantId: string) {
   const row = (await getPool().query("select analytics_settings from commerce_stores where tenant_id=$1", [tenantId])).rows[0];
@@ -14,12 +16,13 @@ export async function saveCommerceAnalyticsSettings(tenantId: string, userId: st
   await commerceTransaction(async client => {
     const updated = await client.query("update commerce_stores set analytics_settings=$2::jsonb,updated_at=now() where tenant_id=$1 returning tenant_id", [tenantId, JSON.stringify(settings)]);
     if (!updated.rowCount) throw new CommerceError("Salve o rascunho da loja antes de configurar as métricas.", 409);
-    await client.query("insert into audit_logs(tenant_id,actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,'commerce.analytics.configure','commerce_store',$1,$3::jsonb)", [tenantId, userId, JSON.stringify({ enabled: settings.enabled, internalEnabled: settings.internalEnabled, privacyReviewed: settings.privacyReviewed, measurementId: settings.measurementId, debug: settings.debug, abandonmentHours: settings.abandonmentHours })]);
+    await client.query("insert into audit_logs(tenant_id,actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,'commerce.analytics.configure','commerce_store',$1,$3::jsonb)", [tenantId, userId, JSON.stringify({ enabled: settings.enabled, internalEnabled: settings.internalEnabled, trafficEnabled: settings.trafficEnabled, privacyReviewed: settings.privacyReviewed, measurementId: settings.measurementId, debug: settings.debug, abandonmentHours: settings.abandonmentHours })]);
   });
   return settings;
 }
 export type CommerceAnalyticsReport = {
   engagement?: CommerceEngagementReport;
+  traffic?: CommerceTrafficReport;
   days: number; environment: AnalyticsReportQuery["environment"]; abandonmentHours: number;
   summary: { orders: number; paidOrders: number; pendingOrders: number; refundedOrders: number; paidCents: number; pendingCents: number; quotes: number; quoteCents: number; carts: number; guestCarts: number; identifiedCarts: number; guestQuoteDrafts: number; identifiedQuoteDrafts: number; abandonedCarts: number; legacyQuotes: number };
   daily: { day: string; orders: number; paidCents: number; quotes: number }[];
@@ -72,5 +75,5 @@ export async function commerceAnalyticsReport(tenantId: string, query: Analytics
     (select coalesce(jsonb_agg(to_jsonb(p)),'[]'::jsonb) from top_products p) as products
   `, [tenantId, Number(query.days), query.environment, settings.abandonmentHours]);
   if (!result.rows[0]) throw new CommerceError("Não foi possível montar os indicadores.", 503);
-  return { days: Number(query.days), environment: query.environment, abandonmentHours: settings.abandonmentHours, ...result.rows[0], engagement: await commerceEngagementReport(tenantId, query) };
+  return { days: Number(query.days), environment: query.environment, abandonmentHours: settings.abandonmentHours, ...result.rows[0], engagement: await commerceEngagementReport(tenantId, query), traffic: await commerceTrafficReport(tenantId, query) };
 }

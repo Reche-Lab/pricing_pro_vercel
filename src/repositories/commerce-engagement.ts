@@ -1,10 +1,12 @@
 import { getPool } from "@/lib/db/client";
 import { engagementSchema, emptyEngagementReport, type EngagementEvent, type CommerceEngagementReport } from "@/domain/commerce/engagement";
 import type { AnalyticsReportQuery } from "@/domain/commerce/analytics";
+import type { PoolClient } from "pg";
 
-export async function recordCommerceEngagement(tenantId: string, raw: EngagementEvent) {
+export async function recordCommerceEngagement(tenantId: string, raw: EngagementEvent, client?: PoolClient) {
   const event = engagementSchema.parse(raw);
-  const result = await getPool().query(`insert into commerce_engagement_daily(tenant_id,day,name,product_key,quantity,artwork_count,source,interaction,result)
+  const db = client ?? getPool();
+  const result = await db.query(`insert into commerce_engagement_daily(tenant_id,day,name,product_key,quantity,artwork_count,source,interaction,result)
     select $1,(now() at time zone 'America/Sao_Paulo')::date,$2,coalesce($3::uuid,'00000000-0000-0000-0000-000000000000'::uuid),$4::integer,$5::integer,$6,$7,$8
     from commerce_stores s left join commerce_payment_connections p on p.tenant_id=s.tenant_id
     where s.tenant_id=$1 and s.enabled and s.status='published'
@@ -15,7 +17,7 @@ export async function recordCommerceEngagement(tenantId: string, raw: Engagement
       do update set total=commerce_engagement_daily.total+1 returning day`,
   [tenantId, event.name, event.productId ?? null, event.quantity ?? 0, event.artworkCount ?? 0, event.source ?? "", event.interaction ?? "", event.result ?? ""]);
   // Bounded cleanup of aggregates as the same tenant receives new activity.
-  if (result.rowCount) await getPool().query(`delete from commerce_engagement_daily where tenant_id=$1 and ctid in
+  if (result.rowCount) await db.query(`delete from commerce_engagement_daily where tenant_id=$1 and ctid in
     (select ctid from commerce_engagement_daily where tenant_id=$1 and day<(now() at time zone 'America/Sao_Paulo')::date-120 order by day limit 200)`, [tenantId]);
 }
 

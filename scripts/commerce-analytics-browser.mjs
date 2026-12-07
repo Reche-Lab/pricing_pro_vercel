@@ -15,7 +15,8 @@ const { analyticsFixtureReport: report, analyticsFixtureSettings } = await impor
 report.daily = Array.from({ length: 30 }, (_, index) => ({ day: new Date(Date.UTC(2026, 9, 20 + index)).toISOString().slice(0, 10), orders: index > 26 ? [5, 8, 2][index - 27] : 0, paidCents: index > 26 ? [45000, 70000, 8450][index - 27] : 0, quotes: index > 26 ? [3, 7, 2][index - 27] : 0 }));
 report.engagement = { available: true, since: "2026-11-01", summary: { pageViews: 210, productViews: 118, studioOpens: 35, studioInteractions: 52, studioUsed: 14, priceSimulations: 67, shippingRequests: 32, shippingSuccess: 28, shippingEmpty: 1, shippingFailed: 3 }, daily: report.daily.map((day, index) => ({ day: day.day, productViews: index > 20 ? index : 0, studioOpens: index > 24 ? index - 23 : 0, priceSimulations: index > 20 ? index - 15 : 0, shippingRequests: index > 22 ? index - 22 : 0 })), products: [{ id: "00000000-0000-4000-8000-000000000001", name: "Botton personalizado 3,5 cm para eventos e empresas", views: 118, simulations: 67, shippingRequests: 22 }], quantities: [{ quantity: 50, simulations: 25 }, { quantity: 100, simulations: 18 }], studio: [{ interaction: "background", count: 30 }, { interaction: "text", count: 22 }], shipping: [{ source: "product", requests: 22, success: 20, empty: 0, failed: 2 }, { source: "quote", requests: 10, success: 8, empty: 1, failed: 1 }] };
 const engagement = [];
-let config = { ...analyticsFixtureSettings, enabled: true, internalEnabled: true, measurementId: "G-ABC1234567", privacyReviewed: true };
+report.traffic = { available: true, since: "2026-11-01", summary: { pageViews: 210, consentedPageViews: 126, visits: 84, browsers: 62 }, daily: report.daily.map((d, i) => ({ day: d.day, pageViews: i > 20 ? 20 : 0, visits: i > 20 ? 8 : 0, browsers: i > 20 ? 6 : 0 })), devices: [{ device: "mobile", pageViews: 140, visits: 56 }, { device: "desktop", pageViews: 60, visits: 25 }, { device: "tablet", pageViews: 10, visits: 3 }, { device: "unknown", pageViews: 0, visits: 0 }] };
+let config = { ...analyticsFixtureSettings, enabled: true, internalEnabled: true, trafficEnabled: true, measurementId: "G-ABC1234567", privacyReviewed: true };
 const products = [{ id: "00000000-0000-4000-8000-000000000001", slug: "botton-3-5-cm", name: "Botton - 3,5 cm", description: "Personalizado", category: "Bottons", imageUrl: "/mockups/botton-25mm-v1/base-verso.png", personalized: false, minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, unitCents: 500, offer: { originalUnitCents: 500, minimumUnitCents: 500, maxDiscountPercent: 0, discountQuantity: 1 }, geometry: null, margins: { bleedMm: 2, safeMarginMm: 2 } }];
 const settings = { name: "Ground Shop", description: "Produtos personalizados", logoUrl: "", bannerUrl: "", accent: "#047857", contactEmail: "loja@example.test", contactPhone: "", pickupEnabled: true, pickupAddress: "Rua da loja, 100", deliveryEnabled: false, deliveryCents: 0, deliveryDescription: "", terms: "Condições da loja" };
 const customer = { id: "buyer", name: "Cliente de teste", email: "cliente@example.test" };
@@ -58,7 +59,7 @@ const server = createServer(async (request, response) => {
   } catch (error) { response.writeHead(400); response.end(JSON.stringify({ error: error.message })); }
 });
 await new Promise(done => server.listen(0, "127.0.0.1", done)); const origin = `http://127.0.0.1:${server.address().port}`;
-const browser = await chromium.launch({ headless: true, executablePath: process.env.COMMERCE_BROWSER_EXECUTABLE || undefined, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.COMMERCE_BROWSER_EXECUTABLE || undefined, args: ["--no-sandbox", "--disable-dev-shm-usage", "--js-flags=--max-old-space-size=128"] });
 try {
   const context = await browser.newContext({ reducedMotion: "reduce" }); let googleRequests = 0;
   await context.route("**/*", route => { const url = new URL(route.request().url()); if (url.origin === origin) return route.continue(); if (url.hostname === "www.googletagmanager.com") { googleRequests++; return route.fulfill({ contentType: "text/javascript", body: "/* locally mocked tag; no external data transmitted */" }); } return route.abort(); });
@@ -67,6 +68,8 @@ try {
   const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, "No viewport overflow");
   for (const [width, height] of [[1440, 1000], [390, 844], [320, 740]]) {
     await page.setViewportSize({ width, height }); await page.goto(`${origin}/admin`); await page.getByText("Recebido em pedidos", { exact: true }).waitFor(); await fits();
+    await page.getByText("Evolução e tipos de dispositivo", { exact: true }).click();
+    await page.getByLabel("Indicador de visitas").selectOption("pageViews"); await fits();
     await page.screenshot({ path: `${output}/dashboard-${width}.png`, fullPage: true });
     await page.getByRole("button", { name: "Interesse na loja" }).click(); await page.getByText("210 páginas vistas").waitFor(); await fits();
     await page.getByLabel("Métrica de interesse no gráfico").selectOption("shippingRequests");
@@ -84,6 +87,9 @@ try {
     await internalView; assert.equal(engagement.filter(event => event.name === "view_item").length, viewsBefore + 1);
     await fits(); assert.equal(googleRequests, before, "No Google tag before consent");
     await page.screenshot({ path: `${output}/consent-${width}.png`, fullPage: true });
+    assert.equal(await page.evaluate(() => localStorage.getItem("commerce_test:traffic-browser:v1")), null, "No browser identifier before consent");
+    await page.getByRole("button", { name: "Permitir visitas" }).click();
+    await page.waitForFunction(() => !!localStorage.getItem("commerce_test:traffic-browser:v1"));
     await page.getByRole("button", { name: "Recusar Google Analytics" }).click(); assert.equal(googleRequests, before);
     await page.getByRole("button", { name: "Privacidade e cookies" }).click(); await page.getByRole("button", { name: "Aceitar Google Analytics" }).click();
     await page.waitForFunction(() => (window.dataLayer || []).some(value => value[0] === "event" && value[1] === "view_item"));
@@ -104,6 +110,7 @@ try {
     await page.reload(); await page.getByRole("heading", { name: "Seu pedido", exact: true }).waitFor(); await reloadMeasured;
     assert.equal((await events()).filter(event => event[1] === "purchase").length, 0, "Paid order not repeated on refresh");
     await page.getByRole("button", { name: "Privacidade e cookies" }).click(); await page.getByLabel("Não participar das estatísticas internas").check();
+    assert.equal(await page.evaluate(() => localStorage.getItem("commerce_test:traffic-browser:v1")), null, "Opposition erases browser measurement ID");
     await page.getByRole("button", { name: "Fechar preferências" }).click(); const afterOpposition = engagement.length;
     await page.goto(`${origin}/loja/test/produto/botton-3-5-cm`); await page.waitForFunction(() => (window.dataLayer || []).some(value => value[1] === "view_item")); await page.waitForTimeout(700);
     assert.equal(engagement.length, afterOpposition, "Internal opposition survives navigation without disabling Google");
@@ -112,6 +119,7 @@ try {
   assert.equal(engagement.filter(event => event.name === "shipping_quote_requested").length, 3);
   assert.equal(engagement.filter(event => event.name === "shipping_quote").length, 3);
   assert.equal(engagement.filter(event => event.name === "price_simulation").length, 3);
-  assert.doesNotMatch(JSON.stringify(engagement), /never-send|cliente@example|postalCode|12345678|artworkName|eventId|visitId|sessionId|consent/);
+  assert.doesNotMatch(JSON.stringify(engagement), /never-send|cliente@example|postalCode|12345678|artworkName|visitId|sessionId/);
+  assert.ok(engagement.some(event => event.traffic?.consent === true));
   assert.deepEqual(errors, []); console.log(`Analytics dashboard/consent/cart/checkout/purchase checks passed. Screenshots: ${output}`);
 } finally { await browser.close(); server.close(); }
