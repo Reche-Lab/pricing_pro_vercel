@@ -22,7 +22,7 @@
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     },
     "src/app/api/schedules/commerce-olist/route.ts": {
-      "maxDuration": 60,
+      "maxDuration": 300,
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     }
   },
@@ -58,7 +58,7 @@
       "function": "api/schedules/commerce-assistant-cleanup"
     },
     "commerce-olist": {
-      "schedule": "* * * * *",
+      "schedule": "*/5 * * * *",
       "timezone": "America/Sao_Paulo",
       "jitter": 1,
       "function": "api/schedules/commerce-olist"
