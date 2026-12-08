@@ -2568,6 +2568,9 @@ async function insertQuoteItemArtwork(
   input: { artworkName?: string | null; artworkFile?: QuoteArtworkFileInput | null }
 ) {
   const artworkFile = normalizeArtworkFile(input.artworkFile);
+  if (input.artworkFile && !artworkFile) {
+    throw Object.assign(new Error("O arquivo de uma das artes é inválido. Anexe a imagem novamente antes de criar o orçamento."), { code: "invalid_artwork" });
+  }
   if (!artworkFile) return;
 
   await client.query(

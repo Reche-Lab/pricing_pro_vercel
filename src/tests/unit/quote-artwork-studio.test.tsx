@@ -1,11 +1,12 @@
 import React from "react";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QuoteArtworkGuidedStudio } from "@/components/quotes/QuoteArtworkGuidedStudio";
 import type { ArtworkGuidedStudio } from "@/components/quotes/ArtworkGuidedStudio";
 import type { QuoteItemArtworkRow, QuoteItemRow } from "@/repositories/quotes";
 const capture = vi.hoisted(() => ({ props: null as React.ComponentProps<typeof ArtworkGuidedStudio> | null }));
 vi.mock("@/components/quotes/ArtworkGuidedStudio", () => ({ ArtworkGuidedStudio: (props: React.ComponentProps<typeof ArtworkGuidedStudio>) => { capture.props = props; return null; } }));
+vi.mock("@/components/commerce/StoreProductMockup", () => ({ StoreProductMockup: (props: Record<string, unknown>) => <button data-source={String(props.sourceUrl)} data-frame={JSON.stringify(props.frame)} data-model={JSON.stringify(props.model)} onClick={() => (props.onRenderReady as () => void)()}>{props.fixedSide === "back" ? "Verso" : "Frente"}</button> }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const row = { id: "original", file_name: "arte.png", artwork_name: "Arte 1", crop_scale: "1", print_width_mm: 35, print_height_mm: 35, print_bleed_mm: 3, print_safe_margin_mm: 1.5, approval_status: "pending" } as unknown as QuoteItemArtworkRow;
 const item = { id: "item", quantity: 12, description: "Botton", print_width_mm: 35, print_height_mm: 35 } as unknown as QuoteItemRow;
@@ -37,5 +38,21 @@ describe("quote studio adapters", () => {
     render(<QuoteArtworkGuidedStudio quoteId="quote" item={item} artwork={row} token="expired" productionQuantity={1} initialStep="crop" onClose={vi.fn()} onChanged={onChanged} />);
     await expect(capture.props!.onApprove(capture.props!.initialAsset)).rejects.toThrow("Orçamento indisponível");
     expect(onChanged).not.toHaveBeenCalled();
+  });
+  it("renders live front/back from the original while framing and only the prepared file during review", () => {
+    render(<QuoteArtworkGuidedStudio quoteId="quote" item={{ ...item, product_mockup: { frontFaceRatio: 0.9 } as QuoteItemRow["product_mockup"] }} artwork={row} productionQuantity={10} initialStep="crop" onClose={vi.fn()} onChanged={vi.fn()} />);
+    const props = capture.props!, asset = { ...props.initialAsset, sourceUrl: "/original.png", preparedUrl: "/prepared.png" };
+    const crop = { scale: 1.5, offsetX: .2, offsetY: -.3, rotationDegrees: 10 };
+    const framing = render(<>{props.renderFramingPreview!(asset, crop)}</>);
+    expect(screen.getByRole("button", { name: "Frente" })).toHaveAttribute("data-source", "/original.png");
+    expect(screen.getByRole("button", { name: "Verso" })).toHaveAttribute("data-frame", JSON.stringify(crop));
+    expect(screen.getByRole("button", { name: "Frente" })).toHaveAttribute("data-model", JSON.stringify(item.product_mockup ?? { frontFaceRatio: 0.9 }));
+    framing.unmount();
+    const onReady = vi.fn();
+    render(<>{props.renderProductPreview!(asset, { onReady, onError: vi.fn() })}</>);
+    expect(screen.getByRole("button", { name: "Frente" })).toHaveAttribute("data-source", "/prepared.png");
+    expect(screen.getByRole("button", { name: "Verso" })).not.toHaveAttribute("data-frame");
+    fireEvent.click(screen.getByRole("button", { name: "Frente" })); expect(onReady).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Verso" })); expect(onReady).toHaveBeenCalledOnce();
   });
 });

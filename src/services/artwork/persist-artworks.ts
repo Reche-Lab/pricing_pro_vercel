@@ -2,8 +2,18 @@ import { listInlineQuoteArtworks, moveArtworkToStorage } from "@/repositories/ar
 import { artworkStorageConfigured, decodeDataUrl, uploadArtworkObject } from "@/services/storage/artwork-storage";
 
 export async function persistQuoteArtworksToStorage(userId: string, tenantId: string, quoteId: string) {
-  if (!artworkStorageConfigured()) return;
-  const artworks = await listInlineQuoteArtworks(userId, tenantId, quoteId);
+  // The quote and its inline files have already committed. Storage is an optimization,
+  // so a failed listing must not turn a saved quote into a failed creation response.
+  let artworks: Awaited<ReturnType<typeof listInlineQuoteArtworks>>;
+  try {
+    if (!artworkStorageConfigured()) return;
+    artworks = await listInlineQuoteArtworks(userId, tenantId, quoteId);
+  } catch (error) {
+    console.error("Quote artwork Storage listing failed; database fallback retained.", {
+      tenantId, quoteId, message: error instanceof Error ? error.message : "Erro desconhecido"
+    });
+    return;
+  }
   for (const artwork of artworks) {
     try {
       const decoded = decodeDataUrl(artwork.data_url);
@@ -12,7 +22,7 @@ export async function persistQuoteArtworksToStorage(userId: string, tenantId: st
       if (stored) await moveArtworkToStorage(userId, tenantId, artwork.id, stored);
     } catch (error) {
       console.error("Quote artwork Storage migration failed; database fallback retained.", {
-        quoteId, artworkId: artwork.id, message: error instanceof Error ? error.message : "Erro desconhecido"
+        tenantId, quoteId, artworkId: artwork.id, message: error instanceof Error ? error.message : "Erro desconhecido"
       });
     }
   }

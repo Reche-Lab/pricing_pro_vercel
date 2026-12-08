@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Activity,
@@ -43,6 +43,7 @@ import { olistAwareFetch } from "@/lib/olist/browser-request";
 import { EditableNumberInput } from "@/components/ui/EditableNumberInput";
 import { DeliveryTimeline } from "@/components/shipping/DeliveryTimeline";
 import type { ProductionSettings } from "@/domain/shipping/production-lead-time";
+import { readCreatedQuoteId } from "@/lib/quotes/create-response";
 
 export type PricingPlatformOption = PlatformRule & {
   name: string;
@@ -229,6 +230,8 @@ export function PricingCalculator({
   const [lastOlistQuoteId, setLastOlistQuoteId] = useState<string | null>(null);
   const [draftArtworkName, setDraftArtworkName] = useState("Arte 1");
   const [draftArtworkFile, setDraftArtworkFile] = useState<ArtworkFilePayload | null>(null);
+  const [draftArtworkLoading, setDraftArtworkLoading] = useState(false);
+  const artworkReadSequence = useRef(0);
   const [draftArtworkMessage, setDraftArtworkMessage] = useState("");
   const [draftItems, setDraftItems] = useState<DraftQuoteItem[]>([]);
   const [draftOpen, setDraftOpen] = useState(false);
@@ -801,16 +804,13 @@ export function PricingCalculator({
       })
     });
 
-    if (!response.ok) throw new Error("Quote creation failed.");
-    const payload = (await response.json()) as { quote?: { id?: string } };
-    const quoteId = payload.quote?.id;
-    if (!quoteId) throw new Error("Quote id missing.");
+    const quoteId = await readCreatedQuoteId(response);
     setLastOlistQuoteId(quoteId);
     return quoteId;
   }
 
   function addCurrentItemToDraft() {
-    if (readonlyMode || !variant || !simulatedResult) return;
+    if (readonlyMode || draftArtworkLoading || !variant || !simulatedResult) return;
 
     const artworkName = draftArtworkName.trim() || `Arte ${draftItems.length + 1}`;
     setDraftItems((current) => [
@@ -840,7 +840,10 @@ export function PricingCalculator({
   }
 
   async function handleArtworkFileChange(file: File | null) {
+    const sequence = ++artworkReadSequence.current;
     setDraftArtworkMessage("");
+    setDraftArtworkFile(null);
+    setDraftArtworkLoading(false);
     if (!file) {
       setDraftArtworkFile(null);
       return;
@@ -858,14 +861,18 @@ export function PricingCalculator({
       return;
     }
 
-    const dataUrl = await readFileAsDataUrl(file);
-    setDraftArtworkFile({
-      fileName: file.name,
-      mimeType: file.type as ArtworkFilePayload["mimeType"],
-      fileSize: file.size,
-      dataUrl
-    });
-    setDraftArtworkMessage("Arte anexada para o próximo item.");
+    setDraftArtworkLoading(true);
+    setDraftArtworkMessage("Lendo a arte. Aguarde antes de adicionar o item.");
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      if (sequence !== artworkReadSequence.current) return;
+      setDraftArtworkFile({ fileName: file.name, mimeType: file.type as ArtworkFilePayload["mimeType"], fileSize: file.size, dataUrl });
+      setDraftArtworkMessage("Arte anexada para o próximo item.");
+    } catch {
+      if (sequence === artworkReadSequence.current) setDraftArtworkMessage("Não foi possível ler a arte. Selecione o arquivo novamente.");
+    } finally {
+      if (sequence === artworkReadSequence.current) setDraftArtworkLoading(false);
+    }
   }
 
   function removeDraftItem(itemId: string) {
@@ -974,10 +981,7 @@ export function PricingCalculator({
       })
     });
 
-    if (!response.ok) throw new Error("Composite quote creation failed.");
-    const payload = (await response.json()) as { quote?: { id?: string } };
-    const quoteId = payload.quote?.id;
-    if (!quoteId) throw new Error("Quote id missing.");
+    const quoteId = await readCreatedQuoteId(response);
     setLastOlistQuoteId(quoteId);
     return quoteId;
   }
@@ -1000,9 +1004,10 @@ export function PricingCalculator({
         router.refresh();
         window.location.href = `/quotes/${quoteId}`;
       }
-    } catch {
+    } catch (error) {
       setDraftState("error");
-      setDraftMessage("Nao foi possivel criar o orcamento composto.");
+      console.error("Pricing composite quote creation failed.", { message: error instanceof Error ? error.message : "Erro desconhecido", itemCount: draftItems.length });
+      setDraftMessage(error instanceof Error ? error.message : "Não foi possível criar o orçamento composto. Os itens foram mantidos na bandeja.");
     }
   }
 
@@ -1035,10 +1040,10 @@ export function PricingCalculator({
       setDraftState("idle");
       setDraftMessage(demoMode ? "PDF demo aberto para impressao/salvar." : "Orcamento composto criado e PDF gerado. Os itens foram mantidos na bandeja.");
       router.refresh();
-    } catch {
+    } catch (error) {
       pdfWindow?.close();
       setDraftState("error");
-      setDraftMessage("Nao foi possivel gerar o PDF composto.");
+      setDraftMessage(error instanceof Error ? error.message : "Não foi possível gerar o PDF composto.");
     }
   }
 
@@ -1076,9 +1081,9 @@ export function PricingCalculator({
       }
       setDraftState("copied");
       router.refresh();
-    } catch {
+    } catch (error) {
       setDraftState("error");
-      setDraftMessage("Nao foi possivel criar/copiar o texto composto. Os itens foram mantidos na bandeja.");
+      setDraftMessage(error instanceof Error ? error.message : "Não foi possível criar/copiar o texto composto. Os itens foram mantidos na bandeja.");
     }
   }
 
@@ -1337,9 +1342,14 @@ export function PricingCalculator({
                 {draftArtworkFile ? "Trocar" : "Anexar"}
                 <input
                   accept="image/png,image/jpeg,image/webp,application/pdf"
+                  aria-label="Arquivo da arte"
                   className="sr-only"
                   type="file"
-                  onChange={(event) => void handleArtworkFileChange(event.target.files?.[0] ?? null)}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0] ?? null;
+                    event.currentTarget.value = "";
+                    void handleArtworkFileChange(file);
+                  }}
                 />
               </label>
               {draftArtworkFile ? (
@@ -1363,7 +1373,7 @@ export function PricingCalculator({
             <span className="mb-1 hidden text-xs font-medium uppercase tracking-wide text-transparent lg:block">Ação</span>
             <button
               className="focus-ring inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-md bg-amber-500 px-4 py-2 text-center text-sm font-semibold text-zinc-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400 lg:w-auto"
-              disabled={readonlyMode || (simulatedChanged && !demoMode)}
+              disabled={readonlyMode || draftArtworkLoading || (simulatedChanged && !demoMode)}
               type="button"
               onClick={addCurrentItemToDraft}
             >

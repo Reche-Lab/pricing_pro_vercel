@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth/session";
 import { requireWritableBilling } from "@/lib/billing/guard";
@@ -102,32 +103,71 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const session = await getCurrentSession();
-  if (!session) return NextResponse.json({ ok: false }, { status: 401 });
-  const billingBlock = await requireWritableBilling(session.userId, session.tenantId);
-  if (billingBlock) return billingBlock;
+  const debugId = randomUUID(), started = Date.now();
+  let tenantId: string | undefined, userId: string | undefined, quoteId: string | undefined;
+  let phase = "authentication", itemCount = 0, artworkCount = 0;
+  const reply = (body: Record<string, unknown>, status: number) => NextResponse.json({ ...body, debugId }, { status, headers: { "x-debug-id": debugId } });
+  console.info("Quote creation started.", { debugId, contentLength: request.headers.get("content-length") });
+  try {
+    const session = await getCurrentSession();
+    if (!session) {
+      console.warn("Quote creation denied.", { debugId, status: 401 });
+      return reply({ ok: false, error: "Sua sessão expirou. Entre novamente para criar o orçamento." }, 401);
+    }
+    ({ tenantId, userId } = session);
+    phase = "billing";
+    const billingBlock = await requireWritableBilling(userId, tenantId);
+    if (billingBlock) {
+      console.warn("Quote creation blocked by billing.", { debugId, tenantId, status: billingBlock.status });
+      return billingBlock;
+    }
 
-  const body = await request.json().catch(() => null);
-  const parsed = quoteSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ ok: false, error: parsed.error.flatten() }, { status: 400 });
+    phase = "validation";
+    const body = await request.json().catch(() => null);
+    const parsed = quoteSchema.safeParse(body);
+    if (!parsed.success) {
+      const fields = parsed.error.issues.map(issue => issue.path.join("."));
+      console.warn("Quote creation validation failed.", { debugId, tenantId, fields });
+      return reply({ ok: false, error: "Confira os dados do orçamento e os arquivos das artes antes de continuar.", details: parsed.error.flatten(), fields }, 400);
+    }
+
+    if (!parsed.data.customerId && !parsed.data.customerName) {
+      console.warn("Quote creation validation failed.", { debugId, tenantId, fields: ["customerName"] });
+      return reply({ ok: false, error: "Selecione um cliente ou informe seu nome." }, 400);
+    }
+
+    if (!parsed.data.items?.length && (!parsed.data.productVariantId || !parsed.data.quantity)) {
+      console.warn("Quote creation validation failed.", { debugId, tenantId, fields: ["items"] });
+      return reply({ ok: false, error: "Inclua ao menos um produto e sua quantidade no orçamento." }, 400);
+    }
+
+    const items = parsed.data.items ?? [parsed.data];
+    itemCount = items.length;
+    artworkCount = items.filter(item => item.artworkFile).length;
+    phase = "transaction";
+    console.info("Quote creation validated.", { debugId, tenantId, userId, itemCount, artworkCount, artworkBytes: items.reduce((sum, item) => sum + (item.artworkFile?.fileSize ?? 0), 0) });
+    const quote = await createQuote(userId, tenantId, parsed.data);
+    quoteId = quote.id;
+    phase = "artwork_storage";
+    try {
+      if (artworkCount) {
+        const savedUserId = userId, savedTenantId = tenantId, savedQuoteId = quote.id;
+        after(async () => {
+          try { await persistQuoteArtworksToStorage(savedUserId, savedTenantId, savedQuoteId); }
+          catch (error) {
+            console.error("Quote created; artwork database fallback retained.", { debugId, tenantId: savedTenantId, quoteId: savedQuoteId, phase: "artwork_storage", message: error instanceof Error ? error.message : "Erro desconhecido" });
+          }
+        });
+      }
+    } catch (error) {
+      console.error("Quote artwork Storage scheduling failed; database fallback retained.", { debugId, tenantId, quoteId, phase, message: error instanceof Error ? error.message : "Erro desconhecido" });
+    }
+    console.info("Quote creation completed.", { debugId, tenantId, quoteId, itemCount, artworkCount, durationMs: Date.now() - started });
+    return reply({ ok: true, quote }, 201);
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? String(error.code) : undefined;
+    const invalidArtwork = code === "invalid_artwork";
+    console.error("Quote creation failed.", { debugId, tenantId, userId, quoteId, phase, itemCount, artworkCount, code, durationMs: Date.now() - started, message: error instanceof Error ? error.message : "Erro desconhecido", stack: error instanceof Error ? error.stack : undefined });
+    return reply({ ok: false, error: invalidArtwork && error instanceof Error ? error.message : "Não foi possível salvar o orçamento. Os itens foram mantidos na bandeja. Tente novamente; se persistir, informe a referência à equipe." }, invalidArtwork ? 400 : 500);
   }
-
-  if (!parsed.data.customerId && !parsed.data.customerName) {
-    return NextResponse.json(
-      { ok: false, error: "Select an existing customer or provide a new customer name." },
-      { status: 400 }
-    );
-  }
-
-  if (!parsed.data.items?.length && (!parsed.data.productVariantId || !parsed.data.quantity)) {
-    return NextResponse.json(
-      { ok: false, error: "Provide productVariantId and quantity or composite quote items." },
-      { status: 400 }
-    );
-  }
-
-  const quote = await createQuote(session.userId, session.tenantId, parsed.data);
-  await persistQuoteArtworksToStorage(session.userId, session.tenantId, quote.id);
-  return NextResponse.json({ ok: true, quote }, { status: 201 });
 }

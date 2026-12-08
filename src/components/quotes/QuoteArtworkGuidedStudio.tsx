@@ -1,14 +1,17 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { QuoteItemArtworkRow, QuoteItemRow } from "@/repositories/quotes";
 import {
   resolvePrintGeometry,
   resolvePrintMargins,
 } from "@/domain/artwork/geometry";
 import { ArtworkGuidedStudio } from "./ArtworkGuidedStudio";
+import { StoreProductMockup } from "@/components/commerce/StoreProductMockup";
 import type {
   ArtworkStudioAsset,
   ArtworkStudioStep,
+  ArtworkStudioCrop,
+  ArtworkPreviewCallbacks,
 } from "./artwork-studio-types";
 
 export function QuoteArtworkGuidedStudio({
@@ -79,6 +82,8 @@ export function QuoteArtworkGuidedStudio({
     <ArtworkGuidedStudio
       initialAsset={assetFor(artwork)}
       initialStep={initialStep}
+      renderFramingPreview={(asset, frame) => <QuoteProductPreview asset={asset} item={item} frame={frame} />}
+      renderProductPreview={(asset, callbacks) => <QuoteProductPreview asset={asset} item={item} callbacks={callbacks} />}
       onClose={onClose}
       onRetouch={async (asset, file) => {
         const data = await post(base, {
@@ -115,4 +120,27 @@ export function QuoteArtworkGuidedStudio({
       }}
     />
   );
+}
+
+function QuoteProductPreview({ asset, item, frame, callbacks }: {
+  asset: ArtworkStudioAsset;
+  item: QuoteItemRow;
+  frame?: ArtworkStudioCrop;
+  callbacks?: ArtworkPreviewCallbacks;
+}) {
+  const ready = useRef(new Set<string>());
+  const sourceUrl = frame ? asset.sourceUrl : asset.preparedUrl || asset.sourceUrl;
+  useEffect(() => { ready.current.clear(); }, [sourceUrl, frame]);
+  if (!asset.geometry) return null;
+  return <section aria-label="Simulação do produto final" className="min-w-0 space-y-2">
+    <div className="grid min-w-0 grid-cols-2 gap-2 sm:gap-3">
+      {(["front", "back"] as const).map(side => <StoreProductMockup key={side}
+        name={item.description} sourceUrl={sourceUrl} geometry={asset.geometry!} margins={asset.margins}
+        model={item.product_mockup ?? undefined} frame={frame} fixedSide={side} compact expandable
+        onRenderReady={() => { ready.current.add(side); if (ready.current.size === 2) callbacks?.onReady(); }}
+        onRenderError={message => { ready.current.delete(side); callbacks?.onError(message); }}
+      />)}
+    </div>
+    <p className="text-xs leading-5 text-zinc-400">Simulação meramente ilustrativa. Cores, acabamento e fecho podem variar. O fundo deve continuar até o corte; textos e detalhes importantes devem ficar na área de segurança.</p>
+  </section>;
 }
