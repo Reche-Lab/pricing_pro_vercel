@@ -49,6 +49,12 @@ describe("quote shipping update errors", () => {
     expect(mocks.update).toHaveBeenCalledWith("user", "tenant", quoteId, 30);
     expect(await response.json()).toMatchObject({ ok: true, quote: { shipping_total: "30.00", grand_total: "180.00" } });
   });
+  it("passes the manual edit reason and expected old value to the locked update", async () => {
+    mocks.update.mockResolvedValue({ id: quoteId, shipping_total: "45.50", grand_total: "195.50" });
+    const response = await PATCH(new Request(`https://app.test/api/quotes/${quoteId}`, { method: "PATCH", body: JSON.stringify({ shippingTotal: 45.5, expectedShippingTotal: 30, reason: "Frete negociado" }) }), { params: Promise.resolve({ quoteId }) });
+    expect(response.status).toBe(200);
+    expect(mocks.update).toHaveBeenCalledWith("user", "tenant", quoteId, 45.5, { expectedShippingTotal: 30, reason: "Frete negociado" });
+  });
   it("does not attempt a write for unauthenticated or billing-blocked requests", async () => {
     mocks.session.mockResolvedValueOnce(null);
     expect((await call()).status).toBe(401);

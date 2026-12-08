@@ -33,6 +33,7 @@ import { DeliveryTimeline } from "@/components/shipping/DeliveryTimeline";
 import { transportDaysFromQuote } from "@/domain/shipping/production-lead-time";
 import { QuotePackagingSummary } from "@/components/quotes/QuotePackagingSummary";
 import { getQuotePackagingSummary } from "@/services/quotes/packaging";
+import { QuoteManualShippingAction } from "@/components/quotes/QuoteManualShippingAction";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 type QuoteDetailResult = NonNullable<Awaited<ReturnType<typeof getQuoteDetail>>>;
@@ -139,7 +140,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ qu
             </div>
             <dl className="grid gap-2 text-sm">
               <Detail label="Subtotal" value={brl.format(Number(detail.quote.subtotal))} />
-              <Detail label="Frete" value={brl.format(Number(detail.quote.shipping_total))} />
+              <QuoteManualShippingAction quote={{ id: detail.quote.id, status: detail.quote.status, shipping_total: detail.quote.shipping_total, grand_total: detail.quote.grand_total, external_olist_order_id: detail.quote.external_olist_order_id, external_olist_invoice_id: detail.quote.external_olist_invoice_id, public_accepted_at: detail.quote.public_accepted_at, edit_reopened_at: detail.quote.edit_reopened_at, edit_relocked_at: detail.quote.edit_relocked_at }} />
               <Detail label={quoteDiscountLabel(detail.quote.discount_type, Number(detail.quote.discount_value ?? detail.quote.discount_total), Number(detail.quote.discount_total))} value={brl.format(Number(detail.quote.discount_total))} />
               {detail.quote.discount_reason ? <Detail label="Motivo" value={detail.quote.discount_reason} /> : null}
               <Detail label="Margem" value={`${Number(detail.quote.margin_percent).toFixed(1)}%`} />

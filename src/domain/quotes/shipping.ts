@@ -22,3 +22,9 @@ export class QuoteShippingError extends Error {
 export function pickupNotes(notes: string | null) {
   return [...(notes ?? "").split("\n").filter(line => !/^(?:CEP (?:origem|destino):|Endere[cç]o destino:|Servi[cç]o de frete:|Frete inclu[ií]do:|Entrega: Retirada no local)/i.test(line.trim())), "Entrega: Retirada no local (sem cobrança de frete)."].filter(Boolean).join("\n");
 }
+
+export function quoteShippingAmountNotes(notes: string | null, amount: number) {
+  const lines = (notes ?? "").split("\n").filter(line => !/^Frete inclu[ií]do:/i.test(line.trim())
+    && !(amount > 0 && /^Entrega: Retirada no local/i.test(line.trim())));
+  return [...lines, `Frete incluído: ${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(amount)}`].filter(Boolean).join("\n");
+}

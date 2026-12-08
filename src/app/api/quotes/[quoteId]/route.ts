@@ -7,7 +7,9 @@ import { QuoteShippingError } from "@/domain/quotes/shipping";
 import { requireWritableBilling } from "@/lib/billing/guard";
 
 const patchSchema = z.object({
-  shippingTotal: z.number().min(0).max(100000)
+  shippingTotal: z.number().min(0).max(100000),
+  expectedShippingTotal: z.number().min(0).max(100000).optional(),
+  reason: z.string().trim().min(3).max(500).optional()
 });
 
 export async function PATCH(request: Request, context: { params: Promise<{ quoteId: string }> }) {
@@ -25,7 +27,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ quote
   if (!parsed.success) return NextResponse.json({ ok: false, error: parsed.error.flatten() }, { status: 400 });
 
   let quote;
-  try { quote = await updateQuoteShippingTotal(session.userId, session.tenantId, quoteId, parsed.data.shippingTotal); }
+  try {
+    quote = parsed.data.expectedShippingTotal !== undefined || parsed.data.reason
+      ? await updateQuoteShippingTotal(session.userId, session.tenantId, quoteId, parsed.data.shippingTotal, { expectedShippingTotal: parsed.data.expectedShippingTotal, reason: parsed.data.reason })
+      : await updateQuoteShippingTotal(session.userId, session.tenantId, quoteId, parsed.data.shippingTotal);
+  }
   catch (error) {
     const databaseError = error && typeof error === "object" ? error as { code?: string; column?: string } : undefined;
     const migrationRequired = databaseError?.code === "42703" && (

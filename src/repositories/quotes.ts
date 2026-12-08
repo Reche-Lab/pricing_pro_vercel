@@ -10,7 +10,7 @@ import {
 import { canTransitionQuoteStatus, createQuoteCalculationSnapshot, isQuoteAdministrativeEditingOpen } from "@/domain/quotes/quotes";
 import { calculateQuoteDiscount, type QuoteDiscountType } from "@/domain/quotes/discount";
 import { validateQuoteItemEdit } from "@/domain/quotes/item-edit";
-import { quoteShippingEditBlock, QuoteShippingError } from "@/domain/quotes/shipping";
+import { quoteShippingAmountNotes, quoteShippingEditBlock, QuoteShippingError } from "@/domain/quotes/shipping";
 import {
   hashPublicQuoteOtp,
   maskPublicEmail,
@@ -1377,32 +1377,43 @@ export async function updateQuoteShippingTotal(
   userId: string,
   tenantId: string,
   quoteId: string,
-  shippingTotal: number
+  shippingTotal: number,
+  options: { expectedShippingTotal?: number; reason?: string } = {}
 ) {
   return withTenantContext(userId, tenantId, async (client) => {
-    const amount = clampNumber(shippingTotal, 0, 100000, 0);
+    const amount = roundMoney(clampNumber(shippingTotal, 0, 100000, 0));
     const previous = await client.query<QuoteDetail>("select * from quotes where tenant_id = $1 and id = $2 for update", [tenantId, quoteId]);
     if (!previous.rows[0]) return null;
     const blocked = quoteShippingEditBlock(previous.rows[0]);
     if (blocked) throw new QuoteShippingError(blocked);
+    if (options.expectedShippingTotal !== undefined && Math.abs(Number(previous.rows[0].shipping_total) - options.expectedShippingTotal) >= .005) {
+      throw new QuoteShippingError("O frete mudou desde que você abriu o orçamento. Atualize a página antes de salvar.");
+    }
     const result = await client.query<{ id: string; shipping_total: string; grand_total: string }>(
       `
         update quotes
         set shipping_total = $3::numeric,
             grand_total = subtotal + $3::numeric - discount_total,
             delivery_method = case when $3::numeric > 0 then 'delivery' else delivery_method end,
+            notes = $4::text,
             shipping_olist_sync_pending = case when shipping_total <> $3::numeric and external_olist_order_id is not null then true else shipping_olist_sync_pending end,
             updated_at = now()
         where tenant_id = $1 and id = $2
         returning id, shipping_total::text, grand_total::text
       `,
-      [tenantId, quoteId, amount]
+      [tenantId, quoteId, amount, quoteShippingAmountNotes(previous.rows[0].notes, amount)]
     );
 
     const quote = result.rows[0];
     if (!quote) return null;
 
     await rebalanceQuotePaymentInstallments(client, tenantId, quoteId, Number(quote.grand_total));
+    if (Math.abs(Number(previous.rows[0].shipping_total) - amount) >= .005) {
+      await client.query(`insert into quote_edit_logs (tenant_id, quote_id, edited_by, reason, before_snapshot, after_snapshot)
+        values ($1, $2, $3, $4, $5, $6)`, [tenantId, quoteId, userId, options.reason ?? "Frete atualizado no orçamento.",
+        JSON.stringify({ quote: { shippingTotal: Number(previous.rows[0].shipping_total), grandTotal: Number(previous.rows[0].grand_total) } }),
+        JSON.stringify({ quote: { shippingTotal: amount, grandTotal: Number(quote.grand_total) } })]);
+    }
 
     await client.query(
       `
