@@ -17,7 +17,8 @@ import {
   UserRoundPen,
   X
 } from "lucide-react";
-import type { ShipmentRow } from "@/repositories/shipments";
+import type { ShipmentPackagingSnapshot, ShipmentRow } from "@/repositories/shipments";
+import { QuotePackagingSummary } from "./QuotePackagingSummary";
 import { EditableNumberInput } from "@/components/ui/EditableNumberInput";
 import { melhorEnvioAwareFetch } from "@/lib/melhor-envio/browser-request";
 import { DeliveryTimeline } from "@/components/shipping/DeliveryTimeline";
@@ -69,6 +70,7 @@ export function MelhorEnvioQuoteLabelActions({
   const [localShipments, setLocalShipments] = useState<ShipmentRow[]>(initialShipments);
   const [selectedShipmentId, setSelectedShipmentId] = useState(initialShipments[0]?.id ?? "");
   const [quoteOptions, setQuoteOptions] = useState<QuoteOption[]>([]);
+  const [quotedPackaging, setQuotedPackaging] = useState<ShipmentPackagingSnapshot | null>(null);
   const [selectedServiceCode, setSelectedServiceCode] = useState("");
   const [manualShippingAmount, setManualShippingAmount] = useState(initialShipments[0] ? Number(initialShipments[0].shipping_amount) : quoteShippingTotal);
   const [loading, setLoading] = useState("");
@@ -125,6 +127,7 @@ export function MelhorEnvioQuoteLabelActions({
     }
 
     const options = Array.isArray(data.options) ? data.options as QuoteOption[] : [];
+    setQuotedPackaging(data.packaging ?? null);
     setQuoteOptions(options);
     setSelectedServiceCode(options[0]?.code ?? "");
     setManualShippingAmount(options[0]?.price ?? quoteShippingTotal);
@@ -163,6 +166,7 @@ export function MelhorEnvioQuoteLabelActions({
     }
 
     await refreshShipments(data.shipment.id);
+    setQuotedPackaging(null);
     setResult({
       tone: "success",
       title: "Serviço vinculado",
@@ -356,6 +360,7 @@ export function MelhorEnvioQuoteLabelActions({
           </>
         ) : null}
         {pickupAction}
+        {selectedShipment?.packaging_snapshot || quotedPackaging ? <QuotePackagingSummary packaging={quotedPackaging ?? selectedShipment?.packaging_snapshot} estimated={Boolean(quotedPackaging)} /> : null}
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-5">

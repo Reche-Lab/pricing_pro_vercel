@@ -31,6 +31,8 @@ import { getSessionProfile, listTenantMembers, userHasPermission } from "@/repos
 import { getTenantShippingProfile } from "@/repositories/tenant-settings";
 import { DeliveryTimeline } from "@/components/shipping/DeliveryTimeline";
 import { transportDaysFromQuote } from "@/domain/shipping/production-lead-time";
+import { QuotePackagingSummary } from "@/components/quotes/QuotePackagingSummary";
+import { getQuotePackagingSummary } from "@/services/quotes/packaging";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 type QuoteDetailResult = NonNullable<Awaited<ReturnType<typeof getQuoteDetail>>>;
@@ -60,6 +62,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ qu
 
   if (!profile) redirect("/login");
   if (!detail) notFound();
+  const packagingSummary = await getQuotePackagingSummary(session.userId, session.tenantId, quoteId, detail.items, shipments);
   const canDeleteQuotes = profile.role === "owner" || canDeleteQuotesByPermission;
   const canReopenQuotes = profile.role === "owner" || canReopenQuotesByPermission;
   const accepted = Boolean(detail.quote.public_accepted_at || detail.quote.status === "accepted");
@@ -142,6 +145,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ qu
               <Detail label="Margem" value={`${Number(detail.quote.margin_percent).toFixed(1)}%`} />
               <Detail label="Validade" value={formatDate(detail.quote.valid_until)} />
             </dl>
+            <QuotePackagingSummary {...packagingSummary} />
             <QuotePickupAction quote={detail.quote} />
             <DeliveryTimeline quantity={detail.items.reduce((sum, item) => sum + item.quantity, 0)} settings={tenant?.production_settings} pickup={detail.quote.delivery_method === "pickup"} transportDays={transportDaysFromQuote(shipments[0]?.selected_quote)}/>
           </div>
@@ -251,6 +255,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ qu
                       {shipment.service_name ?? shipment.service_code ?? "Servico nao informado"} -{" "}
                       {brl.format(Number(shipment.shipping_amount))}
                     </p>
+                    {shipment.packaging_snapshot ? <QuotePackagingSummary packaging={shipment.packaging_snapshot} /> : null}
                     {shipment.tracking_code ? <p className="text-zinc-500">Rastreio: {shipment.tracking_code}</p> : null}
                   </div>
                 ))
