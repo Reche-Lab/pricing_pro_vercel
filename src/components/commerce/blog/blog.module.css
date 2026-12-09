@@ -105,7 +105,8 @@
 .nextStep > div:last-child { display: grid; gap: 10px; }
 .nextStep a { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 15px; }
 .nextStep a > svg { flex-shrink: 0; margin-left: auto; color: var(--blog-accent); }
-.nextStep img { width: 48px; height: 48px; object-fit: contain; background: var(--soft); border-radius: 5px; }
+.nextStep a > span { min-width: 0; overflow-wrap: anywhere; }
+.nextStep img { width: 48px; height: 48px; flex-shrink: 0; object-fit: contain; background: var(--soft); border-radius: 5px; }
 .progress { position: fixed; top: 0; left: 0; width: 100%; height: 3px; border: 0; z-index: 60; appearance: none; background: transparent; pointer-events: none; }
 .progress::-webkit-progress-bar { background: transparent; }
 .progress::-webkit-progress-value { background: var(--blog-accent); }

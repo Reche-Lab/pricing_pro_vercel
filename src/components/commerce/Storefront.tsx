@@ -72,6 +72,8 @@ import { findCommerceProduct } from "@/domain/commerce/product-urls";
 import { commerceCategoryPath, commerceCategoryLinkLabel, commerceProductHeading, storeCategoryContent, storeHomeContent } from "@/domain/commerce/store-content";
 import { groundShopBotton } from "@/domain/commerce/ground-shop-bottons";
 import { GroundShopBottonsGuide } from "./GroundShopBottonsGuide";
+import { groundShopMagnet } from "@/domain/commerce/ground-shop-magnets";
+import { GroundShopMagnetsGuide } from "./GroundShopMagnetsGuide";
 import { quantitySelection } from "@/domain/commerce/quantity-pricing";
 import { StoreQuantityPricing, StoreProductQuestions } from "./StoreQuantityPricing";
 import { StoreQuoteOverview } from "./StoreQuoteOverview";
@@ -631,7 +633,7 @@ function Catalog({
     <>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-4">
         <h1 className={`${styles.title} !mb-0`}>{title}</h1>
-        <p className={styles.muted}>{filtered.length} produtos</p>
+        <p className={styles.muted}>{filtered.length} {filtered.length === 1 ? "produto" : "produtos"}</p>
       </div>
       <p className={`${styles.muted} mb-5 max-w-3xl leading-6`}>{description}</p>
       <nav className="mb-5 flex flex-wrap gap-x-4 gap-y-2 text-sm" aria-label="Explorar categorias"><Link href={`${base}/catalogo`}>Todos os produtos</Link>{categories.map(name => <Link key={name} href={commerceCategoryPath(base, name)} className="underline underline-offset-4" aria-current={name === fixedCategory ? "page" : undefined}>{commerceCategoryLinkLabel(slug, name)}</Link>)}</nav>
@@ -686,7 +688,7 @@ function Catalog({
           Mostrar mais produtos
         </button>
       ) : null}
-      {fixedCategory && !query ? <GroundShopBottonsGuide slug={slug} category={fixedCategory} products={products} settings={settings} base={base} preview={preview} blogEnabled={blogEnabled} blogArticles={blogArticles}/> : null}
+      {fixedCategory && !query ? <><GroundShopBottonsGuide slug={slug} category={fixedCategory} products={products} settings={settings} base={base} preview={preview} blogEnabled={blogEnabled} blogArticles={blogArticles}/><GroundShopMagnetsGuide slug={slug} category={fixedCategory} products={products} settings={settings} base={base} preview={preview} blogEnabled={blogEnabled} blogArticles={blogArticles}/></> : null}
     </>
   );
 }
@@ -719,6 +721,7 @@ function ProductDetail({
 }) {
   const analytics = useStoreAnalytics(), viewedProduct = useRef(""), internallyViewedProduct = useRef("");
   const botton = groundShopBotton(slug, product);
+  const magnet = groundShopMagnet(slug, product);
   const [nfcChoice, setNfcChoice] = useState<NfcChoice>({ mode: "home" });
   const [nfcPending, setNfcPending] = useState(false), [nfcReset, setNfcReset] = useState(0);
   const nfcUnavailable = Boolean(product.nfcEnabled && !settings.nfcEnabled);
@@ -880,12 +883,13 @@ function ProductDetail({
           media={product.media}
         />
         <section className="min-w-0">
-          <p className="mb-3 text-sm text-zinc-500">{botton ? <Link href={commerceCategoryPath(base, product.category)} className="underline underline-offset-4">Bottons personalizados</Link> : product.category}</p>
+          <p className="mb-3 text-sm text-zinc-500">{(botton || magnet) && product.category ? <Link href={commerceCategoryPath(base, product.category)} className="underline underline-offset-4">{storeCategoryContent(slug, product.category).heading}</Link> : product.category}</p>
           <h1 className={styles.title}>{commerceProductHeading(product, slug)}</h1>
           <p className="whitespace-pre-wrap text-zinc-600">
             {product.description}
           </p>
           {botton ? <p className="mt-3 leading-7" style={{ color: "var(--muted)" }}>{botton.description}</p> : null}
+          {magnet ? <p className="mt-3 leading-7" style={{ color: "var(--muted)" }}>{magnet.description}</p> : null}
           {product.merchant?.enabled ? <p className="mt-2 text-xs text-zinc-500">Disponível para compra · produção e entrega conforme os prazos do pedido.</p> : null}
           <StoreQuantityPricing product={product} disabled={adding || artworkBusy} onSelect={value => { changePricing(String(value), "1", "quantity_table"); quantityInput.current?.focus({ preventScroll: true }); quantityInput.current?.scrollIntoView?.({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); }}/>
           <div className={`${styles.form} mt-7 sm:grid-cols-2`}>

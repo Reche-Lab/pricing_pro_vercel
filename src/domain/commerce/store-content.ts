@@ -1,11 +1,14 @@
 import type { StoreSettings } from "./schemas";
 import { groundShopBotton } from "./ground-shop-bottons";
+import { groundShopMagnet } from "./ground-shop-magnets";
 
 export const commerceCategoryPath = (base: string, category: string) => `${base}/categoria/${encodeURIComponent(category)}`;
 export const commerceCategoryNames = (products: readonly { category?: string }[]) => [...new Set(products.map(product => product.category).filter((name): name is string => Boolean(name?.trim())))];
 export function commerceProductHeading(product: { name: string; personalized: boolean; slug?: string }, slug?: string) {
   const botton = groundShopBotton(slug, product);
   if (botton) return `Botton personalizado ${botton.size}`;
+  const magnet = groundShopMagnet(slug, product);
+  if (magnet) return magnet.heading;
   return product.personalized && !/personalizad[oa]s?/i.test(product.name) ? `${product.name} personalizado` : product.name;
 }
 export function storeHomeContent(slug: string, settings: StoreSettings) {
@@ -18,16 +21,16 @@ export function storeHomeContent(slug: string, settings: StoreSettings) {
   };
 }
 export function storeCategoryContent(slug: string, category: string) {
-  const key = category.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const key = category.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   const groundShop = slug === "ground-shop";
   const known: Record<string, [string, string]> = {
-    botton: ["Bottons personalizados", "Bottons personalizados para empresas, eventos e campanhas. Compare os tamanhos disponíveis, distribua sua quantidade por arte e confira os descontos progressivos. Também conhecidos como botons ou broches personalizados."],
+    botton: ["Bottons personalizados", "Sua loja de bottons personalizados para empresas, eventos e campanhas. Compare os tamanhos disponíveis, distribua sua quantidade por arte e confira os descontos progressivos. Também conhecidos como botons ou broches personalizados."],
     chaveiro: ["Chaveiros personalizados", "Chaveiros personalizados para brindes corporativos, eventos e lembranças. Confira os modelos disponíveis, inclusive as opções de uma ou duas faces, e escolha como preparar sua arte."],
     espelho: ["Espelhos personalizados", "Espelhos de bolso personalizados para casamentos, eventos e ações de marca. Compare as quantidades, envie sua arte e confira as opções de preparação antes de comprar."],
-    ima: ["Ímãs personalizados", "Ímãs personalizados para lembranças, campanhas e divulgação de marcas. Escolha a quantidade e a arte de cada grupo e consulte as condições do produto."],
+    ima: ["Ímãs de geladeira personalizados", "Ímãs de geladeira personalizados com foto, logo ou ilustração para lembranças, campanhas e brindes de empresas. Confira os modelos disponíveis, compare quantidades e envie sua arte ou solicite um orçamento antes de comprar."],
     abridor: ["Abridores de garrafa personalizados", "Abridores de garrafa personalizados para presentes, eventos e brindes de marca. Confira as opções do catálogo, personalize sua arte e compare os descontos por quantidade."],
   };
-  const aliases: Record<string, string> = { bottons: "botton", botons: "botton", chaveiros: "chaveiro", espelhos: "espelho", imas: "ima", abridores: "abridor" };
+  const aliases: Record<string, string> = { bottons: "botton", botons: "botton", chaveiros: "chaveiro", espelhos: "espelho", imas: "ima", "ima de geladeira": "ima", "imas de geladeira": "ima", abridores: "abridor" };
   const copy = groundShop ? known[aliases[key] ?? key] : undefined;
   const bottons = groundShop && (aliases[key] ?? key) === "botton";
   return {

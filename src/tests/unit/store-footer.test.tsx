@@ -12,11 +12,13 @@ beforeEach(() => vi.stubGlobal("matchMedia", vi.fn(query => ({ matches: query.in
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("store footer", () => {
   it("links the Ground Shop botton category without changing other tenants", () => {
-    const catalog = [{ ...products[0], category: "Botton" }];
+    const catalog = [{ ...products[0], category: "Botton" }, { ...products[1], category: "Imã" }];
     const { rerender } = render(<StoreFooter settings={settings} products={catalog} base="" storeSlug="ground-shop"/>);
     expect(screen.getByRole("link", { name: "Bottons personalizados" })).toHaveAttribute("href", "/categoria/Botton");
+    expect(screen.getByRole("link", { name: "Ímãs de geladeira personalizados" })).toHaveAttribute("href", "/categoria/Im%C3%A3");
     rerender(<StoreFooter settings={settings} products={catalog} base="/loja/another" storeSlug="another"/>);
     expect(screen.queryByRole("link", { name: "Bottons personalizados" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ímãs de geladeira personalizados" })).not.toBeInTheDocument();
   });
   it("uses tenant branding, real catalog images and eligible creation links", () => {
     render(<StoreFooter settings={settings} products={products} base="/loja/tenant-a" libraryEnabled institutionalLinks={links}/>);

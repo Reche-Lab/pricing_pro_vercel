@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { commerceProductPath } from "@/domain/commerce/product-urls";
 import { commerceCategoryPath, commerceCategoryLinkLabel } from "@/domain/commerce/store-content";
+import { groundShopMagnetCategory } from "@/domain/commerce/ground-shop-magnets";
 import { activeCommerceReturnPolicy } from "@/domain/commerce/return-policy";
 import { ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, CreditCard, FileText, Mail, MapPin, MessageCircle, Paintbrush, Phone } from "lucide-react";
 import type { StoreSettings } from "@/domain/commerce/schemas";
@@ -61,6 +62,7 @@ export function StoreFooter({ settings, products, base, storeSlug, preview = fal
     { href: `${base}/catalogo`, label: "Todos os produtos" },
     ...(settings.nfcEnabled && !preview ? [{ href: `${base}/nfc`, label: "Meu NFC" }] : []),
     ...[...new Set(products.map(product => product.category))].filter(category => commerceCategoryLinkLabel(storeSlug, category) === "Bottons personalizados").map(category => ({ href: commerceCategoryPath(base, category), label: "Bottons personalizados" })),
+    ...[...new Set(products.map(product => product.category))].filter(category => groundShopMagnetCategory(storeSlug, category)).map(category => ({ href: commerceCategoryPath(base, category), label: "Ímãs de geladeira personalizados" })),
     ...(blogEnabled ? [{ href: `${base}/blog`, label: blogTitle }] : []),
     ...(libraryEnabled ? [{ href: `${base}/campanhas`, label: "Campanhas" }, { href: `${base}/artes`, label: "Artes prontas" }] : []),
     ...(!preview ? [{ href: `${base}/pedidos`, label: "Acompanhar pedido" }, { href: `${base}/orcamentos`, label: "Meus orçamentos" }] : []),

@@ -344,6 +344,50 @@ devem continuar 404, e uma URL corretamente redirecionada pode continuar excluí
 do índice como “Página com redirecionamento”. Não remover essas URLs pelo painel
 para tentar acelerar a transferência de sinais.
 
+### Categorias comerciais: bottons e ímãs de geladeira
+
+A etapa seguinte mantém `/categoria/Botton`, `/categoria/Im%C3%A3` e todos os
+slugs de produtos. Os títulos e textos comerciais são aplicados somente à Ground
+Shop. Nomes internos, SKU, preços, curva e cálculos não são alterados.
+
+- Bottons: o guia compara apenas os tamanhos publicados. As descrições dos
+  produtos apresentam também o diâmetro nominal em milímetros, sem confundi-lo
+  com as medidas configuradas de segurança, sangria e corte.
+- Ímãs: categoria com título “Ímãs de geladeira personalizados” e guia abaixo da
+  grade de produtos. As dúvidas de personalização, orçamento e recebimento ficam
+  recolhidas. O conteúdo oferece somente o ímã redondo de 5,5 cm enquanto esse
+  modelo estiver publicado; não inventa um modelo de 3,5 cm.
+- Produto: o título “Ímã de geladeira personalizado redondo 5,5 cm” aparece no
+  H1, metadados, dados estruturados e feed. A descrição cadastrada no painel é
+  preservada e complementada pelo texto do modelo. Não há alegações novas sobre
+  materiais, resistência, prazo fixo, estoque ou avaliações.
+- Navegação: o produto volta à sua categoria, e o rodapé inclui um link para a
+  categoria de ímãs existente. Artigos relevantes apontam para as categorias e
+  até seis produtos da Ground Shop, incluindo os quatro tamanhos de botton, sem
+  cortar o quarto da lista. Outros tenants mantêm suas recomendações anteriores.
+- Rastreamento: conteúdo e links são entregues no HTML inicial, sem login nem
+  dependência de requisições de carrinho. Preview conserva seus caminhos privados;
+  os guias só vinculam artigos publicados e habilitados.
+
+O feed `/produtos.xml` continua **opt-in por produto**, sem publicar mercadorias
+automaticamente. Preço e quantidade informados correspondem à compra mínima
+real; o benefício por aprovação de arte continua separado. A configuração e a
+aprovação da conta no Merchant Center precisam ser conferidas no Google.
+
+Depois do deploy, inspecionar no Search Console as duas categorias e os produtos
+atuais. Acompanhar consultas comerciais por página, com períodos recentes
+separados dos dados anteriores à migração de novembro de 2026. Não interpretar a
+posição média agregada de três meses como posição atual de cada produto. Estas
+mudanças melhoram o conteúdo e a navegação; não garantem posição nem prazo de
+indexação. Não há migration, credencial ou biblioteca nova.
+
+Prévia isolada com produtos e valores fictícios, sem banco ou checkout real:
+
+```bash
+node scripts/commerce-seo-browser.mjs --commercial-only
+node scripts/commerce-seo-browser.mjs --serve
+```
+
 ## Escopo desta entrega
 
 O e-commerce é um módulo separado dos orçamentos administrativos. Não publica

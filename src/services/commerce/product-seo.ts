@@ -6,15 +6,17 @@ import { commerceStoreUrl } from "@/domain/commerce/domains";
 import { commerceSiteOrigin, storePageMetadata } from "./store-seo";
 import { quantityPriceDescription, quantitySelection, publicPriceMoney } from "@/domain/commerce/quantity-pricing";
 import { commerceMerchantSchema } from "@/domain/commerce/merchant";
-import { commerceProductHeading } from "@/domain/commerce/store-content";
+import { commerceCategoryPath, commerceProductHeading, storeCategoryContent } from "@/domain/commerce/store-content";
 import { groundShopBotton } from "@/domain/commerce/ground-shop-bottons";
+import { groundShopMagnet } from "@/domain/commerce/ground-shop-magnets";
 import { commerceReturnPolicyStructuredData } from "@/domain/commerce/return-policy";
 
 type Product = ReturnType<typeof publicCommerceProduct>;
 function productSeo(slug: string, product: Product, settings: StoreSettings, origin: string) {
   const base = commerceStoreUrl(slug, origin), url = commerceProductPath(base, product);
   const botton = groundShopBotton(slug, product);
-  const description = [botton ? `${commerceProductHeading(product, slug)}.` : undefined, quantityPriceDescription(product), botton?.description, product.description.trim() || `${product.name} na ${settings.name}.`].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 500);
+  const magnet = groundShopMagnet(slug, product);
+  const description = [botton ? `${commerceProductHeading(product, slug)}.` : magnet?.description, quantityPriceDescription(product), botton?.description, product.description.trim() || `${product.name} na ${settings.name}.`].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 500);
   const images = [product.imageUrl, ...(product.media ?? []).filter(media => media.kind === "image").map(media => media.url)]
     .filter(Boolean).map(image => new URL(image, `${base}/`).href);
   return { base, url, description, images: [...new Set(images)] };
@@ -40,6 +42,7 @@ export function storeProductStructuredData(slug: string, product: Product, setti
   const merchant = commerceMerchantSchema.safeParse(product.merchant);
   const configured = merchant.success && merchant.data.enabled ? merchant.data : undefined;
   const returnPolicy = commerceReturnPolicyStructuredData(settings.returnPolicy, base);
+  const hasCategory = Boolean(product.category && (groundShopBotton(slug, product) || groundShopMagnet(slug, product)));
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -61,8 +64,8 @@ export function storeProductStructuredData(slug: string, product: Product, setti
       { "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: [
         { "@type": "ListItem", position: 1, name: settings.name, item: base },
         { "@type": "ListItem", position: 2, name: "Produtos", item: `${base}/catalogo` },
-        ...(groundShopBotton(slug, product) && product.category ? [{ "@type": "ListItem", position: 3, name: "Bottons personalizados", item: `${base}/categoria/${encodeURIComponent(product.category)}` }] : []),
-        { "@type": "ListItem", position: groundShopBotton(slug, product) && product.category ? 4 : 3, name: groundShopBotton(slug, product) ? commerceProductHeading(product, slug) : product.name, item: url },
+        ...(hasCategory ? [{ "@type": "ListItem", position: 3, name: storeCategoryContent(slug, product.category).heading, item: commerceCategoryPath(base, product.category) }] : []),
+        { "@type": "ListItem", position: hasCategory ? 4 : 3, name: hasCategory ? commerceProductHeading(product, slug) : product.name, item: url },
       ] },
     ] as const,
   };

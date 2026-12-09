@@ -8,16 +8,17 @@ import postcss from "postcss";
 import tailwind from "tailwindcss";
 
 const root = process.cwd();
-const models = [["Botton", "2,5", "botton-2-5-cm"], ["Botton", "3,5", "botton-3-5-cm"], ["Botton", "4,5", "botton-4-5-cm"], ["Botton", "5,5", "botton-5-5-cm"], ["Espelho", "5,5", "espelho"], ["Chaveiro", "3,5", "chaveiro"]];
+const commercialOnly = process.argv.includes("--commercial-only");
+const models = [["Botton", "2,5", "botton-2-5-cm"], ["Botton", "3,5", "botton-3-5-cm"], ["Botton", "4,5", "botton-4-5-cm"], ["Botton", "5,5", "botton-5-5-cm"], ["Espelho", "5,5", "espelho"], ["Chaveiro", "3,5", "chaveiro"], ["Imã", "5,5", "ima-5-5cm-redondo"]];
 const rows = [1, 10, 100, 1000].map(quantity => ({ quantity, unitCents: quantity < 10 ? 500 : quantity < 100 ? 400 : quantity < 1000 ? 300 : 200, totalCents: quantity * (quantity < 10 ? 500 : quantity < 100 ? 400 : quantity < 1000 ? 300 : 200), savingsCents: quantity * (quantity < 10 ? 0 : quantity < 100 ? 100 : quantity < 1000 ? 200 : 300), discountPercent: quantity < 10 ? 0 : quantity < 100 ? 20 : quantity < 1000 ? 40 : 60 }));
 const products = models.map(([category, size, slug], index) => ({
   id: `00000000-0000-4000-8000-00000000000${index + 1}`, slug, category, name: `${category} - ${size} cm`, description: "Produto personalizado.",
-  imageUrl: `/mockups/${category === "Espelho" ? "espelho-redondo-v1" : "botton-25mm-v1"}/base-verso.png`, personalized: true, unitCents: 500, minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, geometry: null, margins: { bleedMm: 2, safeMarginMm: 2 },
+  imageUrl: `/mockups/${category === "Espelho" ? "espelho-redondo-v1" : category === "Imã" ? "ima-redondo-v1" : "botton-25mm-v1"}/base-verso.png`, personalized: true, unitCents: 500, minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, geometry: null, margins: { bleedMm: 2, safeMarginMm: 2 },
   offer: { originalUnitCents: 500, minimumUnitCents: 200, maxDiscountPercent: 60, discountQuantity: 1000 },
   quantityPricing: { originalUnitCents: 500, mode: "step", minimumPurchase: rows[0], bestPrice: rows.at(-1), rows },
 }));
 const settings = { name: "Ground Shop", description: "Personalizados", logoUrl: "", bannerUrl: "", accent: "#047857", experience: { style: "studio", motion: false }, contactEmail: "loja@example.test", contactPhone: "", pickupEnabled: false, carrierEnabled: true, deliveryEnabled: false, deliveryCents: 0, terms: "" };
-const bundle = await build({ stdin: { loader: "tsx", resolveDir: root, contents: `import React from'react';import{createRoot}from'react-dom/client';import{Storefront}from'./src/components/commerce/Storefront';const query=new URLSearchParams(location.search);localStorage.setItem('commerce-theme:ground-shop',query.get('theme')||'light');createRoot(document.getElementById('root')).render(<Storefront slug="ground-shop" basePath="" products={${JSON.stringify(products)}} settings={${JSON.stringify(settings)}} path={location.pathname.startsWith('/produto/')?location.pathname.slice(1).split('/'):query.has('category')?['categoria','Botton']:[]} paused={false}/>);` },
+const bundle = await build({ stdin: { loader: "tsx", resolveDir: root, contents: `import React from'react';import{createRoot}from'react-dom/client';import{Storefront}from'./src/components/commerce/Storefront';import{StoreBlog}from'./src/components/commerce/blog/StoreBlog';import{groundShopArticles}from'./src/content/ground-shop-blog';import{blogCard}from'./src/domain/commerce/blog';const query=new URLSearchParams(location.search),products=${JSON.stringify(products)};const path=location.pathname.startsWith('/produto/')||location.pathname.startsWith('/blog/')?location.pathname.slice(1).split('/'):query.has('category')?['categoria',query.get('category')==='magnet'?'Imã':'Botton']:[];localStorage.setItem('commerce-theme:ground-shop',query.get('theme')||'light');createRoot(document.getElementById('root')).render(<Storefront slug="ground-shop" basePath="" products={products} settings={${JSON.stringify(settings)}} path={path} paused={false} blogArticles={groundShopArticles.map(blogCard)}>{path[0]==='blog'?<StoreBlog slug="ground-shop" base="" products={products} article={groundShopArticles.find(article=>article.slug===path[1])}/>:undefined}</Storefront>);` },
   bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", loader: { ".module.css": "local-css" }, alias: { "@": resolve(root, "src") }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [{ name: "isolated-next", setup(builder) {
     builder.onResolve({ filter: /^next\/(link|navigation|dynamic)$/ }, args => ({ path: args.path, namespace: "fixture" }));
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ loader: "js", resolveDir: root, contents: args.path === "next/link"
@@ -56,10 +57,51 @@ const require = createRequire(import.meta.url), { chromium } = require(process.e
 let browser, page;
 const errors = [];
 try {
-  browser = await chromium.launch({ executablePath: process.env.COMMERCE_BROWSER_EXECUTABLE || undefined, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--renderer-process-limit=1", "--js-flags=--max-old-space-size=128"] });
-  page = await browser.newPage(); page.on("pageerror", error => errors.push(error.message));
+  browser = await chromium.launch({ executablePath: process.env.COMMERCE_BROWSER_EXECUTABLE || undefined, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--renderer-process-limit=1", `--js-flags=--max-old-space-size=${commercialOnly ? 64 : 128}`] });
+  page = await browser.newPage({ reducedMotion: "reduce" }); page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-  if (!process.argv.includes("--products-only")) for (const width of [1440, 390, 320]) for (const theme of ["light", "dark"]) for (const category of [false, true]) {
+  async function loadImages() {
+    for (const image of await page.locator("img").all()) await image.evaluate(async image => { image.loading = "eager"; await image.decode(); });
+  }
+  if (commercialOnly) {
+    for (const [width, theme] of [[1280, "light"], [390, "light"], [320, "dark"]]) {
+      await page.setViewportSize({ width, height: 950 }); await page.goto(`${base}/?category=magnet&theme=${theme}`, { waitUntil: "networkidle" });
+      assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), "Ímãs de geladeira personalizados");
+      assert.equal(await page.locator("[data-product-card]").count(), 1);
+      const guide = page.locator("[data-magnets-guide]");
+      await guide.scrollIntoViewIfNeeded();
+      await guide.locator("img").evaluate(image => image.decode());
+      assert.equal(await guide.locator("img").evaluate(image => image.complete && image.naturalWidth > 0), true);
+      assert.ok((await guide.boundingBox()).y > (await page.locator("[data-product-card]").boundingBox()).y);
+      assert.equal(await guide.locator('a[href="/produto/ima-5-5cm-redondo"]').count(), 1);
+      const details = guide.locator("details").first(); await details.locator("summary").click();
+      assert.equal(await details.evaluate(element => element.open), true);
+      assert.equal(await page.getByRole("alert").count(), 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `Magnet guide overflow at ${width}`);
+      await loadImages(); await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: `/tmp/groundshop-magnets-guide-${theme}-${width}.png`, fullPage: true });
+    }
+    for (const [width, theme] of [[1280, "light"], [390, "dark"]]) {
+      await page.setViewportSize({ width, height: 950 }); await page.goto(`${base}/produto/ima-5-5cm-redondo?theme=${theme}`, { waitUntil: "networkidle" });
+      assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), "Ímã de geladeira personalizado redondo 5,5 cm");
+      assert.equal(await page.getByRole("region", { name: "Preços por quantidade", exact: true }).count(), 1);
+      assert.equal(await page.getByRole("region", { name: "Consultar frete do produto", exact: true }).count(), 1);
+      assert.ok(await page.locator('a[href="/categoria/Im%C3%A3"]').count() > 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `Magnet product overflow at ${width}`);
+      await loadImages(); await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: `/tmp/groundshop-magnet-product-${theme}-${width}.png`, fullPage: true });
+    }
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(`${base}/blog/campanhas-conscientizacao-brindes-com-proposito?theme=light`, { waitUntil: "networkidle" });
+    const related = page.getByRole("region", { name: "Que tal dar forma à sua ideia?", exact: true });
+    for (const product of [...products.slice(0, 4), products.at(-1)]) assert.equal(await related.locator(`a[href="/produto/${product.slug}"]`).count(), 1);
+    assert.equal(await related.locator('a[href="/categoria/Im%C3%A3"]').count(), 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+    await loadImages(); await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: "/tmp/groundshop-blog-commercial-links-390.png", fullPage: true });
+    console.log("Commercial categories/products verified in light/dark desktop/mobile, including loaded images, guide disclosures, real catalog links, pricing/freight controls and all four botton sizes in the blog.");
+  }
+  if (!commercialOnly && !process.argv.includes("--products-only")) for (const width of [1440, 390, 320]) for (const theme of ["light", "dark"]) for (const category of [false, true]) {
     await page.setViewportSize({ width, height: 950 }); await page.goto(`${base}/?theme=${theme}${category ? "&category=1" : ""}`, { waitUntil: "networkidle" });
     assert.match(await page.getByRole("heading", { level: 1 }).textContent(), category ? /Bottons personalizados/ : /Ground Shop.*Bottons e brindes personalizados/);
     assert.equal(await page.getByRole("alert").count(), 0);
@@ -82,7 +124,7 @@ try {
     await page.screenshot({ path: `/tmp/commerce-seo-${category ? "category" : "home"}-${theme}-${width}.png`, fullPage: true });
     console.log(`${category ? "Category" : "Home"}: visible commercial heading, public content despite cart failure, category links and no overflow at ${width}px (${theme}).`);
   }
-  for (const [width, theme] of [[1440, "light"], [390, "dark"]]) for (const product of products.slice(0, 4)) {
+  if (!commercialOnly) for (const [width, theme] of [[1440, "light"], [390, "dark"]]) for (const product of products.slice(0, 4)) {
     await page.setViewportSize({ width, height: 950 });
     await page.goto(`${base}/produto/${product.slug}?theme=${theme}`, { waitUntil: "networkidle" });
     assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), `Botton personalizado ${models.find(model => model[2] === product.slug)[1]} cm`);
