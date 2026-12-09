@@ -13,6 +13,7 @@ import { readPublicBlog } from "@/repositories/commerce-blog";
 import { defaultBlogSettings } from "@/domain/commerce/blog-settings";
 import { groundShopArticles } from "@/content/ground-shop-blog";
 import { groundShopLegacyUrls, storeLegacyRedirectUrl } from "@/domain/commerce/legacy-urls";
+import { testStoreSeller } from "../fixtures/commerce-seller";
 
 vi.mock("@/repositories/commerce", () => ({ commerceProducts: vi.fn(), getCommerceStore: vi.fn(), publishedCommerceSitemapStores: vi.fn(), publicCommerceProduct: (product: unknown) => product }));
 vi.mock("@/services/commerce/preview", () => ({ requireCommercePreview: vi.fn() }));
@@ -25,7 +26,7 @@ const settings = storeSettingsSchema.parse({ name: "Ground Shop", description: "
 function setup(slug = "ground-shop") {
   vi.stubEnv("APP_URL", "https://shop.example.test");
   vi.mocked(headers).mockResolvedValue(new Headers({ host: "shop.example.test" }) as never);
-  const store = { slug, tenant_id: "tenant", settings, status: "published", enabled: true, revision: 1, platform_id: "platform" };
+  const store = { slug, tenant_id: "tenant", settings: { ...settings, seller: testStoreSeller }, status: "published", enabled: true, revision: 1, platform_id: "platform" };
   vi.mocked(getCommerceStore).mockResolvedValue(store);
   vi.mocked(requireCommercePreview).mockResolvedValue(store);
   vi.mocked(commerceProducts).mockResolvedValue([]);
@@ -33,6 +34,22 @@ function setup(slug = "ground-shop") {
   return store;
 }
 describe("institutional storefront routes", () => {
+  it("serves contact with the General profile in SSR and tenant-scoped preview, including other tenants without copied identity", async () => {
+    const store = setup();
+    const params = Promise.resolve({ slug: "ground-shop", path: ["contato"] });
+    const html = renderToStaticMarkup(await StorePage({ params }));
+    expect(html).toContain("11.222.333/0001-81");
+    expect(html).toContain("ContactPage");
+    const preview = renderToStaticMarkup(await PreviewPage({ params }));
+    expect(preview).toContain("Rua Exemplo, 42");
+    expect(preview).not.toContain("application/ld+json");
+    vi.mocked(getCommerceStore).mockResolvedValue({ ...store, settings: { ...store.settings, seller: { ...testStoreSeller, address: { ...testStoreSeller.address, number: "99" } } } });
+    expect(renderToStaticMarkup(await StorePage({ params }))).toContain("Rua Exemplo, 99");
+    setup("other");
+    const other = renderToStaticMarkup(await StorePage({ params: Promise.resolve({ slug: "other", path: ["contato"] }) }));
+    expect(other).toContain("Contato e informações da loja");
+    expect(other).not.toContain("11.222.333/0001-81");
+  });
   it.each(groundShopLegacyUrls.filter(entry => ["product", "category"].includes(entry.destination.kind)).flatMap(entry => entry.sources.map(source => ({ source, destination: entry.destination }))))("permanently redirects reviewed $source to its published canonical successor", async ({ source, destination }) => {
     setup();
     vi.stubEnv("COMMERCE_CUSTOM_DOMAINS", '{"groundshop.com.br":"ground-shop","www.groundshop.com.br":"ground-shop"}');
@@ -137,7 +154,8 @@ describe("institutional storefront routes", () => {
     const params = Promise.resolve({ slug: "ground-shop", path: ["politica-de-privacidade"] });
     const html = renderToStaticMarkup(await StorePage({ params }));
     expect(html).toContain("Quem é responsável");
-    expect(html).toContain("38.265.820/0001-88");
+    expect(html).toContain("11.222.333/0001-81");
+    expect(html).not.toContain("38.265.820/0001-88");
     expect(html).toContain('type="application/ld+json"');
     expect((await generateMetadata({ params })).title).toEqual({ absolute: "Política de Privacidade | Ground Shop" });
   });
@@ -160,7 +178,7 @@ describe("institutional storefront routes", () => {
     setup();
     vi.mocked(publishedCommerceSitemapStores).mockResolvedValue([{ slug: "ground-shop" }]);
     const entries = await sitemap();
-    expect(entries).toHaveLength(17);
+    expect(entries).toHaveLength(18);
     expect(entries.some(item => item.url.endsWith("/politica-de-troca"))).toBe(true);
     expect(entries.every(item => !item.url.includes("preview"))).toBe(true);
   });

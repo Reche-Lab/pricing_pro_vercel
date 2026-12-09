@@ -1,16 +1,15 @@
-import { GROUND_SHOP_IDENTITY, type StoreInstitutionalPage } from "./institutional";
+import type { StoreInstitutionalPage } from "./institutional";
+import { sellerIdentityText } from "./seller";
 import type { StoreSettings } from "./schemas";
 import { commerceReturnPolicySection } from "./return-policy";
 import { nfcPolicySchema, nfcTerms } from "./nfc-policy";
 
-export const PURCHASE_CONDITIONS_UPDATED = "2026-12-06";
-export const PURCHASE_CONDITIONS_VERSION = "2026-12-06-v2";
+export const PURCHASE_CONDITIONS_UPDATED = "2026-12-09";
+export const PURCHASE_CONDITIONS_VERSION = "2026-12-09-v3";
 
 export function purchaseConditionsPage(slug: string, settings: StoreSettings): StoreInstitutionalPage {
   const returnPolicy = commerceReturnPolicySection(settings.returnPolicy);
-  const identity = slug === "ground-shop"
-    ? `${settings.name} é operada por ${GROUND_SHOP_IDENTITY.legalName}, CNPJ ${GROUND_SHOP_IDENTITY.document}, com endereço em ${GROUND_SHOP_IDENTITY.address}.`
-    : `A compra é feita com a loja ${settings.name}, identificada nesta página e nos documentos da compra. Solicite ao atendimento os dados do vendedor e qualquer informação que faltar antes de concluir o pedido.`;
+  const identity = sellerIdentityText(slug, settings);
   return {
     slug: "condicoes", title: "Condições de compra", updatedAt: PURCHASE_CONDITIONS_UPDATED, version: PURCHASE_CONDITIONS_VERSION,
     description: `Entenda como comprar na ${settings.name}: preços, artes personalizadas, aprovação, pagamento, produção, entrega, cancelamento e seus direitos.`,

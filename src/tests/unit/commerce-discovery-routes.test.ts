@@ -19,8 +19,11 @@ describe("public catalog tenant boundaries", () => {
     expect(response.status).toBe(200); expect(response.headers.get("content-type")).toContain("application/xml");
     expect(response.headers.has("set-cookie")).toBe(false);
     expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-language")).toBe("pt-BR");
     expect(commerceProducts).toHaveBeenCalledOnce(); expect(commerceProducts).toHaveBeenCalledWith("tenant-a");
     const xml = await response.text(); expect(xml).toContain("<g:price>50.00 BRL</g:price>");
+    expect(xml).toContain('<language>pt-BR</language>');
+    expect(xml).toContain('xml:lang="pt-BR"');
     expect(xml).not.toContain("tenant-a");
   });
   it.each([null, "paused", "draft"])("refuses unpublished stores (%s), with no cache or product read", async status => {

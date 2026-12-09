@@ -10,6 +10,7 @@ import { commerceCategoryPath, commerceProductHeading, storeCategoryContent } fr
 import { groundShopBotton } from "@/domain/commerce/ground-shop-bottons";
 import { groundShopMagnet } from "@/domain/commerce/ground-shop-magnets";
 import { commerceReturnPolicyStructuredData } from "@/domain/commerce/return-policy";
+import { sellerStructuredData } from "@/domain/commerce/seller";
 
 type Product = ReturnType<typeof publicCommerceProduct>;
 function productSeo(slug: string, product: Product, settings: StoreSettings, origin: string) {
@@ -60,7 +61,7 @@ export function storeProductStructuredData(slug: string, product: Product, setti
           priceSpecification: { "@type": "UnitPriceSpecification", price: offerPrice, priceCurrency: "BRL", referenceQuantity: { "@type": "QuantitativeValue", value: row.quantity, unitCode: "C62", valueReference: { "@type": "QuantitativeValue", value: 1, unitCode: "C62" } } },
           ...(configured ? { availability: "https://schema.org/InStock", itemCondition: "https://schema.org/NewCondition" } : {}),
           ...(returnPolicy ? { hasMerchantReturnPolicy: { "@id": returnPolicy["@id"] } } : {}),
-          seller: { "@type": "Organization", name: settings.name, url: base, ...(returnPolicy ? { "@id": `${base}#organization`, hasMerchantReturnPolicy: returnPolicy } : {}) } } },
+          seller: { "@type": "Organization", name: settings.name, url: base, ...sellerStructuredData(slug, settings), ...(returnPolicy ? { "@id": `${base}#organization`, hasMerchantReturnPolicy: returnPolicy } : {}) } } },
       { "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: [
         { "@type": "ListItem", position: 1, name: settings.name, item: base },
         { "@type": "ListItem", position: 2, name: "Produtos", item: `${base}/catalogo` },

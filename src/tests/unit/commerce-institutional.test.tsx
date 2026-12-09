@@ -10,9 +10,9 @@ import { commerceSitemapEntries, commerceSitemapXml } from "@/services/commerce/
 const settings = storeSettingsSchema.parse({ name: "Ground Shop", description: "Criações personalizadas", logoUrl: "https://example.test/logo.png", bannerUrl: "", accent: "#047857", contactEmail: "loja@example.test", contactPhone: "", pickupEnabled: false, pickupAddress: "", deliveryEnabled: false, deliveryCents: 0, deliveryDescription: "", terms: "Condições da compra" });
 const origin = "https://shop.example.test";
 describe("Ground Shop institutional content and SEO", () => {
-  it("provides exactly five pages only for the intended tenant and exact paths", () => {
-    expect(storeInstitutionalPages("ground-shop")).toHaveLength(5);
-    for (const slug of ["other-tenant", "groundshop", "GROUND-SHOP"]) expect(storeInstitutionalPages(slug)).toEqual([]);
+  it("provides five brand policies plus contact, without copying policies to other tenants", () => {
+    expect(storeInstitutionalPages("ground-shop")).toHaveLength(6);
+    for (const slug of ["other-tenant", "groundshop", "GROUND-SHOP"]) expect(storeInstitutionalPages(slug).map(page => page.slug)).toEqual(["contato"]);
     expect(storeInstitutionalPage("ground-shop", ["quem-somos", "extra"])).toBeUndefined();
     expect(storeInstitutionalPage("ground-shop", ["__proto__"])).toBeUndefined();
   });
@@ -42,7 +42,7 @@ describe("Ground Shop institutional content and SEO", () => {
       expect(meta.twitter).toMatchObject({ title: `${page.title} | Ground Shop`, description: page.description });
       titles.add(meta.description);
     }
-    expect(titles.size).toBe(5);
+    expect(titles.size).toBe(6);
     expect(storePageMetadata("ground-shop", ["quem-somos"], settings, false, origin).robots).toMatchObject({ index: false });
     expect(storePageMetadata("other", ["quem-somos"], settings, true, origin).robots).toMatchObject({ index: false });
     expect(storePageMetadata("ground-shop", ["checkout"], settings, true, origin).robots).toMatchObject({ index: false });
@@ -60,12 +60,12 @@ describe("Ground Shop institutional content and SEO", () => {
   });
   it("generates a parseable sitemap with all pages and products but no private flows", () => {
     const entries = commerceSitemapEntries("ground-shop", ["published-product"], origin);
-    expect(entries).toHaveLength(17);
-    expect(entries.some(item => /preview|checkout|carrinho|conta|pedidos/.test(item.url))).toBe(false);
+    expect(entries).toHaveLength(18);
+    expect(entries.some(item => /\/(preview|checkout|carrinho|conta|pedidos)(\/|$)/.test(new URL(item.url).pathname))).toBe(false);
     const document = new DOMParser().parseFromString(commerceSitemapXml(entries), "application/xml");
     expect(document.querySelector("parsererror")).toBeNull();
-    expect(document.querySelectorAll("loc")).toHaveLength(17);
-    expect(commerceSitemapEntries("other", [], origin)).toHaveLength(2);
+    expect(document.querySelectorAll("loc")).toHaveLength(18);
+    expect(commerceSitemapEntries("other", [], origin)).toHaveLength(3);
     const escaped = commerceSitemapXml([{ url: `${origin}/?q=<test>&a=2` }]);
     expect(new DOMParser().parseFromString(escaped, "application/xml").querySelector("loc")?.textContent).toBe(`${origin}/?q=<test>&a=2`);
   });

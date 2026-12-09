@@ -5,7 +5,9 @@ import type { StoreSettings } from "@/domain/commerce/schemas";
 import type { CommerceReturnPolicy } from "@/domain/commerce/return-policy";
 import { commerceMerchantShippingNotes } from "@/domain/commerce/merchant-shipping";
 import { CommerceReturnPolicySettings } from "./CommerceReturnPolicySettings";
-export function CommerceSearchSettings({ publicUrl, published, selectedProducts, onCatalog, settings, savedSettings, onReturnPolicyChange, onSave, busy = false, saveError }: {
+import { CommerceSellerSettings } from "./CommerceSellerSettings";
+export function CommerceSearchSettings({ slug = "", publicUrl, published, selectedProducts, onCatalog, settings, savedSettings, onSellerVisibilityChange, onReturnPolicyChange, onSave, busy = false, saveError }: {
+  slug?: string; onSellerVisibilityChange?: (enabled: boolean) => void;
   publicUrl?: string; published: boolean; selectedProducts: number; onCatalog: () => void;
   settings?: StoreSettings; savedSettings?: StoreSettings; onReturnPolicyChange?: (policy: CommerceReturnPolicy) => void;
   onSave?: React.FormEventHandler<HTMLFormElement>; busy?: boolean; saveError?: string;
@@ -26,6 +28,17 @@ export function CommerceSearchSettings({ publicUrl, published, selectedProducts,
     })}</div> : <p className="text-sm text-amber-200">Salve a loja para disponibilizar seus endereços públicos.</p>}
     {message ? <p role="status" className="text-sm text-emerald-200">{message}</p> : null}
     <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-md border border-zinc-700 px-3 text-sm hover:border-emerald-400" onClick={onCatalog}>Selecionar produtos para o Google<ArrowRight size={16}/></button>
+    {settings && onSellerVisibilityChange && onSave ? <CommerceSellerSettings slug={slug} settings={settings} savedSettings={savedSettings} onChange={onSellerVisibilityChange} onSave={onSave} busy={busy} saveError={saveError} publicUrl={publicUrl}/> : null}
+    <section className="space-y-3 border-t border-zinc-800 pt-5" aria-labelledby="merchant-account-title"><h3 id="merchant-account-title" className="text-sm font-semibold">Conferência da conta Merchant Center</h3><p className="text-sm leading-6 text-zinc-400">Estas etapas são realizadas na conta Google. Salvar a loja não altera fontes antigas, idioma, inventário local ou uma suspensão.</p>
+      <details className="border-y border-zinc-800 py-3"><summary className="cursor-pointer text-sm">Revisar identidade, idioma e fontes de produtos</summary><ol className="mt-3 list-decimal space-y-3 pl-5 text-sm leading-6 text-zinc-300">
+        <li>Em Informações comerciais, confira o nome real do vendedor, documento, endereço e contato. Compare com a página Contato da loja e conclua as verificações solicitadas pelo Google.</li>
+        <li>Cadastre o catálogo <code>produtos.xml</code> para Brasil, português e BRL. Se a fonte atual estiver em inglês, ajuste ou substitua essa fonte dentro da mesma conta. A indicação pt-BR no XML não muda o idioma configurado no Google.</li>
+        <li>Se não anunciar estoque de loja física, desative os métodos de marketing local da fonte e o complemento de inventário local, quando habilitado. Retirada combinada não equivale a anunciar estoque físico. Se usar inventário local, envie a fonte de estoque com os mesmos IDs e códigos de loja.</li>
+        <li>Revise fontes da plataforma anterior antes de desativá-las. Preserve os produtos atuais e remova somente itens antigos sem oferta equivalente. Não redirecione um produto para outro diferente apenas para eliminar um erro 404.</li>
+        <li>Compare preço, quantidade mínima, disponibilidade, imagens, frete e devolução com o checkout. Teste compra no celular e no computador.</li>
+        <li>Depois do deploy e da atualização das fontes, acompanhe o diagnóstico. Só solicite revisão de deturpação após conferir todos os requisitos. Não crie outra conta para contornar uma suspensão.</li>
+      </ol><p className="mt-4 text-xs leading-6 text-zinc-400">Referências do Google: <a className="text-emerald-300 underline" href="https://support.google.com/merchants/answer/12472091?hl=pt-BR" target="_blank" rel="noopener noreferrer">contato e identidade</a> · <a className="text-emerald-300 underline" href="https://support.google.com/merchants/answer/14980864?hl=pt-BR" target="_blank" rel="noopener noreferrer">inventário local</a> · <a className="text-emerald-300 underline" href="https://support.google.com/merchants/answer/160637?hl=pt-BR" target="_blank" rel="noopener noreferrer">idiomas e moedas</a>.</p></details>
+    </section>
     {settings && onReturnPolicyChange && onSave ? <CommerceReturnPolicySettings value={settings.returnPolicy} savedValue={savedSettings?.returnPolicy} onChange={onReturnPolicyChange} onSave={onSave} busy={busy} publicUrl={publicUrl} published={published} saveError={saveError}/> : null}
     <section className="space-y-3 border-t border-zinc-800 pt-5" aria-labelledby="merchant-shipping-title"><header className="flex flex-wrap items-center justify-between gap-3"><h3 id="merchant-shipping-title" className="flex items-center gap-2 text-sm font-semibold"><Truck size={18} aria-hidden="true"/>Entrega no Google Merchant Center</h3><a className="inline-flex min-h-11 items-center gap-2 text-sm text-emerald-300 underline" href="https://merchants.google.com/" target="_blank" rel="noopener noreferrer">Abrir Merchant Center<ExternalLink size={15} aria-hidden="true"/></a></header>
       <p className="text-sm leading-6 text-zinc-400">O frete por CEP não tem um único valor válido para todos os pedidos. Não publicamos tarifa zero, prazo inventado ou retirada como entrega grátis para eliminar o aviso <code>shippingDetails</code>.</p>

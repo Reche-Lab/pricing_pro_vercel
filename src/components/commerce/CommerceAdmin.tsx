@@ -68,7 +68,7 @@ export function CommerceAdmin({
   const [data, setData] = useState(initial);
   const emailReadyChanged = useCallback((ready: boolean) => setData(current => current.readiness ? { ...current, readiness: { ...current.readiness, emailReady: ready } } : current), []);
   const [tab, setTab] = useState("store");
-  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("tab"); if (requested && (["blog", "analytics", "orders"].includes(requested) || requested === "olist" && initial.olistConfigured)) setTab(requested); }, [initial.olistConfigured]);
+  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("tab"); if (requested && (["blog", "analytics", "orders", "search"].includes(requested) || requested === "olist" && initial.olistConfigured)) setTab(requested); }, [initial.olistConfigured]);
   const [busy, setBusy] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [paymentDiagnosisRevision, setPaymentDiagnosisRevision] = useState(0);
@@ -839,7 +839,7 @@ export function CommerceAdmin({
       {tab === "address" ? <CommerceStoreAddress slug={data.store?.slug} urls={data.urls} value={settings.requestedDomain ?? ""} onChange={value => updateSetting("requestedDomain", value)} disabled={busy || pendingUploads > 0 || !data.store?.tenant_id}/> : null}
       {tab === "email" ? data.store?.tenant_id ? <CommerceEmailSettings storeName={settings.name} contactEmail={settings.contactEmail} onReadyChange={emailReadyChanged}/> : <p className="text-sm text-amber-200">Salve a loja antes de configurar o e-mail da empresa.</p> : null}
       {tab === "google-reviews" ? data.store?.tenant_id ? <CommerceGoogleReviewsSettings/> : <p className="text-sm text-amber-200">Salve a loja antes de configurar as avaliações Google.</p> : null}
-      {tab === "search" ? <CommerceSearchSettings publicUrl={data.urls?.public} published={Boolean(data.store?.enabled && data.store.status === "published")} selectedProducts={data.products.filter(product => product.active && product.snapshot.merchant?.enabled).length} onCatalog={() => setTab("store")} settings={settings} savedSettings={data.store?.settings} onReturnPolicyChange={policy => updateSetting("returnPolicy", policy)} onSave={save} busy={busy || pendingUploads > 0} saveError={error}/> : null}
+      {tab === "search" ? <CommerceSearchSettings slug={data.store?.slug} publicUrl={data.urls?.public} published={Boolean(data.store?.enabled && data.store.status === "published")} selectedProducts={data.products.filter(product => product.active && product.snapshot.merchant?.enabled).length} onCatalog={() => setTab("store")} settings={settings} savedSettings={data.store?.settings} onSellerVisibilityChange={enabled => updateSetting("publishSellerIdentity", enabled)} onReturnPolicyChange={policy => updateSetting("returnPolicy", policy)} onSave={save} busy={busy || pendingUploads > 0} saveError={error}/> : null}
       {tab === "analytics" ? data.store?.tenant_id ? <CommerceAnalytics/> : <p className="text-sm text-amber-200">Salve o rascunho da loja antes de configurar as métricas.</p> : null}
       {tab === "assistant" ? data.store?.tenant_id ? <CommerceAssistantSettings storeName={settings.name} storeSlug={data.store.slug}/> : <p className="text-sm text-amber-200">Salve a loja antes de configurar o assistente.</p> : null}
       {tab === "library" ? <CommerceLibraryAdmin products={data.products} slug={data.store?.slug} onBusyChange={setLibraryBusy}/> : null}

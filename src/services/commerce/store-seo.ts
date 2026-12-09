@@ -7,6 +7,7 @@ import { storeBrandMetadata } from "./store-branding";
 import { storeHomeContent, storeCategoryContent, commerceCategoryPath, commerceProductHeading } from "@/domain/commerce/store-content";
 import { commerceProductPath } from "@/domain/commerce/product-urls";
 import { commerceReturnPolicyStructuredData } from "@/domain/commerce/return-policy";
+import { sellerStructuredData } from "@/domain/commerce/seller";
 
 export function commerceSiteOrigin(appUrl = process.env.APP_URL || "https://liaflow-calcula.vercel.app") {
   const url = new URL(appUrl);
@@ -15,7 +16,7 @@ export function commerceSiteOrigin(appUrl = process.env.APP_URL || "https://liaf
 }
 
 export function storePageMetadata(slug: string, path: string[], settings: StoreSettings, published: boolean, origin = commerceSiteOrigin()): Metadata {
-  const page = storeInstitutionalPage(slug, path) ?? (path.length === 1 && path[0] === "condicoes" ? purchaseConditionsPage(slug, settings) : undefined);
+  const page = storeInstitutionalPage(slug, path, settings) ?? (path.length === 1 && path[0] === "condicoes" ? purchaseConditionsPage(slug, settings) : undefined);
   const url = `${commerceStoreUrl(slug, origin)}${path.length ? `/${path.map(encodeURIComponent).join("/")}` : ""}`;
   const home = storeHomeContent(slug, settings);
   const heading = path.length === 0 ? home.heading : path[0] === "catalogo" ? home.catalogHeading : settings.name;
@@ -56,7 +57,7 @@ export function storeCatalogStructuredData(slug: string, settings: StoreSettings
 }
 
 export function institutionalStructuredData(slug: string, pageSlug: string, settings: StoreSettings, origin = commerceSiteOrigin()) {
-  const page = storeInstitutionalPage(slug, [pageSlug]) ?? (pageSlug === "condicoes" ? purchaseConditionsPage(slug, settings) : undefined);
+  const page = storeInstitutionalPage(slug, [pageSlug], settings) ?? (pageSlug === "condicoes" ? purchaseConditionsPage(slug, settings) : undefined);
   if (!page) return null;
   const base = commerceStoreUrl(slug, origin);
   const url = `${base}/${page.slug}`;
@@ -64,8 +65,8 @@ export function institutionalStructuredData(slug: string, pageSlug: string, sett
   return {
     "@context": "https://schema.org",
     "@graph": [
-      { "@type": "Organization", "@id": `${base}#organization`, name: settings.name, url: base, email: settings.contactEmail, ...(settings.logoUrl ? { logo: settings.logoUrl } : {}), ...(returnPolicy ? { hasMerchantReturnPolicy: returnPolicy } : {}) },
-      { "@type": page.slug === "quem-somos" ? "AboutPage" : "WebPage", "@id": `${url}#webpage`, url, name: `${page.title} | ${settings.name}`, description: page.description,
+      { "@type": "Organization", "@id": `${base}#organization`, name: settings.name, url: base, email: settings.contactEmail, ...sellerStructuredData(slug, settings), ...(settings.contactPhone ? { telephone: settings.contactPhone } : {}), ...(settings.logoUrl ? { logo: settings.logoUrl } : {}), ...(returnPolicy ? { hasMerchantReturnPolicy: returnPolicy } : {}) },
+      { "@type": page.slug === "quem-somos" ? "AboutPage" : page.slug === "contato" ? "ContactPage" : "WebPage", "@id": `${url}#webpage`, url, name: `${page.title} | ${settings.name}`, description: page.description,
         inLanguage: "pt-BR", dateModified: page.updatedAt ?? INSTITUTIONAL_UPDATED,
         about: { "@id": `${base}#organization` }, publisher: { "@id": `${base}#organization` },
         breadcrumb: { "@id": `${url}#breadcrumb` }, isPartOf: { "@type": "WebSite", "@id": `${base}#website`, url: base, name: settings.name } },
@@ -86,6 +87,7 @@ export function storeIdentityStructuredData(slug: string, settings: StoreSetting
   const returnPolicy = commerceReturnPolicyStructuredData(settings.returnPolicy, base);
   return { "@context": "https://schema.org", "@graph": [
     { "@type": "Organization", "@id": `${base}#organization`, name: settings.name, url: base, email: settings.contactEmail,
+      ...sellerStructuredData(slug, settings),
       ...(settings.contactPhone ? { telephone: settings.contactPhone } : {}), ...(settings.logoUrl ? { logo: settings.logoUrl } : {}), ...(returnPolicy ? { hasMerchantReturnPolicy: returnPolicy } : {}) },
     { "@type": "WebSite", "@id": `${base}#website`, url: base, name: settings.name, inLanguage: "pt-BR", publisher: { "@id": `${base}#organization` } },
   ] };

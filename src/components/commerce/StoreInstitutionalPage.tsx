@@ -2,12 +2,13 @@
 import React from "react";
 import Link from "next/link";
 import { commerceProductPath } from "@/domain/commerce/product-urls";
-import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, HeartHandshake, Mail, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, HeartHandshake, Mail, MapPin, MessageCircle, Phone, ShieldCheck } from "lucide-react";
 import type { StoreSettings } from "@/domain/commerce/schemas";
 import { INSTITUTIONAL_UPDATED, storeInstitutionalPages, type StoreInstitutionalPage as Page } from "@/domain/commerce/institutional";
 import styles from "./institutional.module.css";
 import { StoreConditionsPrintButton } from "./StoreConditionsPrintButton";
 import { GoogleMapsNotice } from "./GoogleMapsNotice";
+import { storePhoneLinks, storeSellerIdentity } from "@/domain/commerce/seller";
 
 export function StoreInstitutionalPage({ slug, page, settings, preview = false, featuredProduct, basePath }: {
   slug: string; page: Page; settings: StoreSettings; preview?: boolean; basePath?: string;
@@ -16,7 +17,9 @@ export function StoreInstitutionalPage({ slug, page, settings, preview = false, 
   const base = preview ? `/commerce/${slug}/preview` : (basePath ?? `/loja/${slug}`);
   const about = page.slug === "quem-somos";
   const updated = page.updatedAt ?? INSTITUTIONAL_UPDATED;
-  const related = storeInstitutionalPages(slug).filter(item => item.slug !== page.slug);
+  const related = storeInstitutionalPages(slug, settings).filter(item => item.slug !== page.slug);
+  const contactPhone = settings.contactPhone || storeSellerIdentity(slug, settings)?.phone || "";
+  const phone = storePhoneLinks(contactPhone);
   const index = <ol>{page.sections.map((section, position) => <li key={section.id}><a href={`#${section.id}`}><span>{String(position + 1).padStart(2, "0")}</span>{section.title}</a></li>)}</ol>;
   return <article className={styles.page} data-purchase-conditions={page.slug === "condicoes" ? "true" : undefined} aria-labelledby="institutional-title" id="inicio-do-conteudo">
     <nav aria-label="Caminho da página" className={styles.breadcrumb}>
@@ -40,6 +43,10 @@ export function StoreInstitutionalPage({ slug, page, settings, preview = false, 
         {page.sections.map((section, index) => <section key={section.id} id={section.id} className={styles.section} aria-labelledby={`${section.id}-titulo`}>
           <span className={styles.sectionNumber} aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
           <div><h2 id={`${section.id}-titulo`}>{section.title}</h2>{section.paragraphs.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
+            {page.slug === "contato" && section.id === "atendimento" ? <div className={styles.channels}>
+              {settings.contactEmail ? <a href={`mailto:${settings.contactEmail}`}><Mail size={22} aria-hidden="true"/><span><strong>Por e-mail</strong><small>{settings.contactEmail}</small></span><ArrowRight size={16} aria-hidden="true"/></a> : null}
+              {phone ? <><a href={phone.whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={22} aria-hidden="true"/><span><strong>Pelo WhatsApp</strong><small>{contactPhone}</small></span><ArrowRight size={16} aria-hidden="true"/></a><a href={phone.tel}><Phone size={22} aria-hidden="true"/><span><strong>Por telefone</strong><small>{contactPhone}</small></span><ArrowRight size={16} aria-hidden="true"/></a></> : null}
+            </div> : null}
             {section.items ? <ul>{section.items.map(item => <li key={item}>{item}</li>)}</ul> : null}</div>
         </section>)}
         {["avaliacoes-google", "politica-de-privacidade", "termos-de-uso", "condicoes"].includes(page.slug) ? <section className={`${styles.section} ${styles.mapsNotice}`} aria-label="Serviços do Google Maps"><span className={styles.sectionNumber} aria-hidden="true"><MapPin size={18}/></span><div><h2>Avaliações públicas do Google Maps</h2><GoogleMapsNotice/></div></section> : null}

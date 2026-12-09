@@ -1,3 +1,6 @@
+import type { StoreSettings } from "./schemas";
+import { sellerAddress, sellerIdentityText, storeSellerIdentity } from "./seller";
+
 export type StoreInstitutionalPage = {
   slug: string;
   title: string;
@@ -11,11 +14,6 @@ export type StoreInstitutionalPage = {
 };
 
 export const INSTITUTIONAL_UPDATED = "2026-10-19";
-export const GROUND_SHOP_IDENTITY = {
-  legalName: "38.265.820 DANILO FRANK",
-  document: "38.265.820/0001-88",
-  address: "Rua Doutor Othon dos Santos Mercadante, 203, São José dos Campos - SP"
-};
 
 const pages: StoreInstitutionalPage[] = [
   {
@@ -81,7 +79,7 @@ const pages: StoreInstitutionalPage[] = [
     intro: "Seus dados fazem parte da sua confiança. Entenda como são utilizados.",
     highlights: ["Dados necessários à compra", "Artes usadas na personalização", "Um canal para seus direitos"],
     sections: [
-      { id: "responsavel", title: "Quem é responsável", paragraphs: [`A Ground Shop é operada por ${GROUND_SHOP_IDENTITY.legalName}, CNPJ ${GROUND_SHOP_IDENTITY.document}, com sede em ${GROUND_SHOP_IDENTITY.address}. O atendimento da loja recebe dúvidas e solicitações sobre dados pessoais.`] },
+      { id: "responsavel", title: "Quem é responsável", paragraphs: ["O atendimento da loja recebe dúvidas e solicitações sobre dados pessoais."] },
       { id: "dados", title: "Dados e finalidades", paragraphs: ["Nome, e-mail, telefone, documento e endereço viabilizam conta, atendimento, pagamento, entrega e obrigações fiscais. Arquivos de arte e instruções permitem personalizar o pedido. Evite enviar dados pessoais desnecessários nas imagens."] },
       { id: "compartilhamento", title: "Compartilhamento e proteção", paragraphs: ["Dados necessários podem ser compartilhados com prestadores de pagamento, transporte, hospedagem e suporte à operação, inclusive no exterior. O tratamento observa as bases legais aplicáveis. Adotamos medidas de proteção; nenhum sistema oferece segurança absoluta."] },
       { id: "preferencias", title: "Sessão e preferências", paragraphs: ["A loja utiliza uma sessão para conta e carrinho e armazena a preferência de tema no navegador. Restringir esse armazenamento pode afetar essas funções. Serviços externos podem possuir políticas próprias."] },
@@ -93,11 +91,33 @@ const pages: StoreInstitutionalPage[] = [
   }
 ];
 
-export function storeInstitutionalPages(tenantSlug: string): readonly StoreInstitutionalPage[] {
-  return tenantSlug === "ground-shop" ? pages : [];
+export function storeInstitutionalPages(tenantSlug: string, settings?: StoreSettings): readonly StoreInstitutionalPage[] {
+  const seller = storeSellerIdentity(tenantSlug, settings);
+  const address = seller ? sellerAddress(seller) : "";
+  const contact: StoreInstitutionalPage = {
+    slug: "contato", title: "Contato e informações da loja", updatedAt: "2026-12-09",
+    description: `Fale com a equipe da ${settings?.name || (tenantSlug === "ground-shop" ? "Ground Shop" : "loja")}. Consulte os canais de atendimento, a identificação do vendedor e as orientações para pedidos e entregas.`,
+    intro: "Uma equipe para ajudar antes, durante e depois da sua compra.",
+    highlights: ["Dúvidas sobre produtos", "Ajuda com sua arte", "Acompanhamento do pedido"],
+    sections: [
+      { id: "atendimento", title: "Fale com a equipe", paragraphs: ["Envie sua dúvida pelo e-mail ou WhatsApp abaixo. Se já comprou, informe o número do pedido para facilitar o atendimento. Nunca envie senhas, códigos de acesso ou dados do cartão."] },
+      { id: "vendedor", title: "Quem vende e prepara seu pedido", paragraphs: [sellerIdentityText(tenantSlug, settings)] },
+      { id: "entregas", title: "Entrega, retirada e devolução", paragraphs: [
+        address ? `A expedição utiliza o endereço informado acima. Isso não significa atendimento presencial ou retirada sem combinação prévia.` : "Confirme com a equipe o endereço de expedição e as condições de atendimento presencial.",
+        settings?.pickupEnabled && settings.pickupAddress ? `Retirada, quando selecionada na compra: ${settings.pickupAddress}. Combine com a equipe antes de se deslocar.` : "Consulte as opções de entrega disponíveis para o seu CEP no produto ou no checkout.",
+        "Para trocas ou devoluções, fale primeiro com a equipe e aguarde a confirmação do endereço e das orientações de postagem.",
+      ] },
+    ],
+    questions: [{ question: "Onde acompanho minha compra?", answer: "Acesse Meus pedidos com o e-mail usado na compra. Você também pode falar com a equipe informando o número do pedido." }],
+  };
+  return [...(tenantSlug === "ground-shop" ? pages.map(page => page.slug === "politica-de-privacidade" ? {
+    ...page, updatedAt: "2026-12-09", sections: page.sections.map(section => section.id === "responsavel" ? {
+      ...section, paragraphs: [sellerIdentityText(tenantSlug, settings), ...section.paragraphs],
+    } : section),
+  } : page) : []), contact];
 }
 
-export function storeInstitutionalPage(tenantSlug: string, path: string[]): StoreInstitutionalPage | undefined {
+export function storeInstitutionalPage(tenantSlug: string, path: string[], settings?: StoreSettings): StoreInstitutionalPage | undefined {
   if (path.length === 1 && path[0] === "assistente-privacidade") return {
     slug: "assistente-privacidade", title: "Assistente virtual e seus dados", updatedAt: "2026-11-14",
     description: "Como o assistente desta loja utiliza inteligência artificial, protege os dados de conta e apresenta informações oficiais.",
@@ -119,5 +139,5 @@ export function storeInstitutionalPage(tenantSlug: string, path: string[]): Stor
       { id: "disponibilidade", title: "Disponibilidade e contato", paragraphs: ["As avaliações podem ficar temporariamente indisponíveis por limites de consultas, alteração do perfil ou falha de conexão. O link para o Google Maps permite consultar o perfil diretamente. Para dúvidas sobre dados tratados pela loja, utilize o canal de atendimento abaixo."] },
     ], questions: [{ question: "Como altero ou removo uma avaliação minha?", answer: "Acesse sua conta no Google Maps e gerencie a avaliação no próprio serviço. A loja não edita os comentários exibidos pela integração." }],
   };
-  return path.length === 1 ? storeInstitutionalPages(tenantSlug).find(page => page.slug === path[0]) : undefined;
+  return path.length === 1 ? storeInstitutionalPages(tenantSlug, settings).find(page => page.slug === path[0]) : undefined;
 }

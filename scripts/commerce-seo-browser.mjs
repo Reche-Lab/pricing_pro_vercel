@@ -8,7 +8,8 @@ import postcss from "postcss";
 import tailwind from "tailwindcss";
 
 const root = process.cwd();
-const commercialOnly = process.argv.includes("--commercial-only");
+const merchantOnly = process.argv.includes("--merchant-only");
+const commercialOnly = process.argv.includes("--commercial-only") || merchantOnly;
 const models = [["Botton", "2,5", "botton-2-5-cm"], ["Botton", "3,5", "botton-3-5-cm"], ["Botton", "4,5", "botton-4-5-cm"], ["Botton", "5,5", "botton-5-5-cm"], ["Espelho", "5,5", "espelho"], ["Chaveiro", "3,5", "chaveiro"], ["Imã", "5,5", "ima-5-5cm-redondo"]];
 const rows = [1, 10, 100, 1000].map(quantity => ({ quantity, unitCents: quantity < 10 ? 500 : quantity < 100 ? 400 : quantity < 1000 ? 300 : 200, totalCents: quantity * (quantity < 10 ? 500 : quantity < 100 ? 400 : quantity < 1000 ? 300 : 200), savingsCents: quantity * (quantity < 10 ? 0 : quantity < 100 ? 100 : quantity < 1000 ? 200 : 300), discountPercent: quantity < 10 ? 0 : quantity < 100 ? 20 : quantity < 1000 ? 40 : 60 }));
 const products = models.map(([category, size, slug], index) => ({
@@ -17,8 +18,20 @@ const products = models.map(([category, size, slug], index) => ({
   offer: { originalUnitCents: 500, minimumUnitCents: 200, maxDiscountPercent: 60, discountQuantity: 1000 },
   quantityPricing: { originalUnitCents: 500, mode: "step", minimumPurchase: rows[0], bestPrice: rows.at(-1), rows },
 }));
-const settings = { name: "Ground Shop", description: "Personalizados", logoUrl: "", bannerUrl: "", accent: "#047857", experience: { style: "studio", motion: false }, contactEmail: "loja@example.test", contactPhone: "", pickupEnabled: false, carrierEnabled: true, deliveryEnabled: false, deliveryCents: 0, terms: "" };
-const bundle = await build({ stdin: { loader: "tsx", resolveDir: root, contents: `import React from'react';import{createRoot}from'react-dom/client';import{Storefront}from'./src/components/commerce/Storefront';import{StoreBlog}from'./src/components/commerce/blog/StoreBlog';import{groundShopArticles}from'./src/content/ground-shop-blog';import{blogCard}from'./src/domain/commerce/blog';const query=new URLSearchParams(location.search),products=${JSON.stringify(products)};const path=location.pathname.startsWith('/produto/')||location.pathname.startsWith('/blog/')?location.pathname.slice(1).split('/'):query.has('category')?['categoria',query.get('category')==='magnet'?'Imã':'Botton']:[];localStorage.setItem('commerce-theme:ground-shop',query.get('theme')||'light');createRoot(document.getElementById('root')).render(<Storefront slug="ground-shop" basePath="" products={products} settings={${JSON.stringify(settings)}} path={path} paused={false} blogArticles={groundShopArticles.map(blogCard)}>{path[0]==='blog'?<StoreBlog slug="ground-shop" base="" products={products} article={groundShopArticles.find(article=>article.slug===path[1])}/>:undefined}</Storefront>);` },
+const settings = { name: "Ground Shop", description: "Personalizados", logoUrl: "", bannerUrl: "", accent: "#047857", experience: { style: "studio", motion: false }, contactEmail: "loja@example.test", contactPhone: "11999990000", pickupEnabled: false, carrierEnabled: true, deliveryEnabled: false, deliveryCents: 0, terms: "", seller: { companyName: "Empresa de demonstração", document: "11222333000181", phone: "11999990000", address: { street: "Rua de demonstração", number: "42", complement: "Sala 2", district: "Centro", city: "São Paulo", state: "SP", postalCode: "01001000" } } };
+const bundle = await build({ stdin: { loader: "tsx", resolveDir: root, contents: `
+  import React,{useState} from'react';import{createRoot}from'react-dom/client';
+  import{Storefront}from'./src/components/commerce/Storefront';import{StoreBlog}from'./src/components/commerce/blog/StoreBlog';
+  import{StoreInstitutionalPage}from'./src/components/commerce/StoreInstitutionalPage';
+  import{CommerceSearchSettings}from'./src/components/commerce/CommerceSearchSettings';
+  import{storeInstitutionalPage,storeInstitutionalPages}from'./src/domain/commerce/institutional';
+  import{groundShopArticles}from'./src/content/ground-shop-blog';import{blogCard}from'./src/domain/commerce/blog';
+  const query=new URLSearchParams(location.search),products=${JSON.stringify(products)},settings=${JSON.stringify(settings)};
+  const path=location.pathname==='/contato'?['contato']:location.pathname.startsWith('/produto/')||location.pathname.startsWith('/blog/')?location.pathname.slice(1).split('/'):query.has('category')?['categoria',query.get('category')==='magnet'?'Imã':'Botton']:[];
+  localStorage.setItem('commerce-theme:ground-shop',query.get('theme')||'light');
+  function AdminFixture(){const[value,setValue]=useState(settings);return <main className="min-h-screen bg-zinc-950 p-4 text-zinc-100 sm:p-8"><div className="mx-auto max-w-4xl"><CommerceSearchSettings slug="ground-shop" publicUrl="https://store.example.test" published selectedProducts={10} settings={value} savedSettings={settings} onCatalog={()=>{}} onSellerVisibilityChange={enabled=>setValue({...value,publishSellerIdentity:enabled})} onReturnPolicyChange={policy=>setValue({...value,returnPolicy:policy})} onSave={event=>event.preventDefault()}/></div></main>}
+  createRoot(document.getElementById('root')).render(location.pathname==='/merchant-settings'?<AdminFixture/>:<Storefront slug="ground-shop" basePath="" products={products} settings={settings} path={path} paused={false} blogArticles={groundShopArticles.map(blogCard)} institutionalLinks={storeInstitutionalPages('ground-shop',settings)}>{path[0]==='contato'?<StoreInstitutionalPage slug="ground-shop" basePath="" settings={settings} page={storeInstitutionalPage('ground-shop',path,settings)}/>:path[0]==='blog'?<StoreBlog slug="ground-shop" base="" products={products} article={groundShopArticles.find(article=>article.slug===path[1])}/>:undefined}</Storefront>);
+` },
   bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", loader: { ".module.css": "local-css" }, alias: { "@": resolve(root, "src") }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [{ name: "isolated-next", setup(builder) {
     builder.onResolve({ filter: /^next\/(link|navigation|dynamic)$/ }, args => ({ path: args.path, namespace: "fixture" }));
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ loader: "js", resolveDir: root, contents: args.path === "next/link"
@@ -63,7 +76,29 @@ try {
   async function loadImages() {
     for (const image of await page.locator("img").all()) await image.evaluate(async image => { image.loading = "eager"; await image.decode(); });
   }
-  if (commercialOnly) {
+  if (merchantOnly) {
+    for (const [width, theme] of [[1280, "light"], [390, "dark"], [320, "light"]]) {
+      await page.setViewportSize({ width, height: 950 });
+      await page.goto(`${base}/contato?theme=${theme}`, { waitUntil: "networkidle" });
+      assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), "Contato e informações da loja");
+      assert.equal(await page.getByRole("link", { name: /Por e-mail/ }).getAttribute("href"), "mailto:loja@example.test");
+      assert.equal(await page.getByRole("link", { name: /Pelo WhatsApp/ }).getAttribute("href"), "https://wa.me/5511999990000");
+      assert.match(await page.getByRole("region", { name: "Identificação do vendedor" }).textContent(), /11\.222\.333\/0001-81/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `Contact overflow at ${width}`);
+      await loadImages();
+      await page.screenshot({ path: `/tmp/commerce-contact-${theme}-${width}.png`, fullPage: true });
+      await page.goto(`${base}/merchant-settings`, { waitUntil: "networkidle" });
+      const form = page.getByRole("form", { name: "Identificação pública do vendedor" });
+      assert.equal(await form.getByRole("textbox").count(), 0);
+      await form.getByRole("checkbox").uncheck();
+      assert.equal(await form.getByRole("button", { name: "Salvar divulgação" }).isEnabled(), true);
+      await page.getByText("Revisar identidade, idioma e fontes de produtos", { exact: true }).click();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `Merchant settings overflow at ${width}`);
+      await page.screenshot({ path: `/tmp/commerce-merchant-settings-${width}.png`, fullPage: true });
+    }
+    console.log("Contact/footer and Merchant settings checked at 1280/390/320px: General profile, scoped navigation, real contact links, disclosure interaction, account checklist, no overflow or browser errors. Fixtures only, no database or external requests.");
+  }
+  if (commercialOnly && !merchantOnly) {
     for (const [width, theme] of [[1280, "light"], [390, "light"], [320, "dark"]]) {
       await page.setViewportSize({ width, height: 950 }); await page.goto(`${base}/?category=magnet&theme=${theme}`, { waitUntil: "networkidle" });
       assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), "Ímãs de geladeira personalizados");

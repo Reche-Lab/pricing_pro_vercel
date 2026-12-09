@@ -24,6 +24,7 @@ import { validateNfcCart } from "./commerce-nfc";
 import { nfcCustomerAllowed } from "@/domain/commerce/nfc";
 import { getNfcContract } from "./nfc-contracts";
 import { nfcTerms, nfcPolicySchema, NFC_TERMS_VERSION } from "@/domain/commerce/nfc-policy";
+import { TENANT_SELLER_JSON, PUBLIC_TENANT_SELLER_JSON, commerceSettingsForStorage } from "./commerce-seller";
 import {
   resolvePrintGeometry,
   resolvePrintMargins,
@@ -146,7 +147,7 @@ export async function getCommerceStore(
     `select s.tenant_id,s.enabled,s.status,s.platform_id,s.revision,s.updated_at,s.art_library_enabled,s.analytics_settings,
       t.slug,coalesce(pc.payment_environment,'production') as payment_environment,
       commerce_nfc_entitled(s.tenant_id) as nfc_entitled,
-      (case when $3::boolean then s.settings-'nfcTestEmails' else s.settings end) || jsonb_build_object('production',t.production_settings,'nfcPolicy',coalesce(nfc.policy,'{}')) as settings
+      (case when $3::boolean then s.settings-'nfcTestEmails' else s.settings end) || jsonb_build_object('production',t.production_settings,'nfcPolicy',coalesce(nfc.policy,'{}'),'seller',${PUBLIC_TENANT_SELLER_JSON}) as settings
       from commerce_stores s join tenants t on t.id=s.tenant_id left join commerce_payment_connections pc on pc.tenant_id=s.tenant_id
       left join tenant_nfc_contracts nfc on nfc.tenant_id=s.tenant_id
       where t.slug=$1 and t.status='active' and s.enabled and (s.status='published' or ($2 and s.status='paused'))`,
@@ -258,7 +259,7 @@ export async function getCommerceAdmin(userId: string, tenantId: string) {
   const [store, products, variants, platforms, payments, orders, readiness, olist] =
     await Promise.all([
       getPool().query(
-        `select s.*,t.slug from tenants t left join commerce_stores s on s.tenant_id=t.id where t.id=$1`,
+        `select s.*,t.slug,coalesce(s.settings,'{}') || jsonb_build_object('seller',${TENANT_SELLER_JSON}) as settings from tenants t left join commerce_stores s on s.tenant_id=t.id where t.id=$1`,
         [tenantId],
       ),
       getPool().query(
@@ -365,7 +366,7 @@ export async function saveCommerceStore(
       },
     };
   });
-  const storedSettings = { ...input.settings }; delete storedSettings.nfcPolicy;
+  const storedSettings = commerceSettingsForStorage(input.settings);
   await commerceTransaction(async (client) => {
     await client.query(
       `insert into commerce_stores(tenant_id,enabled,status,platform_id,settings) values($1,$2,$3,$4,$5) on conflict(tenant_id) do update set enabled=$2,status=$3,platform_id=$4,settings=$5,revision=commerce_stores.revision+1,updated_at=now()`,
@@ -558,7 +559,7 @@ export async function createCommerceOrder(
       );
     const lockedStore = (
       await client.query<CommerceStore>(
-        "select s.*,commerce_nfc_entitled(s.tenant_id) as nfc_entitled,s.settings || jsonb_build_object('production',t.production_settings,'nfcPolicy',coalesce(nfc.policy,'{}')) as settings from commerce_stores s join tenants t on t.id=s.tenant_id left join tenant_nfc_contracts nfc on nfc.tenant_id=s.tenant_id where s.tenant_id=$1 for share of s,t",
+        `select s.*,t.slug,commerce_nfc_entitled(s.tenant_id) as nfc_entitled,s.settings || jsonb_build_object('production',t.production_settings,'nfcPolicy',coalesce(nfc.policy,'{}'),'seller',${PUBLIC_TENANT_SELLER_JSON}) as settings from commerce_stores s join tenants t on t.id=s.tenant_id left join tenant_nfc_contracts nfc on nfc.tenant_id=s.tenant_id where s.tenant_id=$1 for share of s,t`,
         [store.tenant_id],
       )
     ).rows[0];

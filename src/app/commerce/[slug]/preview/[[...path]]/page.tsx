@@ -55,7 +55,7 @@ export default async function CommercePreviewPage({
     }
     throw error;
   });
-  const institutional = page ?? (path.length === 1 && path[0] === "condicoes" ? purchaseConditionsPage(slug, store.settings) : undefined);
+  const institutional = storeInstitutionalPage(slug, path, store.settings) ?? (path.length === 1 && path[0] === "condicoes" ? purchaseConditionsPage(slug, store.settings) : undefined);
   const blog = await readPublicBlog(store.tenant_id, slug, store.settings.name, true);
   const blogArticle = path.length === 2 && blogRequested ? blog.articles.find(a => a.slug === path[1]) : undefined;
   if (blogRequested && (!blog.articles.length || (path.length === 2 && !blogArticle))) notFound();
@@ -84,7 +84,7 @@ export default async function CommercePreviewPage({
       blogTitle={blog.settings.title}
       blogArticles={blog.articles.map(blogCard)}
       editorial={path.length === 0 && blog.articles.length > 0 ? <StoreBlogTeaser base={`/commerce/${slug}/preview`} blog={blog}/> : undefined}
-      institutionalLinks={storeInstitutionalPages(slug).map(({ slug, title }) => ({ slug, title }))}
+      institutionalLinks={storeInstitutionalPages(slug, store.settings).map(({ slug, title }) => ({ slug, title }))}
     >
       {blogRequested ? <StoreBlog base={`/commerce/${slug}/preview`} article={blogArticle} products={products} blog={blog} name={store.settings.name} slug={slug} preview/> : institutional ? <StoreInstitutionalPage slug={slug} page={institutional} settings={store.settings} preview featuredProduct={products.find(product => Boolean(product.imageUrl))} /> : null}
     </Storefront>

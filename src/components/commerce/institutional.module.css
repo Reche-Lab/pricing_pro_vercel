@@ -29,6 +29,15 @@
 .contactShortcut { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--highlight); margin: 24px 8px 0; }
 .contactShortcut svg:last-child { margin-left: auto; }
 .content { min-width: 0; }
+.channels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+.channels a { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 88px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); transition: border-color .18s, background .18s, transform .18s; }
+.channels a:hover { border-color: var(--highlight); background: var(--soft); transform: translateY(-2px); }
+.channels svg { flex-shrink: 0; color: var(--highlight); }
+.channels a > svg:last-child { margin-left: auto; }
+.channels span { min-width: 0; overflow-wrap: anywhere; }
+.channels strong { display: block; font-size: 14px; font-weight: 600; }
+.channels small { display: block; margin-top: 7px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+@media (max-width: 600px) { .channels { grid-template-columns: minmax(0, 1fr); } }
 .section { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 14px; padding: 28px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 24px; }
 .section:first-child { padding-top: 0; }
 .sectionNumber { padding-top: 4px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--highlight); }

@@ -55,6 +55,13 @@
 .address svg { margin-top:3px; }
 .address small { display:block; font-size:11px; margin-top:3px; }
 .bottom { display:flex; align-items:center; flex-wrap:wrap; gap:16px 24px; padding:18px 0; border-top:1px solid var(--line); }
+.seller { display:grid; gap:10px; padding:20px 0; border-top:1px solid var(--line); font-size:12px; line-height:1.7; color:var(--muted); }
+.seller p { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 16px; margin:0; overflow-wrap:anywhere; }
+.seller p:nth-child(2) { flex-wrap:nowrap; align-items:flex-start; gap:8px; }
+.seller strong { color:var(--ink); font-weight:600; }
+.seller svg { flex-shrink:0; margin-top:3px; }
+.seller a { display:flex; align-items:center; gap:6px; width:fit-content; max-width:100%; color:var(--highlight); }
+.seller a:hover { text-decoration:underline; text-underline-offset:3px; }
 .bottom>p { font-size:11px; color:var(--muted); margin:0 auto 0 0; overflow-wrap:anywhere; }
 .backTop { display:grid; place-items:center; height:38px; width:38px; flex-shrink:0; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--ink); transition:transform .2s ease-out,border-color .2s; }
 .backTop:is(:hover,:focus-visible) { transform:translateY(-2px); border-color:var(--highlight); }

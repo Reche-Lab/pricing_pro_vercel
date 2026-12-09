@@ -6,6 +6,7 @@ import { commerceProductPath } from "@/domain/commerce/product-urls";
 import { commerceCategoryPath, commerceCategoryLinkLabel } from "@/domain/commerce/store-content";
 import { groundShopMagnetCategory } from "@/domain/commerce/ground-shop-magnets";
 import { activeCommerceReturnPolicy } from "@/domain/commerce/return-policy";
+import { storePhoneLinks, storeSellerIdentity, sellerDocument, sellerAddress } from "@/domain/commerce/seller";
 import { ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, CreditCard, FileText, Mail, MapPin, MessageCircle, Paintbrush, Phone } from "lucide-react";
 import type { StoreSettings } from "@/domain/commerce/schemas";
 import type { StoreProduct } from "./StoreHome";
@@ -35,19 +36,14 @@ function FooterGroup({ title, links, view, base }: { title: string; links: Foote
   </details>;
 }
 
-function phoneLinks(value: string) {
-  if (!/^[+\d\s().-]+$/.test(value)) return null;
-  const digits = value.replace(/\D/g, "");
-  const international = value.trim().startsWith("+") || digits.length > 11 ? digits : `55${digits}`;
-  return /^[1-9]\d{9,14}$/.test(international) ? { tel: `tel:+${international}`, whatsapp: `https://wa.me/${international}` } : null;
-}
-
 export function StoreFooter({ settings, products, base, storeSlug, preview = false, libraryEnabled = false, blogEnabled = false, blogTitle = "Blog e ideias", institutionalLinks = [], payments, view = "home" }: Props) {
   const [logoFailed, setLogoFailed] = useState(false), [entered, setEntered] = useState(false);
   const footer = useRef<HTMLElement>(null);
   const personalized = products.some(product => product.personalized);
   const canCreate = settings.experience?.style === "studio" && products.some(product => product.personalized && product.geometry && product.artworkOptions?.mockup);
-  const phone = phoneLinks(settings.contactPhone);
+  const seller = storeSellerIdentity(storeSlug || "", settings);
+  const contactPhone = settings.contactPhone || seller?.phone || "";
+  const phone = storePhoneLinks(contactPhone);
   const canMove = settings.experience?.motion !== false;
   const showInvitation = products.length > 0 && !["checkout", "carrinho", "orcamento", "orcamentos", "pedidos", "conta"].includes(view);
   useEffect(() => setLogoFailed(false), [settings.logoUrl]);
@@ -68,7 +64,8 @@ export function StoreFooter({ settings, products, base, storeSlug, preview = fal
     ...(!preview ? [{ href: `${base}/pedidos`, label: "Acompanhar pedido" }, { href: `${base}/orcamentos`, label: "Meus orçamentos" }] : []),
   ];
   const information: FooterLink[] = [
-    ...institutionalLinks.filter(link => link.slug !== "condicoes").map(link => ({ href: `${base}/${link.slug}`, label: link.title })),
+    ...institutionalLinks.filter(link => !["condicoes", "contato"].includes(link.slug)).map(link => ({ href: `${base}/${link.slug}`, label: link.title })),
+    { href: `${base}/contato`, label: "Contato e informações da loja" },
     { href: `${base}/condicoes`, label: "Condições de compra" },
     ...(activeCommerceReturnPolicy(settings.returnPolicy) ? [{ href: `${base}/condicoes#trocas-e-devolucoes`, label: "Política de devolução da loja" }] : []),
   ];
@@ -93,12 +90,13 @@ export function StoreFooter({ settings, products, base, storeSlug, preview = fal
         <div className={styles.explore}><FooterGroup title="Produtos e criações" links={explore} view={view} base={base}/></div>
         <div className={styles.information}><FooterGroup title="Informações da loja" links={information} view={view} base={base}/></div>
         <section className={styles.contact} aria-label="Atendimento da loja"><h3>Conte com a gente</h3><p>Fale com a equipe da {settings.name}.</p>
-          {phone ? <><a className={styles.whatsapp} href={phone.whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={17} aria-hidden="true"/>Conversar pelo WhatsApp<ArrowUpRight size={13} aria-hidden="true"/></a><a className={styles.contactLink} href={phone.tel}><Phone size={14} aria-hidden="true"/>{settings.contactPhone}</a></> : null}
+          {phone ? <><a className={styles.whatsapp} href={phone.whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={17} aria-hidden="true"/>Conversar pelo WhatsApp<ArrowUpRight size={13} aria-hidden="true"/></a><a className={styles.contactLink} href={phone.tel}><Phone size={14} aria-hidden="true"/>{contactPhone}</a></> : null}
           {settings.contactEmail ? <a className={styles.contactLink} href={`mailto:${settings.contactEmail}`}><Mail size={14} aria-hidden="true"/>{settings.contactEmail}</a> : null}
           {settings.pickupEnabled && settings.pickupAddress ? <p className={styles.address}><MapPin size={15} aria-hidden="true"/><span>Retirada no local<small>{settings.pickupAddress}</small></span></p> : null}
         </section>
       </div>
 
+      {seller ? <section className={styles.seller} aria-label="Identificação do vendedor"><p><strong>{seller.companyName || settings.name}</strong>{sellerDocument(seller) ? <span>{seller.document.replace(/\D/g, "").length === 14 ? "CNPJ" : "CPF"}: {sellerDocument(seller)}</span> : null}</p>{sellerAddress(seller) ? <p><MapPin size={15} aria-hidden="true"/><span>Remetente / expedição: {sellerAddress(seller)}</span></p> : null}<Link href={`${base}/contato`} prefetch={false}>Contato e informações da loja<ArrowUpRight size={13} aria-hidden="true"/></Link></section> : null}
       <div className={styles.bottom}><p>© {new Date().getFullYear()} {settings.name}</p><PlatformSignature/><button type="button" className={styles.backTop} onClick={backToTop} aria-label="Voltar ao topo" title="Voltar ao topo"><ArrowUp size={17} aria-hidden="true"/></button></div>
     </div>
   </footer>;

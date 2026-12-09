@@ -17,7 +17,7 @@ export function commerceSitemapEntries(slug: string, products: ((CommerceProduct
     ...commerceCategoryNames(products.filter((product): product is CommerceProductLink & { category?: string } => typeof product !== "string")).map(category => ({ url: commerceCategoryPath(base, category) })),
     ...(articles.length ? [{ url: blogPath(base), lastModified: latest }, ...articles.map(article => ({ url: blogPath(base, article.slug), lastModified: article.updated }))] : []),
     ...(library ? [{ url: `${base}/artes` }, { url: `${base}/campanhas` }, ...library.campaigns.map(campaign => ({ url: `${base}/campanhas/${encodeURIComponent(campaign)}` }))] : []),
-    ...storeInstitutionalPages(slug).map(page => ({ url: `${base}/${page.slug}`, lastModified: INSTITUTIONAL_UPDATED })),
+    ...storeInstitutionalPages(slug).map(page => ({ url: `${base}/${page.slug}`, lastModified: page.updatedAt ?? INSTITUTIONAL_UPDATED })),
     ...products.map(product => ({ url: commerceProductPath(base, typeof product === "string" ? { id: product } : product) }))
   ];
 }

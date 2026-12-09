@@ -109,7 +109,7 @@ export default async function StorePage({ params, searchParams }: Props) {
   const hasBlog = blog.settings.enabled && blog.articles.length > 0;
   const blogArticle = path.length === 2 && path[0] === "blog" ? blog.articles.find(a => a.slug === path[1]) : undefined;
   const blogPath = hasBlog && path[0] === "blog" && (path.length === 1 || Boolean(blogArticle));
-  const institutional = storeInstitutionalPage(slug, path) ?? (path.length === 1 && path[0] === "condicoes" ? purchaseConditionsPage(slug, store.settings) : undefined);
+  const institutional = storeInstitutionalPage(slug, path, store.settings) ?? (path.length === 1 && path[0] === "condicoes" ? purchaseConditionsPage(slug, store.settings) : undefined);
   const libraryPath = Boolean(store.art_library_enabled) && store.status === "published" && ((path.length === 1 && ["artes", "campanhas"].includes(path[0])) || (path.length === 2 && path[0] === "campanhas" && libraryQuerySchema.safeParse({ campaign: path[1] }).success));
   const supported = blogPath || libraryPath || Boolean(institutional) || path[0] === "nfc" && Boolean(store.settings.nfcEnabled) ||
     path.length === 0 ||
@@ -161,7 +161,7 @@ export default async function StorePage({ params, searchParams }: Props) {
       blogTitle={blog.settings.title}
       blogArticles={hasBlog ? blog.articles.map(blogCard) : []}
       editorial={path.length === 0 && hasBlog ? <StoreBlogTeaser base={customDomain ? "" : `/loja/${slug}`} blog={blog}/> : undefined}
-      institutionalLinks={storeInstitutionalPages(slug).map(({ slug, title }) => ({ slug, title }))}
+      institutionalLinks={storeInstitutionalPages(slug, store.settings).map(({ slug, title }) => ({ slug, title }))}
     >
       {blogPath ? <>
         {store.status === "published" ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(storeBlogStructuredData(slug, store.settings, blogArticle, undefined, blog)) }} /> : null}

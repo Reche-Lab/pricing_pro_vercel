@@ -8,6 +8,7 @@ import { commerceMerchantSchema } from "./merchant";
 import { commerceReturnPolicySchema } from "./return-policy";
 import { nfcChoiceSchema } from "./nfc";
 import { nfcPolicySchema } from "./nfc-policy";
+import { storeSellerSchema } from "./seller";
 
 export const cartLineSchema = z
   .object({
@@ -39,6 +40,8 @@ export const storeSettingsSchema = z
       catalogHeading: z.string().trim().max(100).optional(), catalogDescription: z.string().trim().max(500).optional(),
     }).strict().optional(),
     logoUrl: safeImageUrl,
+    publishSellerIdentity: z.boolean().optional(),
+    seller: storeSellerSchema.nullable().optional(),
     returnPolicy: commerceReturnPolicySchema.optional(),
     nfcEnabled: z.boolean().optional(),
     nfcTestMode: z.boolean().optional(),
