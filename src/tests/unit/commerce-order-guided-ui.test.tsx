@@ -29,6 +29,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("unified staff order journey", () => {
+  it("offers early invoicing at the top while artwork approval and production are still pending", async () => {
+    show({ fact: { ...order, fulfillment_status: "received", prepared_artworks: 0, approved_artworks: 0 } });
+    const band = screen.getByRole("region", { name: "Andamento e próxima ação do pedido" });
+    fireEvent.click(await within(band).findByRole("button", { name: "Emitir NF-e antecipada" }));
+    const modal = screen.getByRole("dialog", { name: "Antecipar emissão da nota fiscal" });
+    expect(within(modal).getByText(/Aprovação das artes e produção continuarão/)).toBeVisible();
+    expect(within(modal).getByRole("button", { name: "Confirmar emissão antecipada" })).toBeDisabled();
+    expect(within(band).getByRole("heading", { name: "Vamos conferir as artes" })).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("places the production completion action in the guidance band, preserving its fiscal confirmation", async () => {
     vi.mocked(fetch).mockResolvedValue(Response.json({ error: "Confira a embalagem." }, { status: 409 }));
     show();

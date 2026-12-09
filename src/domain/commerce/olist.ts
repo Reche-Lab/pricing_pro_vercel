@@ -29,6 +29,7 @@ export type CommerceOlistJob = {
   invoice_id: string | null; invoice_number: string | null; invoice_series: string | null; invoice_status: number | null;
   invoice_link: string | null; authorization_requested_at: string | null; email_requested_at: string | null; expedition_id: string | null;
   production_completed_at: string | null; package_snapshot: SelectedPackage | null;
+  early_invoice_requested_at: string | null;
   shipping_synced_at: string | null;
   payment_kind: "pix" | "card" | "manual" | "other" | null;
   tracking_code: string | null; tracking_url: string | null;
@@ -47,15 +48,15 @@ export function commerceOlistShippingBlock(settings: CommerceOlistSettings, job:
   if (settings.autoDispatch && !pickup && !job.expedition_id) return "Aguarde a confirmação da expedição Olist antes de marcar como enviado.";
   return null;
 }
-export function nextCommerceOlistStage(order: Pick<CommerceOrder, "payment_status" | "payment_environment" | "deleted_at" | "snapshot">, job: CommerceOlistJob, settings: CommerceOlistSettings): CommerceOlistStage | null {
-  if (!settings.enabled || order.payment_status !== "paid" || order.payment_environment !== "production" || order.deleted_at) return null;
+export function nextCommerceOlistStage(order: Pick<CommerceOrder, "payment_status" | "payment_environment" | "deleted_at" | "snapshot"> & { cancelled_at?: CommerceOrder["cancelled_at"] }, job: CommerceOlistJob, settings: CommerceOlistSettings): CommerceOlistStage | null {
+  if (!settings.enabled || order.payment_status !== "paid" || order.payment_environment !== "production" || order.deleted_at || order.cancelled_at) return null;
   if (!job.customer_id) return "customer";
   if (!job.sales_order_id) return "sales_order";
-  if (!job.production_completed_at || !settings.autoInvoice) return null;
+  if ((!job.production_completed_at && !job.early_invoice_requested_at) || !settings.autoInvoice) return null;
   if (order.snapshot.delivery !== "pickup" && !job.shipping_synced_at && !job.invoice_id) return "shipping";
   if (!job.invoice_id) return "invoice_create";
   if (![6, 7].includes(job.invoice_status ?? 0)) return job.authorization_requested_at ? "invoice_status" : "invoice_authorize";
-  if (settings.autoDispatch && order.snapshot.delivery !== "pickup" && !job.expedition_id) return "dispatch";
+  if (job.production_completed_at && settings.autoDispatch && order.snapshot.delivery !== "pickup" && !job.expedition_id) return "dispatch";
   return null;
 }
 export type CommerceOlistProduct = { variant_id: string; external_id: string | null; sku: string | null };

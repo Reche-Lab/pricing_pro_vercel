@@ -28,7 +28,7 @@ const bundle = await build({
       if(path.endsWith('/artworks')){if(options.method==='POST')window.__mutations.push({path,body:JSON.parse(options.body)});return Response.json({proofs,editable:scenario==='artworks',canRelease:false,review:{total:2,reviewed:2,approved:order.approved_artworks,ready:true,reviewUrl:location.origin+'/cliente-aprovacao',notification:null}});}
       if(options.method==='POST'){
         const body=JSON.parse(options.body);window.__mutations.push({path,body});
-        if(path.endsWith('/olist')){olist={...olist,job:{...olist.job,production_completed_at:'now',status:'pending'}};return Response.json(olist)}
+        if(path.endsWith('/olist')){olist={...olist,job:{...olist.job,...(body.action==='invoice_early'?{early_invoice_requested_at:'now'}:{production_completed_at:'now'}),status:'pending'}};return Response.json(olist)}
         if(path.endsWith('/shipping'))return Response.json({...shipping,ok:true});
         return Response.json({ok:true});
       }
@@ -106,6 +106,29 @@ else {
       assert.ok(await page.locator('img[alt^="Arte de"]').evaluateAll(images=>images.every(image=>image.complete&&image.naturalWidth>0)),'Artwork thumbnails must render');
       await page.evaluate(()=>window.scrollTo(0,0));
       await page.screenshot({ path: `/tmp/order-workflow-${stage}-${width}.png`, fullPage: true });
+      if (stage === "artworks") {
+        const invoiceButton = band.getByRole('button', { name: 'Emitir NF-e antecipada' });
+        assert.ok(await invoiceButton.isVisible());
+        await invoiceButton.click();
+        const modal = page.getByRole('dialog', { name: 'Antecipar emissão da nota fiscal' });
+        const confirm = modal.getByRole('button', { name: 'Confirmar emissão antecipada' });
+        assert.equal(await confirm.isDisabled(), true);
+        assert.deepEqual(await page.evaluate(() => window.__mutations), []);
+        await modal.getByRole('textbox', { name: 'Motivo da antecipação' }).fill('Cliente solicitou nota antes da produção');
+        assert.equal(await confirm.isDisabled(), true);
+        await modal.getByRole('checkbox').check();
+        assert.equal(await confirm.isEnabled(), true);
+        const bounds = await modal.boundingBox();
+        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1 && bounds.y >= 0 && bounds.y + bounds.height <= height + 1);
+        assert.equal(await modal.evaluate(element => element.scrollWidth > element.clientWidth + 1), false);
+        await modal.screenshot({ path: `/tmp/order-workflow-early-invoice-${width}.png` });
+        await confirm.click();
+        await modal.waitFor({ state: 'hidden' });
+        await band.getByRole('button', { name: 'Ver situação da NF-e' }).waitFor();
+        await band.getByRole('link', { name: 'Conferir artes' }).waitFor();
+        assert.equal(await page.getByText('Produção conferida para faturamento', { exact: true }).count(), 0);
+        assert.deepEqual((await page.evaluate(() => window.__mutations)).map(call => call.body), [{ action: 'invoice_early', note: 'Cliente solicitou nota antes da produção', confirmEarlyInvoice: true }]);
+      }
       if (stage === "cart") {
         await band.getByRole("button", { name: "Comprar etiqueta de envio" }).click();
         const modal = page.getByRole("dialog", { name: "Confirmar cobrança da etiqueta" });

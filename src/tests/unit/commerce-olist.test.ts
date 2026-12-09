@@ -27,6 +27,21 @@ describe("commerce Olist automation policy", () => {
     expect(nextCommerceOlistStage({ ...order, snapshot: { ...order.snapshot, delivery: "delivery" } }, { ...issued, invoice_status: 6 }, settings)).toBe("dispatch");
     expect(nextCommerceOlistStage(order, { ...issued, invoice_status: 5 }, settings)).toBe("invoice_status");
   });
+  it("allows explicitly requested early invoicing without releasing dispatch or shipping", () => {
+    const settings = commerceOlistSettingsSchema.parse({ enabled: true });
+    const delivery = { ...order, snapshot: { ...order.snapshot, delivery: "delivery" as const } };
+    const early = { ...job, customer_id: "1", sales_order_id: "2", early_invoice_requested_at: "now" };
+    expect(nextCommerceOlistStage(delivery, early, settings)).toBe("shipping");
+    expect(nextCommerceOlistStage(delivery, { ...early, shipping_synced_at: "now" }, settings)).toBe("invoice_create");
+    expect(nextCommerceOlistStage(delivery, { ...early, invoice_id: "3" }, settings)).toBe("invoice_authorize");
+    const authorized = { ...early, invoice_id: "3", invoice_status: 6 };
+    expect(nextCommerceOlistStage(delivery, authorized, settings)).toBeNull();
+    expect(commerceOlistShippingBlock(settings, authorized, false)).toMatch(/Conclua a produção/);
+    expect(nextCommerceOlistStage(delivery, { ...authorized, production_completed_at: "now" }, settings)).toBe("dispatch");
+    for (const unavailable of [{ ...delivery, payment_status: "pending" }, { ...delivery, payment_environment: "test" as const }, { ...delivery, cancelled_at: new Date() }])
+      expect(nextCommerceOlistStage(unavailable, early, settings)).toBeNull();
+    expect(nextCommerceOlistStage(delivery, early, { ...settings, autoInvoice: false })).toBeNull();
+  });
   it("uses frozen totals, actual billing identity and explicit Olist IDs, never numeric SKU fallback", () => {
     const settings = commerceOlistSettingsSchema.parse({ manualReceivingId: "123" });
     const payload = buildCommerceOlistOrder(order, "22", [{ variant_id: "v", external_id: "777", sku: "999" }], settings, {});

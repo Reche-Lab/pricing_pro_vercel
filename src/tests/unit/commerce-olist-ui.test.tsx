@@ -14,6 +14,54 @@ const state = { configured: true, enabled: true, autoInvoice: true, autoDispatch
 beforeEach(() => { vi.mocked(storeRequest).mockResolvedValue(state); HTMLDialogElement.prototype.showModal = vi.fn(function(this: HTMLDialogElement) { this.setAttribute("open", ""); }); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 describe("commerce Olist UI", () => {
+  it("requires an early invoicing reason and explicit consent, then preserves production and shows pending fiscal status", async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ ...state, job: { ...state.job, early_invoice_requested_at: "now", status: "pending" } }));
+    vi.stubGlobal("fetch", fetcher);
+    render(<CommerceOrderOlist orderId="test" canManage paid production={false}/>);
+    fireEvent.click(await screen.findByRole("button", { name: "Emitir NF-e antecipada" }));
+    const modal = screen.getByRole("dialog", { name: "Antecipar emissão da nota fiscal" });
+    const reason = within(modal).getByLabelText("Motivo da antecipação");
+    const confirm = within(modal).getByRole("button", { name: "Confirmar emissão antecipada" });
+    fireEvent.change(reason, { target: { value: "Cliente solicitou faturamento antecipado" } });
+    expect(confirm).toBeDisabled();
+    fireEvent.submit(reason.closest("form")!); expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.click(within(modal).getByRole("checkbox")); expect(confirm).toBeEnabled();
+    fireEvent.submit(reason.closest("form")!);
+    await screen.findByText("Emissão antecipada solicitada");
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ action: "invoice_early", confirmEarlyInvoice: true, note: "Cliente solicitou faturamento antecipado" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Emitir NF-e antecipada" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver situação da NF-e" })).toBeInTheDocument();
+    expect(screen.queryByText("Produção conferida para faturamento")).not.toBeInTheDocument();
+  });
+  it("keeps early invoice failures in the modal and requests OAuth reconnection when necessary", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ error: "Confira a embalagem." }, { status: 409 })).mockResolvedValueOnce(Response.json({ reconnectRequired: true, code: "olist_oauth_invalid" }, { status: 409 }));
+    vi.stubGlobal("fetch", fetcher);
+    const reconnect = vi.fn(); window.addEventListener(OLIST_RECONNECT_EVENT, reconnect);
+    try {
+      render(<CommerceOrderOlist orderId="test" canManage paid production={false}/>);
+      fireEvent.click(await screen.findByRole("button", { name: "Emitir NF-e antecipada" }));
+      const reason = screen.getByLabelText("Motivo da antecipação");
+      fireEvent.change(reason, { target: { value: "Solicitação do cliente" } }); fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.submit(reason.closest("form")!);
+      expect((await screen.findByRole("alert")).closest("dialog")).toBeTruthy();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar emissão antecipada" })).toBeEnabled());
+      fireEvent.submit(reason.closest("form")!);
+      await waitFor(() => expect(reconnect).toHaveBeenCalledOnce());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } finally { window.removeEventListener(OLIST_RECONNECT_EVENT, reconnect); }
+  });
+  it("does not offer early fiscal mutations to unpaid, reader, test or already-invoiced orders", async () => {
+    for (const props of [{ canManage: false, paid: true }, { canManage: true, paid: false }, { canManage: true, paid: true, test: true }]) {
+      render(<CommerceOrderOlist orderId="test" production={false} {...props}/>);
+      await screen.findByRole("region", { name: "Integração do pedido com Olist" });
+      expect(screen.queryByRole("button", { name: "Emitir NF-e antecipada" })).not.toBeInTheDocument(); cleanup();
+    }
+    vi.mocked(storeRequest).mockResolvedValue({ ...state, job: { ...state.job, invoice_id: "33" } });
+    render(<CommerceOrderOlist orderId="test" canManage paid production={false}/>);
+    await screen.findByRole("region", { name: "Integração do pedido com Olist" });
+    expect(screen.queryByRole("button", { name: "Emitir NF-e antecipada" })).not.toBeInTheDocument();
+  });
   it("offers customer review and retry inside the guided details even when another step owns the main action", async () => {
     vi.mocked(storeRequest).mockResolvedValue({ ...state, job: { ...state.job, status: "review", customer_id: null, sales_order_id: null, last_error: "Uma chamada anterior pode ter sido concluída.", error_code: "olist_review_required" } });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ customers: [], billingDocument: "52998224725" })));

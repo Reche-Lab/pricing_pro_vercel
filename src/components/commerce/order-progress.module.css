@@ -40,6 +40,14 @@
 .documents > a, .documents > button { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding:8px 12px;border-radius:6px;background:#202d27;font-size: 12px; color: #b2e6d7; overflow-wrap: anywhere;transition:background .18s; }
 .documents > a:hover,.documents > button:hover { background:#2c4136; }
 .documents > span { font-size: 12px; color: #a1a1aa; }
+.earlyInvoice { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 20px;margin-top:16px;padding:14px 16px;background:#1b252e;border-left:3px solid #72b8d1; }
+.earlyInvoice > div { flex:1 1 230px;min-width:0; }
+.earlyInvoice strong { display:flex;align-items:center;gap:8px;font-size:13px;color:#d4ebf6; }
+.earlyInvoice p { margin-top:5px;font-size:12px;line-height:1.6;color:#b3c8d1; }
+.earlyInvoice a { text-decoration:underline;text-underline-offset:3px; }
+.earlyInvoice button { display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 14px;border:1px solid #639aaf;border-radius:6px;background:#284554;color:#e2f5fe;font-size:13px;font-weight:600;transition:background .18s; }
+.earlyInvoice button:hover:not(:disabled) { background:#335b6b; }
+.earlyInvoice button:disabled { opacity:.5;cursor:not-allowed; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px,300px); align-items: start; gap: 24px; }
 .content, .summary { min-width: 0; }
 .content { display:grid;gap:28px; }

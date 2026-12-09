@@ -63,7 +63,7 @@ export async function processCommerceOlistOrder(tenantId: string, orderId: strin
       const stage = nextCommerceOlistStage(order, job, settings);
       if (!stage) {
         const status = job.invoice_id && [6, 7].includes(job.invoice_status ?? 0) ? "done" : "waiting";
-        await client.query("update commerce_olist_orders set status=$3,last_error=null,error_code=null,updated_at=now() where tenant_id=$1 and order_id=$2 and status<>'stopped' and (production_completed_at is not null)=$4::boolean", [tenantId, orderId, status, Boolean(job.production_completed_at)]); return;
+        await client.query("update commerce_olist_orders set status=$3,last_error=null,error_code=null,updated_at=now() where tenant_id=$1 and order_id=$2 and status<>'stopped' and (production_completed_at is not null)=$4::boolean and (early_invoice_requested_at is not null)=$5::boolean", [tenantId, orderId, status, Boolean(job.production_completed_at), Boolean(job.early_invoice_requested_at)]); return;
       }
       const debugId = randomUUID();
       await client.query("update commerce_olist_orders set status='processing',debug_id=$3,updated_at=now() where tenant_id=$1 and order_id=$2 and status<>'stopped'", [tenantId, orderId, debugId]);

@@ -13,9 +13,11 @@ import { isOlistReconnectRequired } from "@/lib/olist/oauth-errors";
 import { OlistRequestError } from "@/services/olist/olist";
 import { commerceOlistCustomerChoices, linkCommerceOlistCustomer } from "@/services/commerce/olist-customer-review";
 import { commerceOlistEmailReview, updateCommerceOlistEmail } from "@/services/commerce/olist-email-review";
+import { requestCommerceOlistEarlyInvoice } from "@/services/commerce/olist-early-invoice";
 
 export const maxDuration = 60;
-const schema = z.object({ action: z.enum(["retry", "production_ready", "tracking", "customer_lookup", "customer_link", "email_review", "email_update", "email_use_olist"]), note: z.string().trim().min(5).max(500),
+const schema = z.object({ action: z.enum(["retry", "production_ready", "invoice_early", "tracking", "customer_lookup", "customer_link", "email_review", "email_update", "email_use_olist"]), note: z.string().trim().min(5).max(500),
+  confirmEarlyInvoice: z.boolean().optional(),
   reviewToken: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmEmailUpdate: z.boolean().optional(),
   confirmOlistEmail: z.boolean().optional(),
   customerId: z.string().regex(/^[1-9]\d{0,14}$/).optional(),
@@ -46,11 +48,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
     const orderId = parseOrderId((await params).orderId);
     const input = await readCommerceBody(request, schema, 4096);
     const order = await authorizedCommerceOrder(session.tenantId, orderId, null);
-    if (order.payment_status !== "paid" || order.payment_environment !== "production") throw new CommerceError("Confirme o pagamento de produção antes de sincronizar com Olist.", 409);
+    if (order.cancelled_at || order.payment_status !== "paid" || order.payment_environment !== "production") throw new CommerceError("Confirme o pagamento de produção de um pedido ativo antes de sincronizar com Olist.", 409);
     const settings = await getCommerceOlistSettings(session.tenantId);
     if (!settings.enabled) throw new CommerceError("Ative esta integração em Loja online > Olist.", 409);
     await commerceOlistConnection(session.tenantId);
-    if (input.action === "email_review") {
+    if (input.action === "invoice_early") {
+      if (input.confirmEarlyInvoice !== true) throw new CommerceError("Confirme explicitamente a emissão fiscal antes da produção.");
+      await requestCommerceOlistEarlyInvoice(session.tenantId, orderId, session.userId, input.note);
+    } else if (input.action === "email_review") {
       return commerceJson({ ok: true, emailReview: await commerceOlistEmailReview(session.tenantId, orderId) });
     } else if (input.action === "email_update" || input.action === "email_use_olist") {
       const useOlist = input.action === "email_use_olist";

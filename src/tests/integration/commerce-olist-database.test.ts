@@ -378,6 +378,66 @@ describe.skipIf(!url)("commerce Olist durable workflow in isolated Postgres", ()
     await getPool().query("update commerce_orders set fulfillment_status='production' where tenant_id=$1 and id=$2", [tenantId, orderId]);
     return action(new Request(`https://panel.example.test/api/commerce/admin/orders/${orderId}/olist`, { method: "POST", headers: { origin: "https://panel.example.test" }, body: JSON.stringify({ action: "production_ready", note: "Produção e embalagem conferidas" }) }), { params: Promise.resolve({ orderId }) });
   }
+  function earlyInvoice(orderId: string, confirmEarlyInvoice = true) {
+    return action(new Request(`https://panel.example.test/api/commerce/admin/orders/${orderId}/olist`, { method: "POST", headers: { origin: "https://panel.example.test" }, body: JSON.stringify({ action: "invoice_early", confirmEarlyInvoice, note: "Cliente solicitou faturamento antes da produção" }) }), { params: Promise.resolve({ orderId }) });
+  }
+  it("records explicit early invoicing once, emits before production, and only dispatches after actual completion", async () => {
+    const { tenantId, orderId } = await fixture(), api = provider();
+    login(tenantId);
+    expect((await earlyInvoice(orderId, false)).status).toBe(400);
+    expect((await getCommerceOlistJob(tenantId, orderId))?.early_invoice_requested_at).toBeNull();
+    const responses = await Promise.all([earlyInvoice(orderId), earlyInvoice(orderId)]);
+    expect(responses.map(response => response.status)).toEqual([200, 200]);
+    expect(await getCommerceOlistJob(tenantId, orderId)).toMatchObject({ early_invoice_requested_at: expect.any(String), production_completed_at: null });
+    expect((await getPool().query("select metadata from commerce_order_events where tenant_id=$1 and order_id=$2 and type='olist.invoice_early_requested'", [tenantId, orderId])).rows).toEqual([{ metadata: { actor, note: "Cliente solicitou faturamento antes da produção", productionCompleted: false } }]);
+    await processCommerceOlistOrder(tenantId, orderId, 6);
+    expect(await getCommerceOlistJob(tenantId, orderId)).toMatchObject({ invoice_id: "33", invoice_status: 6, production_completed_at: null, expedition_id: null });
+    expect((await getPool().query("select fulfillment_status from commerce_orders where tenant_id=$1 and id=$2", [tenantId, orderId])).rows[0].fulfillment_status).toBe("received");
+    expect(api.writes("/pedidos/22/gerar-nota-fiscal")).toHaveLength(1); expect(api.writes("/notas/33/emitir")).toHaveLength(1); expect(api.writes("/expedicao")).toHaveLength(0);
+    await earlyInvoice(orderId); await processCommerceOlistOrder(tenantId, orderId, 6);
+    expect(api.writes("/pedidos/22/gerar-nota-fiscal")).toHaveLength(1);
+    expect((await productionReady(tenantId, orderId)).status).toBe(200);
+    await processCommerceOlistOrder(tenantId, orderId, 6);
+    expect((await getCommerceOlistJob(tenantId, orderId))?.expedition_id).toBe("44");
+    expect(api.writes("/notas/33/emitir")).toHaveLength(1); expect(api.writes("/expedicao")).toHaveLength(1);
+  });
+  it("permits fiscal anticipation with missing artwork without approving it or clearing uncertain ERP attempts", async () => {
+    const { tenantId, orderId, snapshot } = await fixture(), api = provider(); login(tenantId);
+    snapshot.products[0].personalized = true;
+    await getPool().query("update commerce_orders set snapshot=$3 where tenant_id=$1 and id=$2", [tenantId, orderId, JSON.stringify(snapshot)]);
+    expect((await earlyInvoice(orderId)).status).toBe(200);
+    await processCommerceOlistOrder(tenantId, orderId, 6);
+    expect((await getCommerceOlistJob(tenantId, orderId))?.invoice_status).toBe(6);
+    expect((await getPool().query("select * from commerce_artwork_proofs where tenant_id=$1 and order_id=$2", [tenantId, orderId])).rows).toHaveLength(0);
+    expect((await productionReady(tenantId, orderId)).status).toBe(409);
+    expect(api.writes("/expedicao")).toHaveLength(0);
+    const blocked = await fixture(); login(blocked.tenantId);
+    await getPool().query("update commerce_olist_orders set status='review',attempt_stage='sales_order',last_error='Conferir chamada anterior' where tenant_id=$1 and order_id=$2", [blocked.tenantId, blocked.orderId]);
+    expect((await earlyInvoice(blocked.orderId)).status).toBe(200);
+    expect(await getCommerceOlistJob(blocked.tenantId, blocked.orderId)).toMatchObject({ status: "review", attempt_stage: "sales_order", last_error: "Conferir chamada anterior", early_invoice_requested_at: expect.any(String) });
+  });
+  it("does not grant early invoicing for unpaid, sandbox, cancelled, disabled fiscal or foreign-tenant orders", async () => {
+    for (const options of [{ paid: false }, { environment: "test" }, { cancelled: true }, { autoInvoice: false }, { foreign: true }]) {
+      const { tenantId, orderId } = await fixture(options); login(tenantId);
+      if ("cancelled" in options) await getPool().query("update commerce_orders set cancelled_at=now() where tenant_id=$1 and id=$2", [tenantId, orderId]);
+      if ("autoInvoice" in options) await saveCommerceOlistSettings(tenantId, actor, commerceOlistSettingsSchema.parse({ enabled: true, autoInvoice: false, manualReceivingId: "101" }));
+      if ("foreign" in options) login((await fixture()).tenantId);
+      expect([404, 409]).toContain((await earlyInvoice(orderId)).status);
+      expect((await getCommerceOlistJob(tenantId, orderId))?.early_invoice_requested_at ?? null).toBeNull();
+    }
+  });
+  it("does not interfere with an active worker and rolls back intent when packaging validation fails", async () => {
+    const { tenantId, orderId } = await fixture(); login(tenantId);
+    await getPool().query("insert into commerce_olist_leases(lock_key,token,expires_at) values($1,$2,now()+interval '1 minute')", [`commerce-olist:${tenantId}:${orderId}`, randomUUID()]);
+    expect((await earlyInvoice(orderId)).status).toBe(409);
+    expect((await getCommerceOlistJob(tenantId, orderId))?.early_invoice_requested_at).toBeNull();
+    await getPool().query("delete from commerce_olist_leases where lock_key=$1", [`commerce-olist:${tenantId}:${orderId}`]);
+    await getPool().query("delete from packaging_boxes where tenant_id=$1", [tenantId]);
+    expect((await earlyInvoice(orderId)).status).toBe(409);
+    expect((await getCommerceOlistJob(tenantId, orderId))?.early_invoice_requested_at).toBeNull();
+    expect((await getPool().query("select 1 from commerce_order_events where tenant_id=$1 and order_id=$2 and type='olist.invoice_early_requested'", [tenantId, orderId])).rowCount).toBe(0);
+    expect((await getPool().query("select 1 from commerce_olist_leases where lock_key=$1", [`commerce-olist:${tenantId}:${orderId}`])).rowCount).toBe(0);
+  });
   it("does not queue tenants without Olist, disabled settings, pending payments or sandbox orders", async () => {
     for (const options of [{ configured: false }, { enabled: false }, { paid: false }, { environment: "test" }]) {
       const { tenantId, orderId } = await fixture(options);

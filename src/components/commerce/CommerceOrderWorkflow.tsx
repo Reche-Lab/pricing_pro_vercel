@@ -21,6 +21,7 @@ export function CommerceOrderWorkflow({ order, canManage, initialOlist, pickup, 
   const router = useRouter();
   const [olist, setOlist] = useState(initialOlist), [shipping, setShipping] = useState<CommerceOrderShippingState | null>(null);
   const [actionTarget, setActionTarget] = useState<HTMLDivElement | null>(null), [copied, setCopied] = useState("");
+  const [fiscalTarget, setFiscalTarget] = useState<HTMLDivElement | null>(null);
   const [shippingReadError, setShippingReadError] = useState("");
   const [reconnectedAttempt, setReconnectedAttempt] = useState<string | null>(null);
   const lastCarrierStatus = useRef<string | null>(null);
@@ -74,6 +75,7 @@ export function CommerceOrderWorkflow({ order, canManage, initialOlist, pickup, 
         <div><span className={s.eyebrow}>{automatic ? "Processamento automático" : progress.owner ? "Próximo passo" : "Situação do pedido"}</span><h3>{progress.title}</h3><p>{progress.description}</p>{olist.job?.last_error ? <a href="#pedido-integracoes" className={s.issue}><CircleAlert size={15}/>Conferir pendência da integração</a> : null}</div>
         <div className={s.nextAction} ref={setActionTarget}>{progress.owner === "artworks" ? <a className={s.primary} href="#pedido-artes">Conferir artes<ArrowRight size={16}/></a> : automatic ? <span role="status" className={s.processing}><Loader2 size={16}/>Aguardando confirmação</span> : null}{!canManage && progress.owner && progress.owner !== "artworks" ? <span className={s.readOnly}>Somente leitura. A equipe responsável pode continuar.</span> : null}</div>
       </div>
+      <div ref={setFiscalTarget}/>
       {invoiceLink || labelLink || trackingLink || trackingCode ? <nav className={s.documents} aria-label="Documentos e rastreamento do pedido">
         {invoiceLink ? <a href={invoiceLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Nota fiscal</a> : null}
         {labelLink && canManage ? <a href={labelLink} target="_blank" rel="noopener noreferrer"><Printer size={16}/>Imprimir etiqueta</a> : null}
@@ -86,7 +88,7 @@ export function CommerceOrderWorkflow({ order, canManage, initialOlist, pickup, 
     <div className={s.layout}><div className={s.content}>
       <div id="pedido-artes" className={s.anchor}>{children}</div>
       <div id="pedido-producao" className={s.anchor}><CommerceOrderProduction order={order} canManage={canManage} shippingBlockedReason={shippingBlockedReason} guided pickup={pickup} actionTarget={progress.owner === "production" ? actionTarget : null}/></div>
-      {olist.configured ? <div id="pedido-integracoes" className={s.anchor}><CommerceOrderOlist orderId={order.id} canManage={canManage} paid={order.payment_status === "paid" && !order.cancelled_at} production={order.fulfillment_status === "production"} test={order.payment_environment === "test"} pickup={pickup} onStateChange={updateOlist} guided={{ target: progress.owner === "olist" ? actionTarget : null, action: progress.olistAction }}/></div> : null}
+      {olist.configured ? <div id="pedido-integracoes" className={s.anchor}><CommerceOrderOlist orderId={order.id} canManage={canManage} paid={order.payment_status === "paid" && !order.cancelled_at} production={order.fulfillment_status === "production"} test={order.payment_environment !== "production"} pickup={pickup} fiscalTarget={fiscalTarget} onStateChange={updateOlist} guided={{ target: progress.owner === "olist" ? actionTarget : null, action: progress.olistAction }}/></div> : null}
       {hasShipping || deliveryAdjustment ? <div id="pedido-envio" className={s.anchor}>{hasShipping ? <details className={s.shipping} open={progress.owner === "shipping" || Boolean(shipping?.shipping?.last_error)}><summary className={s.disclosure}><span className={s.sectionIcon}><Truck size={19}/></span><span className={s.disclosureText}><strong>Preparação do envio · Melhor Envio</strong><small>{shipping?.contracted?.name ?? "Serviço contratado, etiqueta e rastreamento"}</small></span><ChevronDown className={s.chevron} size={17}/></summary><CommerceOrderShipping orderId={order.id} canManage={canManage} guided actionTarget={progress.owner === "shipping" ? actionTarget : null} onStateChange={updateShipping} onReadError={setShippingReadError}/></details> : null}{deliveryAdjustment}</div> : null}
       {history ? <div id="pedido-historico" className={s.anchor}>{history}</div> : null}
     </div><aside id="pedido-resumo" aria-label="Resumo financeiro e dados do cliente" className={s.summary}><span className={s.summaryEyebrow}><WalletCards size={15}/>Dados da compra</span>{summary}</aside></div>

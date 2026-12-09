@@ -9,6 +9,7 @@
 - [x] Cadastro/vínculo do cliente por CPF/CNPJ exato, sem associação automática por nome e sem sobrescrever cadastros globais.
 - [x] Pedido de venda com IDs Olist dos produtos, quantidades, artes, valores congelados, benefício por arte, frete e destinatário.
 - [x] Produção e aprovação de artes continuam internas; conclusão explícita da produção libera faturamento.
+- [x] Exceção por pedido: emissão antecipada, com confirmação e motivo, sem concluir produção ou aprovar artes.
 - [x] Conferência da embalagem, peso e transporte antes de gerar a nota.
 - [x] Geração e autorização fiscal separadas, somente com pagamento de produção confirmado.
 - [x] Solicitação de e-mail pelo serviço Olist (`enviarEmail`), com validação do destinatário da nota.
@@ -27,6 +28,7 @@
 ## Ativação
 
 1. Execute `supabase/migrations/0074_commerce_olist_automation.sql` depois das migrations anteriores.
+   Para a emissão antecipada, aplique também `0099_commerce_early_invoice.sql` antes do deploy correspondente.
 2. Em Configurações > Geral > Olist e CRM, conecte a conta correta. Permita leitura/escrita de Contatos, Pedidos e Notas Fiscais e leitura/escrita de Expedição; permita leitura de Formas de recebimento e Categorias. Alterações de permissão exigem nova autorização OAuth.
 3. Confira os IDs Olist dos produtos em Produtos. SKU, mesmo numérico, não será tratado como ID nesta automação.
 4. Configure as correspondências de envio/SEDEX/PAC na integração Olist e confira pesos, dimensões e caixas.
@@ -96,7 +98,15 @@ Contrato de expedição: [Swagger oficial Olist API v3](https://erp.tiny.com.br/
 
 Após publicar a correção, abra **Loja online > Pedidos**, selecione o pedido e use **Olist > Conferir e retomar**. O deploy não desbloqueia automaticamente pedidos que exigiam revisão. Não é necessário excluir o cliente, refazer o pagamento nem limpar IDs no banco.
 
-O pedido de venda é criado após resolver o cliente. A geração e autorização da NF-e continuam dependendo de **Concluir produção** e das configurações de automação. A expedição depende da autorização fiscal e não se aplica à retirada.
+O pedido de venda é criado após resolver o cliente. Por padrão, a geração e autorização da NF-e dependem de **Concluir produção** e das configurações de automação. A exceção é a antecipação explícita descrita abaixo. A expedição continua exigindo produção concluída e autorização fiscal; não se aplica à retirada.
+
+### Antecipar a nota fiscal
+
+No topo do pedido, **Emitir NF-e antecipada** permite faturar antes de iniciar a produção ou aprovar as artes. A ação exige permissão de gestão de pedidos, pagamento de produção confirmado, pedido ativo e integração Olist com emissão fiscal habilitada. Pedidos de teste não emitem documentos reais.
+
+O modal exige um motivo e confirmação explícita. A escolha é persistida por pedido e registrada no histórico com responsável e horário. Peso, embalagem, destinatário fiscal, valores e referências existentes continuam sendo conferidos; pendências de cadastro ou OAuth não são ignoradas. Cliente e pedido de venda são criados/vinculados primeiro, quando necessário.
+
+Depois de solicitar, o topo mostra a situação da emissão e um atalho para as etapas Olist, sem oferecer outra emissão. Repetir a mesma solicitação não duplica o registro nem recria a nota. A aprovação das artes e `production_completed_at` não mudam. A expedição só é liberada após a conclusão real da produção e a autorização fiscal. Concluir a produção posteriormente reaproveita a nota existente.
 
 Os logs `Commerce Olist customer lookup completed` informam formato de busca, paginação e contagens, sem CPF/CNPJ ou e-mail. `Commerce Olist customer resolved` registra o ID e a origem do vínculo (`saved_mapping`, `document_lookup`, `created` ou `verified_create_conflict`). Falhas do worker incluem tipo de erro e campos recusados pelo Olist.
 

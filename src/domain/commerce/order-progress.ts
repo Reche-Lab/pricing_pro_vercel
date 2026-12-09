@@ -44,7 +44,7 @@ export function orderProgress({ order, olist, shipping, pickup, melhorEnvio }: I
     if (!job || !["pending", "processing"].includes(job.status)) { owner = "olist"; olistAction = "retry"; }
   } else if (erp && !productionDone) {
     stage = "production"; owner = "olist"; olistAction = "production_ready"; title = "Como está a produção?";
-    description = olist.autoInvoice ? "Quando os produtos e a embalagem estiverem conferidos, conclua a produção para liberar a emissão da NF-e." : "Conclua a produção após conferir os produtos e a embalagem. O faturamento automático está desativado.";
+    description = job?.early_invoice_requested_at ? "A NF-e foi solicitada separadamente. Conclua a produção somente após conferir os produtos e a embalagem; a expedição continua aguardando essa conferência." : olist.autoInvoice ? "Quando os produtos e a embalagem estiverem conferidos, conclua a produção para liberar a emissão da NF-e." : "Conclua a produção após conferir os produtos e a embalagem. O faturamento automático está desativado.";
   } else if (!fiscalDone || !dispatchDone) {
     stage = fiscalDone ? "shipping" : "fiscal"; title = !fiscalDone ? job?.invoice_id ? "Aguardando autorização da NF-e" : "Preparando a nota fiscal" : "Preparando a expedição no Olist";
     description = "Esta etapa é automática. Você não precisa emitir novamente nem refazer o pagamento.";
