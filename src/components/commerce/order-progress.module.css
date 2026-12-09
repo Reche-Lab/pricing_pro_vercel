@@ -73,6 +73,9 @@
 .sectionHeading small { display:block;margin-top:3px;font-size:12px;line-height:1.6;color:#a1aaa5;font-weight:400; }
 .panel { min-width:0;padding:20px;background:#141917;border-block:1px solid #29362f;--section-accent:#8dd8b6;--section-tint:#20382c; }
 .production { background:#131c18;border-left:3px solid #477d63; }
+.printPanel { scroll-margin-top:24px; }
+.printPanel[data-print-guidance="true"] { border-left-color:#8cddb3; }
+.printPanel[data-print-guidance="true"] .printActions > a:first-child { background:#1c4935;border-color:#78cda3;color:#d8ffeb; }
 .printOptions { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px 16px; }
 .printOptions > div { min-width:0; }
 .statusBadge { display:inline-flex;align-items:center;gap:5px;flex:none;padding:5px 8px;border-radius:5px;font-size:10px;font-weight:600;color:#e8c887;background:#352c1b;line-height:1.6; }

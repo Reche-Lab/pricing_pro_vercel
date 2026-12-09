@@ -76,6 +76,21 @@ describe("unified staff order journey", () => {
     expect((await screen.findByText("Integrações e detalhes · Olist")).closest("details")).not.toHaveAttribute("open");
     expect(screen.getByRole("link", { name: "Baixar PDF de produção" })).toBeInTheDocument();
   });
+  it("takes the top production action back to its printing section after confirmation", async () => {
+    show({ fact: { ...order, fulfillment_status: "received" } });
+    const band = screen.getByRole("region", { name: "Andamento e próxima ação do pedido" });
+    const print = screen.getByRole("region", { name: "Produção e impressão" }), scroll = vi.fn();
+    Object.defineProperty(print, "scrollIntoView", { configurable: true, value: scroll });
+    fireEvent.click(within(band).getByRole("button", { name: "Iniciar produção" }));
+    expect(scroll).not.toHaveBeenCalled();
+    const modal = screen.getByRole("dialog", { name: "Iniciar produção" });
+    fireEvent.change(within(modal).getByLabelText("Observação"), { target: { value: "Iniciar lote aprovado" } });
+    fireEvent.click(within(modal).getByRole("button", { name: "Confirmar" }));
+    await screen.findByText("Produção iniciada. Visualize ou baixe as folhas A4 para imprimir as artes.");
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(within(print).getByRole("link", { name: "Visualizar folhas A4" })).toHaveFocus();
+    expect(within(print).getByRole("link", { name: "Baixar PDF de produção" })).toBeInTheDocument();
+  });
 
   it("waits without offering another invoice while fiscal authorization is pending", async () => {
     const pending = { ...initial, job: { ...initial.job!, status: "pending" as const, production_completed_at: "now", invoice_id: "33", authorization_requested_at: "now" } };

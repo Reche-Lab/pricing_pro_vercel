@@ -71,17 +71,20 @@ await new Promise(done => server.listen(0, "127.0.0.1", done));
 const base = `http://127.0.0.1:${server.address().port}`;
 if (process.argv.includes("--serve")) console.log(`Order workflow preview (isolated, simulated operations): ${base}`);
 else {
+  const productionFocusOnly = process.argv.includes("--production-focus");
   const require = createRequire(import.meta.url);
   const { chromium } = require(process.env.COMMERCE_PLAYWRIGHT_PATH || "playwright");
   let browser;
   try {
-    browser = await chromium.launch({ headless: true, executablePath: process.env.COMMERCE_BROWSER_EXECUTABLE || undefined, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--renderer-process-limit=1", "--js-flags=--max-old-space-size=128"] });
+    browser = await chromium.launch({ headless: true, executablePath: process.env.COMMERCE_BROWSER_EXECUTABLE || undefined, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--renderer-process-limit=1", `--js-flags=--max-old-space-size=${productionFocusOnly ? 64 : 128}`] });
     const context = await browser.newContext({ reducedMotion: "reduce" });
     await context.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
     const page = await context.newPage(), errors = [];
     page.on("pageerror", error => errors.push(error.message));
     page.setDefaultTimeout(10000);
-    for (const [width, height] of [[1440, 1000], [390, 844], [320, 740], [844, 390]]) for (const stage of ["artworks", "ready", "production", "invoice", "shipping", "label", "cart", "generating"]) {
+    const viewports = productionFocusOnly ? [[1280, 900], [390, 844]] : [[1440, 1000], [390, 844], [320, 740], [844, 390]];
+    const stages = productionFocusOnly ? ["ready"] : ["artworks", "ready", "production", "invoice", "shipping", "label", "cart", "generating"];
+    for (const [width, height] of viewports) for (const stage of stages) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}/?stage=${stage}`, { waitUntil: "networkidle" });
       const band = page.getByRole("region", { name: "Andamento e próxima ação do pedido" });
@@ -111,6 +114,23 @@ else {
       assert.ok(await page.locator('img[alt^="Arte de"]').evaluateAll(images=>images.every(image=>image.complete&&image.naturalWidth>0)),'Artwork thumbnails must render');
       await page.evaluate(()=>window.scrollTo(0,0));
       await page.screenshot({ path: `/tmp/order-workflow-${stage}-${width}.png`, fullPage: true });
+      if (stage === "ready") {
+        await band.getByRole("button", { name: "Iniciar produção", exact: true }).click();
+        const modal = page.getByRole("dialog", { name: "Iniciar produção", exact: true });
+        await modal.getByRole("textbox", { name: "Observação" }).fill("Artes aprovadas e materiais conferidos");
+        assert.deepEqual(await page.evaluate(() => window.__mutations), []);
+        await modal.getByRole("button", { name: "Confirmar", exact: true }).click();
+        await modal.waitFor({ state: "hidden" });
+        const panel = page.getByRole("region", { name: "Produção e impressão", exact: true });
+        const preview = panel.getByRole("link", { name: "Visualizar folhas A4" });
+        await panel.getByText("Produção iniciada. Visualize ou baixe as folhas A4 para imprimir as artes.").waitFor();
+        assert.equal(await preview.evaluate(element => document.activeElement === element), true);
+        const bounds = await preview.boundingBox();
+        assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= height + 1, "Print action must be visible after production starts");
+        assert.equal(context.pages().length, 1, "Do not open the PDF automatically");
+        assert.deepEqual((await page.evaluate(() => window.__mutations)).map(call => call.body), [{ action: "production", note: "Artes aprovadas e materiais conferidos" }]);
+        await panel.screenshot({ path: `/tmp/order-workflow-print-guidance-${width}.png` });
+      }
       if (stage === "artworks") {
         const invoiceButton = band.getByRole('button', { name: 'Emitir NF-e antecipada' });
         assert.ok(await invoiceButton.isVisible());
@@ -159,6 +179,7 @@ else {
         assert.equal((await page.evaluate(() => window.__mutations)).length, 1);
       }
     }
+    if (!productionFocusOnly) {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(`${base}/?stage=production`, { waitUntil: "networkidle" });
     await page.locator('.fixture').evaluate(element => { element.style.maxWidth = '840px'; });
@@ -182,7 +203,8 @@ else {
       assert.deepEqual(await page.evaluate(() => window.__mutations), []);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
     }
+    }
     assert.deepEqual(errors, []);
-    console.log("Order workflow verified: guided production/fiscal/shipping stages, one next action, real confirmation modals, safe links, tracking, pickup/no ERP, read-only/test guards, desktop/mobile/landscape, no overflow or real external mutations.");
+    console.log(productionFocusOnly ? "Production print navigation verified on desktop/mobile: confirmation, scroll, keyboard focus, visible print actions, no automatic PDF opening or real mutations." : "Order workflow verified: guided production/fiscal/shipping stages, one next action, real confirmation modals, safe links, tracking, pickup/no ERP, read-only/test guards, desktop/mobile/landscape, no overflow or real external mutations.");
   } finally { await browser?.close(); await new Promise(done => server.close(done)); }
 }

@@ -60,6 +60,53 @@ describe("staff purchase and production UX", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("A arte foi alterada."));
     expect(refresh).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Produção iniciada/)).not.toBeInTheDocument();
+  });
+  it("guides the operator to print only after production start succeeds, preserving the selected PDF options", async () => {
+    const scroll = vi.fn();
+    vi.mocked(storeRequest).mockResolvedValue({ ok: true });
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
+    const view = render(<CommerceOrderProduction order={order} canManage/>);
+    const panel = screen.getByRole("region", { name: "Produção e impressão" });
+    Object.defineProperty(panel, "scrollIntoView", { configurable: true, value: scroll });
+    fireEvent.click(screen.getByLabelText("Incluir linhas de corte no PDF"));
+    fireEvent.click(screen.getByLabelText("Incluir ficha do pedido antes das artes"));
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar produção" }));
+    expect(scroll).not.toHaveBeenCalled(); expect(storeRequest).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Observação"), { target: { value: "Artes e materiais conferidos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    await screen.findByText("Produção iniciada. Visualize ou baixe as folhas A4 para imprimir as artes.");
+    expect(scroll).toHaveBeenCalledWith({ behavior: "auto", block: "start" });
+    const preview = screen.getByRole("link", { name: "Visualizar folhas A4" });
+    expect(preview).toHaveFocus();
+    expect(preview).toHaveAttribute("href", expect.stringContaining("cutLines=0&orderSheet=1"));
+    expect(panel).toHaveAttribute("data-print-guidance", "true");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(storeRequest).toHaveBeenCalledOnce();
+    expect(storeRequest).toHaveBeenCalledWith(`/api/commerce/admin/orders/${order.id}`, "POST", { action: "production", note: "Artes e materiais conferidos" });
+    view.rerender(<CommerceOrderProduction order={{ ...order, fulfillment_status: "production" }} canManage/>);
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar postagem" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(storeRequest).toHaveBeenCalledOnce();
+  });
+  it("does not start production or move to printing when the confirmation is cancelled", () => {
+    render(<CommerceOrderProduction order={order} canManage/>);
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar produção" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Produção e impressão" })).not.toHaveAttribute("data-print-guidance");
+    expect(storeRequest).not.toHaveBeenCalled();
+  });
+  it("focuses the production section without inventing a PDF when the order has no artwork", async () => {
+    vi.mocked(storeRequest).mockResolvedValue({ ok: true });
+    render(<CommerceOrderProduction order={{ ...order, required_artworks: 0, approved_artworks: 0, prepared_artworks: 0 }} canManage/>);
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar produção" }));
+    fireEvent.change(screen.getByLabelText("Observação"), { target: { value: "Materiais conferidos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    await screen.findByText("Produção iniciada. Este pedido não precisa de folhas de arte.");
+    expect(screen.getByRole("region", { name: "Produção e impressão" })).toHaveFocus();
+    expect(screen.queryByRole("link", { name: "Visualizar folhas A4" })).not.toBeInTheDocument();
   });
   it("shows purchase updates with direct navigation and supports closing with Escape", async () => {
     render(<CommerceOrderAlerts />);
