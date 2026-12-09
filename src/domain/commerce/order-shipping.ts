@@ -22,6 +22,7 @@ export type OrderShipment = {
   id: string; tenant_id: string; order_id: string; connection_id: string; service_code: string; service_name: string;
   status: string; quoted_cents: number; purchase_cents: number | null;
   purchase_attempted_at: string | Date | null;
+  generation_requested_at: string | Date | null;
   snapshot: { carrier?: CarrierSnapshot; invoiceKey?: string; senderStateRegister?: string; review?: ShippingReview };
   tracking_code: string | null; tracking_url: string | null; label_url: string | null;
   production_ready_at: string | Date | null; posted_at: string | Date | null; delivered_at: string | Date | null;

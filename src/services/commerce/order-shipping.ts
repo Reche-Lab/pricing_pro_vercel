@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import type { PoolClient } from "pg";
 import { getPool } from "@/lib/db/client";
 import { commerceTransaction, type CommerceOrder } from "@/repositories/commerce";
 import { getOrderShipment, isoUnknown, persistShippingParcel } from "@/repositories/commerce-shipping";
@@ -15,20 +16,35 @@ import { commerceOlistRequest } from "./olist-client";
 import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
 import { getAdditionalDelivery } from "@/repositories/commerce-additional-delivery";
 import { effectiveDeliveryOrder } from "@/domain/commerce/additional-delivery";
+import { commerceOlistSettingsSchema, commerceOlistShippingBlock, type CommerceOlistJob } from "@/domain/commerce/olist";
+
+const preparesShipping = (action: string) => ["review", "cart", "checkout", "generate"].includes(action);
+async function olistShippingReadiness(tenantId: string, orderId: string, client: Pick<PoolClient, "query"> = getPool()) {
+  const row = (await client.query<{ settings: unknown; job: CommerceOlistJob | null }>(`select c.settings,to_jsonb(j) as job from commerce_olist_settings c
+    left join commerce_olist_orders j on j.tenant_id=c.tenant_id and j.order_id=$2 where c.tenant_id=$1`, [tenantId, orderId])).rows[0];
+  const settings = commerceOlistSettingsSchema.parse(row?.settings ?? {});
+  const reason = settings.enabled && !row?.job?.production_completed_at
+    ? "Conclua a produção no painel do pedido antes de preparar a etiqueta. A emissão antecipada da NF-e não conclui a produção."
+    : commerceOlistShippingBlock(settings, row?.job ?? null, false);
+  return { managed: settings.enabled, reason };
+}
 
 export async function commerceOrderShippingState(tenantId: string, orderId: string) {
   const original = await authorizedCommerceOrder(tenantId, orderId, null), adjustment = await getAdditionalDelivery(tenantId, orderId);
   const order = effectiveDeliveryOrder(original, adjustment);
   const shipping = await getOrderShipment(tenantId, orderId);
   const olistJob = await getCommerceOlistJob(tenantId, orderId);
+  const fiscalReadiness = await olistShippingReadiness(tenantId, orderId);
+  const eligibility = shippingEligibility(order);
   const notifications = (await getPool().query("select count(*) filter(where status in ('pending','sending'))::integer as pending,count(*) filter(where status='failed')::integer as failed from commerce_order_notifications where tenant_id=$1 and order_id=$2", [tenantId, orderId])).rows[0];
   return {
     contracted: order.snapshot.shippingOption ? { name: order.snapshot.shippingOption.name, priceCents: adjustment?.shipping_option.priceCents ?? order.shipping_cents } : null,
-    readiness: adjustment?.payment_status === "pending" ? { eligible: false, reason: "Confirme o recebimento do frete adicional antes de preparar ou comprar a etiqueta." } : shippingEligibility(order), notifications,
+    readiness: adjustment?.payment_status === "pending" ? { eligible: false, reason: "Confirme o recebimento do frete adicional antes de preparar ou comprar a etiqueta." } : eligibility.eligible && fiscalReadiness.reason ? { eligible: false, reason: fiscalReadiness.reason } : eligibility, notifications,
     fiscal: { invoiceKey: shipping?.snapshot.invoiceKey ?? null, senderStateRegister: shipping?.snapshot.senderStateRegister ?? null,
-      productionReady: Boolean(shipping?.production_ready_at || olistJob?.production_completed_at),
-      productionSource: olistJob?.production_completed_at ? "olist" as const : shipping?.production_ready_at ? "shipping" as const : null },
-    shipping: shipping ? { id: shipping.id, status: shipping.operation ? "processing" : shipping.purchase_attempted_at && shipping.status === "cart" ? "review" : shipping.status, service_name: shipping.service_name,
+      productionReady: fiscalReadiness.managed ? Boolean(olistJob?.production_completed_at) : Boolean(shipping?.production_ready_at || olistJob?.production_completed_at),
+      productionSource: olistJob?.production_completed_at ? "olist" as const : !fiscalReadiness.managed && shipping?.production_ready_at ? "shipping" as const : null,
+      productionManagedByOlist: fiscalReadiness.managed },
+    shipping: shipping ? { id: shipping.id, status: shipping.operation ? "processing" : shipping.purchase_attempted_at && shipping.status === "cart" ? "review" : shipping.generation_requested_at && shipping.status === "purchased" ? "generating" : shipping.status, service_name: shipping.service_name,
       quoted_cents: shipping.snapshot.review?.currentCents ?? shipping.quoted_cents, purchase_cents: shipping.purchase_cents, tracking_code: shipping.tracking_code,
       tracking_url: safeShippingUrl(shipping.tracking_url), label_url: safeShippingUrl(shipping.label_url), last_error: shipping.last_error,
       olist_tracking_error: "olist_tracking_error" in shipping && shipping.olist_tracking_error ? "O rastreio foi salvo. A atualização no Olist está pendente; confira a conexão e as permissões." : null,
@@ -44,6 +60,10 @@ export async function performCommerceOrderShipping(tenantId: string, orderId: st
   const order = effectiveDeliveryOrder(original, adjustment);
   const eligible = shippingEligibility(order);
   if (!eligible.eligible) throw new CommerceError(eligible.reason!, 409);
+  if (preparesShipping(input.action)) {
+    const fiscalReadiness = await olistShippingReadiness(tenantId, orderId);
+    if (fiscalReadiness.reason) throw new CommerceError(fiscalReadiness.reason, 409);
+  }
   if (["review", "cart"].includes(input.action) && order.fulfillment_status !== "production") throw new CommerceError("O pedido já foi enviado ou concluído. Não é possível criar uma nova etiqueta por este fluxo.", 409);
   const connection = await commerceShippingConnection(tenantId);
   await getPool().query(`insert into commerce_order_shipments(tenant_id,order_id,connection_id,service_code,service_name,quoted_cents,created_by)
@@ -52,6 +72,8 @@ export async function performCommerceOrderShipping(tenantId: string, orderId: st
   const token = randomUUID();
   const shipment = await claimShipping(tenantId, orderId, token, input.action);
   let purchaseAccepted = false;
+  let generationSubmitted = false;
+  let generationAccepted = false;
   try {
     if (shipment.connection_id !== connection.id) throw new CommerceError("A conexão do envio mudou. Confira as etiquetas existentes antes de continuar.", 409);
     let review: ShippingReview | undefined;
@@ -86,7 +108,13 @@ export async function performCommerceOrderShipping(tenantId: string, orderId: st
       const current = (await getOrderShipment(tenantId, orderId))!;
       if (!current.parcels.length || current.parcels.some(p => !["purchased", "label_ready", "posted", "delivered"].includes(p.status))) throw new CommerceError("Aguarde a confirmação da compra de todas as etiquetas.", 409);
       const ids = current.parcels.filter(p => p.status === "purchased").map(p => p.provider_id);
-      if (ids.length) await commerceShippingRequest(tenantId, "/me/shipment/generate", "POST", { orders: ids });
+      if (ids.length && !current.generation_requested_at) {
+        // Persist before calling: an accepted request or timeout must not be sent again.
+        await getPool().query("update commerce_order_shipments set generation_requested_at=now(),updated_at=now() where tenant_id=$1 and id=$2 and operation_token=$3::uuid", [tenantId, shipment.id, token]);
+        generationSubmitted = true;
+        await commerceShippingRequest(tenantId, "/me/shipment/generate", "POST", { orders: ids });
+        generationAccepted = true;
+      }
       await reconcileShipping(current);
     } else if (input.action === "print") {
       assertCompleteParcels(shipment);
@@ -109,6 +137,8 @@ export async function performCommerceOrderShipping(tenantId: string, orderId: st
     const ambiguous = !(error instanceof CommerceError) && (!(error instanceof MelhorEnvioRequestError) || error.status >= 500);
     if (input.action === "checkout" && !purchaseAccepted && error instanceof MelhorEnvioRequestError && [400, 401, 403, 422].includes(error.status))
       await getPool().query("update commerce_order_shipments set purchase_attempted_at=null where tenant_id=$1 and id=$2", [tenantId, shipment.id]);
+    if (generationSubmitted && !generationAccepted && error instanceof MelhorEnvioRequestError && [400, 401, 403, 422].includes(error.status))
+      await getPool().query("update commerce_order_shipments set generation_requested_at=null where tenant_id=$1 and id=$2 and operation_token=$3::uuid", [tenantId, shipment.id, token]);
     await getPool().query("update commerce_order_shipments set last_error=$3,status=case when $4::boolean then 'review' else status end,updated_at=now() where tenant_id=$1 and id=$2", [tenantId, shipment.id, message.slice(0, 1000), ambiguous]);
     console.error("Commerce shipping operation failed.", { debugId, tenantId, orderId, shipmentId: shipment.id, action: input.action, httpStatus: error instanceof MelhorEnvioRequestError ? error.status : undefined, ambiguous, errorType: error instanceof Error ? error.name : "unknown",
       databaseCode: error && typeof error === "object" && "code" in error ? error.code : undefined,
@@ -125,6 +155,10 @@ async function claimShipping(tenantId: string, orderId: string, token: string, a
     const order = (await client.query<CommerceOrder>("select * from commerce_orders where tenant_id=$1 and id=$2 for update", [tenantId, orderId])).rows[0];
     const adjustment = order ? await getAdditionalDelivery(tenantId, orderId, client) : null;
     if (!order || adjustment?.payment_status === "pending" || !shippingEligibility(effectiveDeliveryOrder(order, adjustment)).eligible) throw new CommerceError("O pedido mudou. Confira pagamento e situação antes de continuar.", 409);
+    if (preparesShipping(action)) {
+      const fiscalReadiness = await olistShippingReadiness(tenantId, orderId, client);
+      if (fiscalReadiness.reason) throw new CommerceError(fiscalReadiness.reason, 409);
+    }
     const claimed = await client.query(`update commerce_order_shipments set operation=$3,operation_token=$4::uuid,operation_started_at=now()
       where tenant_id=$1 and order_id=$2 and (operation is null or ($3='refresh' and operation_started_at<now()-interval '5 minutes')) returning id`, [tenantId, orderId, action, token]);
     if (!claimed.rowCount) throw new CommerceError("Já existe uma operação em andamento. Aguarde e atualize o envio.", 409);
@@ -238,7 +272,16 @@ async function reconcileShipping(shipment: OrderShipment) {
       if (amount === null) throw new CommerceError("O Melhor Envio não confirmou o custo atual de um volume. A compra está bloqueada até a conferência.", 409);
     }
   }
-  await getPool().query(`update commerce_order_shipments s set purchase_cents=(select sum(price_cents)::integer from commerce_order_shipment_parcels p where p.tenant_id=s.tenant_id and p.shipment_id=s.id),updated_at=now() where tenant_id=$1 and id=$2`, [shipment.tenant_id, shipment.id]);
+  // Identical provider reads are deduplicated. Still clear a local ambiguous state
+  // after every expected volume has been authoritatively confirmed as paid or later.
+  await getPool().query(`with actual as (
+    select sum(price_cents)::integer as cost,bool_and(status in ('purchased','label_ready','posted','delivered')) as confirmed,
+      case when bool_or(status='purchased') then 'purchased' when bool_or(status='label_ready') then 'label_ready'
+        when bool_or(status='posted') then 'posted' else 'delivered' end as status
+    from commerce_order_shipment_parcels where tenant_id=$1 and shipment_id=$2
+  ) update commerce_order_shipments s set purchase_cents=actual.cost,
+    status=case when s.status='review' and actual.confirmed then actual.status else s.status end,updated_at=now()
+    from actual where s.tenant_id=$1 and s.id=$2`, [shipment.tenant_id, shipment.id]);
 }
 
 function assertCompleteParcels(shipment: OrderShipment) {

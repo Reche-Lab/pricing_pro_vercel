@@ -6,7 +6,7 @@ export const OLIST_RECONNECT_EVENT = "olist:reconnect-required";
 export const OLIST_CONNECTED_EVENT = "olist:reconnected";
 
 export function requestOlistReconnect() {
-  window.dispatchEvent(new Event(OLIST_RECONNECT_EVENT));
+  window.dispatchEvent(new Event(OLIST_RECONNECT_EVENT, { cancelable: true }));
 }
 
 /** Inspect a copy so callers keep their existing response/error handling. Never replay mutations. */

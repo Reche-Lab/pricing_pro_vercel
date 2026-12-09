@@ -19,9 +19,9 @@ const bundle = await build({
     const order={id:'00000000-0000-4000-8000-000000000001',customer_name:'Empresa cliente · Campanha de fim de ano',payment_status:'paid',payment_environment:scenario==='test'?'test':'production',fulfillment_status:scenario==='ready'?'received':'production',provider:'manual',required_artworks:2,prepared_artworks:2,approved_artworks:scenario==='artworks'?1:2,total_cents:17500,item_count:2};
     const proofs=[0,1].map(index=>({lineId:'line-'+index,side:'front',product:{id:'product-'+index,name:index?'Espelho personalizado 5,5 cm':'Botton personalizado 3,5 cm',geometry:null,margins:{}},revision:3,prepared:true,approvedAt:scenario==='artworks'&&index?null:'2026-12-01T12:00:00Z',reviewedAt:'2026-12-01T12:00:00Z',quantity:index?20:50,artworkName:index?'Arte do evento':'Marca da empresa',productionNotes:index?'':'Conferir a centralização da marca antes da impressão.'}));
     let olist={configured:!['manual','pickup'].includes(scenario),enabled:true,autoInvoice:true,autoDispatch:true,job:{status:'waiting',customer_id:'11',sales_order_id:'22',production_completed_at:null,invoice_status:null}};
-    if(['invoice','shipping','label','cart'].includes(scenario))olist.job={...olist.job,production_completed_at:'now',status:scenario==='invoice'?'pending':'done',invoice_id:'33',invoice_status:scenario==='invoice'?4:6,invoice_number:'78',invoice_link:scenario==='invoice'?null:'https://erp.tiny.com.br/nota-test',expedition_id:scenario==='invoice'?null:'44'};
+    if(['invoice','shipping','label','cart','generating'].includes(scenario))olist.job={...olist.job,production_completed_at:'now',status:scenario==='invoice'?'pending':'done',invoice_id:'33',invoice_status:scenario==='invoice'?4:6,invoice_number:'78',invoice_link:scenario==='invoice'?null:'https://erp.tiny.com.br/nota-test',expedition_id:scenario==='invoice'?null:'44'};
     if(scenario==='error')olist.job={...olist.job,status:'blocked',error_code:'olist_oauth_invalid',last_error:'Reconecte o Olist para continuar. As etapas concluídas foram preservadas.',debug_id:'reference-test'};
-    let shipping={shipping:scenario==='label'?{id:'s',status:'label_ready',label_url:'https://www.melhorenvio.com.br/print/test',tracking_code:'AA123456789BR',tracking_url:'https://www.melhorrastreio.com.br/test',parcels:[]}:scenario==='cart'?{id:'s',status:'cart',purchase_cents:2500,parcels:[]}:null,readiness:{eligible:true,reason:null},contracted:{name:'Correios · SEDEX',priceCents:2500},fiscal:{productionReady:true,productionSource:'olist',invoiceKey:'1'.repeat(44),senderStateRegister:'ISENTO'},notifications:{pending:0,failed:0}};
+    let shipping={shipping:scenario==='label'?{id:'s',status:'label_ready',label_url:'https://www.melhorenvio.com.br/print/test',tracking_code:'AA123456789BR',tracking_url:'https://www.melhorrastreio.com.br/test',parcels:[]}:scenario==='cart'||scenario==='generating'?{id:'s',status:scenario==='cart'?'cart':'generating',purchase_cents:2500,parcels:[]}:null,readiness:{eligible:true,reason:null},contracted:{name:'Correios · SEDEX',priceCents:2500},fiscal:{productionReady:true,productionSource:'olist',invoiceKey:'1'.repeat(44),senderStateRegister:'ISENTO'},notifications:{pending:0,failed:0}};
     window.__mutations=[];const originalFetch=window.fetch;
     window.fetch=async(input,options={})=>{
       const path=String(input);if(!path.startsWith('/api/commerce/admin/orders/'))return originalFetch(input,options);
@@ -34,7 +34,7 @@ const bundle = await build({
       }
       return Response.json(path.endsWith('/olist')?olist:shipping);
     };
-    function App(){return <div className="fixture"><header className="fixtureHeader">Pedido #GS001 · Ground Shop</header><CommerceOrderWorkflow order={order} canManage={scenario!=='readonly'} initialOlist={olist} pickup={scenario==='pickup'} melhorEnvio={['shipping','label','cart'].includes(scenario)} deliveryDate="2026-12-10" shippingBlockedReason={null}
+    function App(){return <div className="fixture"><header className="fixtureHeader">Pedido #GS001 · Ground Shop</header><CommerceOrderWorkflow order={order} canManage={scenario!=='readonly'} initialOlist={olist} pickup={scenario==='pickup'} melhorEnvio={['shipping','label','cart','generating'].includes(scenario)} deliveryDate="2026-12-10" shippingBlockedReason={null}
       history={<details className={s.history}><summary className={s.disclosure}><span className={s.disclosureText}><strong>Histórico do pedido</strong><small>Atualizações mais recentes</small></span></summary><ol className={s.timeline}>{['Artes revisadas pela equipe','Pagamento confirmado','Compra recebida'].map(text=><li key={text}><strong>{text}</strong><time>01/12/2026 · 09:00</time></li>)}</ol></details>}
       summary={<><h2 className={s.summaryHeading}>Resumo da compra</h2><dl className={s.priceLines}><div><dt>Produtos</dt><dd>R$ 150,00</dd></div><div><dt>Frete</dt><dd>R$ 25,00</dd></div></dl><p className={s.priceTotal}><span>Total da compra</span><strong>R$ 175,00</strong></p><details className={s.customerDetails}><summary>Cliente, faturamento e entrega</summary><p className="text-sm text-zinc-400">São Paulo · SP</p></details></>}>
       <section className={s.itemsSection}><header className={s.sectionHeading}><h2>Itens da compra</h2><span className={s.statusBadge} data-neutral="true">2 itens</span></header><div className={s.itemList}>{proofs.map((proof,index)=><article className={s.item} key={proof.lineId}><span className={s.itemIndex}>0{index+1}</span><div className={s.itemBody}><h3>{proof.product.name}</h3><p>{proof.quantity} unidades · {proof.artworkName}</p></div><strong>R$ 75,00</strong></article>)}</div></section>
@@ -81,12 +81,17 @@ else {
     const page = await context.newPage(), errors = [];
     page.on("pageerror", error => errors.push(error.message));
     page.setDefaultTimeout(10000);
-    for (const [width, height] of [[1440, 1000], [390, 844], [320, 740], [844, 390]]) for (const stage of ["artworks", "ready", "production", "invoice", "shipping", "label", "cart"]) {
+    for (const [width, height] of [[1440, 1000], [390, 844], [320, 740], [844, 390]]) for (const stage of ["artworks", "ready", "production", "invoice", "shipping", "label", "cart", "generating"]) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}/?stage=${stage}`, { waitUntil: "networkidle" });
       const band = page.getByRole("region", { name: "Andamento e próxima ação do pedido" });
       await band.waitFor();
       if(stage==='artworks')await band.getByRole('link',{name:'Conferir artes'}).waitFor();
+      if(stage==='generating') {
+        await band.getByRole('button',{name:'Conferir geração da etiqueta'}).waitFor();
+        assert.equal(await page.getByRole('button',{name:'Gerar etiqueta',exact:true}).count(),0);
+        assert.equal(await page.getByRole('button',{name:'Comprar etiqueta de envio',exact:true}).count(),0);
+      }
       if (stage === "production") await band.getByRole("button", { name: "Concluir produção e liberar NF-e" }).waitFor();
       if (stage === "shipping") await band.getByRole("button", { name: "Revisar envio" }).waitFor();
       if (stage === "cart") await band.getByRole("button", { name: "Comprar etiqueta de envio" }).waitFor();

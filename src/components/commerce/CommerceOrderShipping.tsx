@@ -8,6 +8,8 @@ import { storeMoney } from "./store-http";
 import { MelhorEnvioReconnectBoundary } from "@/components/shipping/MelhorEnvioReconnectBoundary";
 import { MELHOR_ENVIO_CONNECTED_EVENT, requestMelhorEnvioReconnect } from "@/lib/melhor-envio/browser-request";
 import { isMelhorEnvioReconnectRequired } from "@/lib/melhor-envio/oauth-errors";
+import { OlistReconnectBoundary } from "@/components/olist/OlistReconnectBoundary";
+import { OLIST_CONNECTED_EVENT, requestOlistReconnect } from "@/lib/olist/browser-request";
 import s from "./order-progress.module.css";
 
 export type CommerceOrderShippingProps = { orderId: string; canManage: boolean; guided?: boolean; actionTarget?: HTMLElement | null; onStateChange?: (state: CommerceOrderShippingState) => void; onReadError?: (message: string) => void };
@@ -31,13 +33,13 @@ export type CommerceOrderShippingState = {
   readiness: { eligible: boolean; reason: string | null };
   contracted: { name: string; priceCents: number } | null;
   notifications?: { pending: number; failed: number };
-  fiscal?: { invoiceKey: string | null; senderStateRegister: string | null; productionReady: boolean; productionSource?: "olist" | "shipping" | null };
+  fiscal?: { invoiceKey: string | null; senderStateRegister: string | null; productionReady: boolean; productionSource?: "olist" | "shipping" | null; productionManagedByOlist?: boolean };
 };
 type State = CommerceOrderShippingState;
 type Result = Partial<State> & { review?: Review; error?: unknown; message?: unknown; missingFields?: unknown; ok?: boolean };
 const button = "focus-ring inline-flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-md border border-zinc-700 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40";
 const field = "focus-ring min-h-10 w-full min-w-0 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100";
-const statuses: Record<string, string> = { quoted: "Cotado", cart: "No carrinho", purchased: "Etiqueta comprada", label_ready: "Etiqueta pronta", posted: "Postado", delivered: "Entregue", exception: "Ocorrência no envio", review: "Conferência necessária", processing: "Processando" };
+const statuses: Record<string, string> = { quoted: "Cotado", cart: "No carrinho", purchased: "Etiqueta comprada", generating: "Aguardando geração da etiqueta", label_ready: "Etiqueta pronta", posted: "Postado", delivered: "Entregue", exception: "Ocorrência no envio", review: "Conferência necessária", processing: "Processando" };
 const missingLabels: Record<string, string> = { invoiceKey: "Chave da NF-e", invoice_key: "Chave da NF-e", senderStateRegister: "Inscrição estadual do remetente", sender_state_register: "Inscrição estadual do remetente", productionReady: "Confirmação de produção concluída", production_ready: "Confirmação de produção concluída", postalCode: "CEP", document: "CPF/CNPJ", phone: "Telefone", volumes: "Dimensões e peso dos volumes" };
 function safeUrl(value: string | null | undefined) {
   if (!value) return undefined;
@@ -52,7 +54,7 @@ function humanError(data: Result | null, status?: number) {
 }
 
 export function CommerceOrderShipping(props: CommerceOrderShippingProps) {
-  return <MelhorEnvioReconnectBoundary><ShippingConsole key={`${props.orderId}:${props.canManage}`} {...props} /></MelhorEnvioReconnectBoundary>;
+  return <OlistReconnectBoundary><MelhorEnvioReconnectBoundary><ShippingConsole key={`${props.orderId}:${props.canManage}`} {...props} /></MelhorEnvioReconnectBoundary></OlistReconnectBoundary>;
 }
 
 function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onStateChange, onReadError }: CommerceOrderShippingProps) {
@@ -76,8 +78,8 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
   const readRequest = useRef<() => void>(() => {});
   const shipping = data?.shipping;
   const status = shipping?.status ?? "quoted";
-  const blocked = uncertain || !["quoted", "cart", "purchased", "label_ready", "posted", "delivered"].includes(status);
-  const paid = ["purchased", "label_ready", "posted", "delivered"].includes(status);
+  const blocked = uncertain || !["quoted", "cart", "purchased", "generating", "label_ready", "posted", "delivered"].includes(status);
+  const paid = ["purchased", "generating", "label_ready", "posted", "delivered"].includes(status);
   const generated = ["label_ready", "posted", "delivered"].includes(status);
   const cost = shipping?.purchase_cents;
   const contractedCost = data?.contracted?.priceCents ?? review?.contractedCents;
@@ -125,11 +127,17 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
     readRequest.current = () => { void load(); };
     void load();
     window.addEventListener(MELHOR_ENVIO_CONNECTED_EVENT, load);
+    window.addEventListener(OLIST_CONNECTED_EVENT, load);
     window.addEventListener("commerce:orders-updated", load);
-    return () => { active = false; mounted.current = false; locked.current = false; readRequest.current = () => {}; controller.abort(); window.removeEventListener(MELHOR_ENVIO_CONNECTED_EVENT, load); window.removeEventListener("commerce:orders-updated", load); };
+    return () => { active = false; mounted.current = false; locked.current = false; readRequest.current = () => {}; controller.abort(); window.removeEventListener(MELHOR_ENVIO_CONNECTED_EVENT, load); window.removeEventListener(OLIST_CONNECTED_EVENT, load); window.removeEventListener("commerce:orders-updated", load); };
     // Reconnection only reads state; it never replays an operation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [endpoint, orderId, canManage]);
+  useEffect(() => {
+    if (!["generating", "processing"].includes(status)) return;
+    const timer = setInterval(() => { if (document.visibilityState === "visible") readRequest.current(); }, 15000);
+    return () => clearInterval(timer);
+  }, [status]);
 
   function readAgain() { readRequest.current(); }
   function editFiscal() { fiscalDirty.current = true; setReview(null); setAccepted(false); }
@@ -156,6 +164,9 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
       const result: Result | null = await response.json().catch(() => null);
       if (!mounted.current) return;
       if (result && "shipping" in result) apply(result);
+      if (result && "code" in result && result.code === "olist_oauth_invalid") {
+        setReview(null); setModal(null); setMessage("Reconecte o Olist para conferir a nota fiscal. Nenhuma etiqueta será criada automaticamente."); requestOlistReconnect(); return;
+      }
       if (isMelhorEnvioReconnectRequired(result)) {
         setReview(null); setModal(null); setMessage("Reconecte o Melhor Envio. Depois, confira a situação; nenhuma operação será repetida automaticamente."); requestMelhorEnvioReconnect(); return;
       }
@@ -199,16 +210,16 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
     { key: "review", label: "Revisar envio", icon: ClipboardCheck, disabled: !!busy || blocked || status !== "quoted" || !!review || !productionReady || !data?.readiness?.eligible, done: !!review || status !== "quoted" && !blocked, run: () => void run("review") },
     { key: "cart", label: "Carrinho", icon: PackagePlus, disabled: !!busy || blocked || status !== "quoted" || !review || !data?.readiness?.eligible, done: status !== "quoted" && !blocked, run: () => cartChanged ? setModal("review") : void run("cart") },
     { key: "checkout", label: "Pagar etiqueta", icon: CreditCard, disabled: !!busy || blocked || status !== "cart" || cost == null || !data?.readiness?.eligible, done: paid, run: () => { setError(""); setAccepted(false); setModal("checkout"); } },
-    { key: "generate", label: "Gerar etiqueta", icon: FileText, disabled: !!busy || blocked || status !== "purchased", done: generated, run: () => void run("generate") },
+    { key: "generate", label: "Gerar etiqueta", icon: FileText, disabled: !!busy || blocked || status !== "purchased" || !data?.readiness?.eligible, done: generated, run: () => void run("generate") },
     { key: "print", label: "Imprimir etiqueta", icon: Printer, disabled: !!busy || !generated || printed || !!shipping?.label_url, done: !!shipping?.label_url, run: () => void run("print") },
   ];
   const primary = controls.find(control => control.key === (status === "quoted" ? review ? "cart" : "review" : status === "cart" ? "checkout" : status === "purchased" ? "generate" : "print"));
-  const guidedButton = canManage && data ? blocked ? <button type="button" className={button} disabled={!!busy} onClick={() => void run("refresh")}><RefreshCw size={16}/>Conferir envio sem repetir compra</button> : primary ? <button type="button" className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-400 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-emerald-300 disabled:opacity-40" disabled={primary.disabled} onClick={primary.run}><primary.icon size={16}/>{primary.key === "checkout" ? "Comprar etiqueta de envio" : primary.key === "cart" ? "Preparar etiqueta" : primary.label}</button> : null : readError ? <button type="button" className={button} disabled={!!busy} onClick={readAgain}><RefreshCw size={16}/>Consultar envio novamente</button> : null;
+  const guidedButton = canManage && data ? blocked || status === "generating" ? <button type="button" className={button} disabled={!!busy} onClick={() => void run("refresh")}><RefreshCw size={16}/>{status === "generating" ? "Conferir geração da etiqueta" : "Conferir envio sem repetir compra"}</button> : primary ? <button type="button" className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-400 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-emerald-300 disabled:opacity-40" disabled={primary.disabled} onClick={primary.run}><primary.icon size={16}/>{primary.key === "checkout" ? "Comprar etiqueta de envio" : primary.key === "cart" ? "Preparar etiqueta" : primary.label}</button> : null : readError ? <button type="button" className={button} disabled={!!busy} onClick={readAgain}><RefreshCw size={16}/>Consultar envio novamente</button> : null;
 
   return <section aria-label="Envio do pedido" className={guided ? `${s.shippingConsole} space-y-3` : "min-w-0 space-y-3 border-y border-zinc-800 bg-zinc-950/40 py-4 text-zinc-200"}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 text-sm font-semibold"><Truck size={18} className="text-emerald-300" />Envio · Melhor Envio</h2>
-      <button type="button" className={button} disabled={!!busy} title={canManage ? "Consultar e reconciliar sem repetir compras" : "Consultar situação do envio"} aria-label="Atualizar envio" onClick={() => canManage && data ? void run("refresh") : readAgain()}><RefreshCw size={15} className={busy === "refresh" || busy === "load" ? "animate-spin" : ""} /></button>
+      <button type="button" className={button} disabled={!!busy} title={canManage ? "Consultar e reconciliar sem repetir compras" : "Consultar situação do envio"} aria-label="Atualizar envio" onClick={() => canManage && data && status !== "quoted" ? void run("refresh") : readAgain()}><RefreshCw size={15} className={busy === "refresh" || busy === "load" ? "animate-spin" : ""} /></button>
     </header>
     {busy === "load" && !data ? <p role="status" className="text-xs">Consultando envio…</p> : null}
     {readError ? <p role="alert" className="break-words text-xs text-rose-200">{readError}</p> : null}
@@ -219,12 +230,13 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
       {shipping?.last_error ? <p role="alert" className="break-words border-l-2 border-amber-500 pl-3 text-xs leading-5 text-amber-100">{shipping.last_error}</p> : null}
       {shipping?.olist_tracking_error ? <p className="break-words text-xs leading-5 text-amber-200">{shipping.olist_tracking_error}</p> : null}
       {blocked ? <p className="text-xs leading-5 text-amber-200">{status === "processing" ? "Operação em andamento." : "O resultado precisa ser conferido."} Atualize o envio para reconciliar a situação. Não faça uma nova compra.</p> : null}
+      {status === "generating" ? <p role="status" className="flex items-start gap-2 text-xs leading-5 text-emerald-200"><Loader2 size={15} className="mt-0.5 shrink-0 animate-spin"/>O Melhor Envio está preparando a etiqueta. Use Atualizar envio para consultar; não é necessário comprar ou gerar novamente.</p> : null}
       {!canManage ? <p className="text-xs text-zinc-500">Somente leitura</p> : <>
         <details open={guided && !productionReady ? true : undefined} className="border-t border-zinc-800 pt-3"><summary className="cursor-pointer text-xs font-medium">Documento fiscal e produção</summary>
           <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
             <label className="grid min-w-0 gap-1 text-xs text-zinc-400">Chave da NF-e<input className={field} inputMode="numeric" maxLength={44} value={invoiceKey} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); setInvoiceKey(e.target.value); }} /></label>
             <label className="grid min-w-0 gap-1 text-xs text-zinc-400">Inscrição estadual do remetente<input className={field} maxLength={30} placeholder="Inscrição estadual ou ISENTO" value={registration} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); setRegistration(e.target.value); }} /></label>
-            {data.fiscal?.productionSource === "olist" ? <p className="flex items-center gap-2 text-xs leading-5 text-emerald-200 sm:col-span-2"><Check size={16}/>Produção concluída no pedido. Confirmação reaproveitada para o envio.</p> : <label className="flex items-start gap-2 text-xs leading-5 sm:col-span-2"><input type="checkbox" className="mt-1 shrink-0" checked={productionReady} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); setProductionReady(e.target.checked); }} /><span>A produção está concluída e o pedido está pronto para embalar</span></label>}
+            {data.fiscal?.productionSource === "olist" ? <p className="flex items-center gap-2 text-xs leading-5 text-emerald-200 sm:col-span-2"><Check size={16}/>Produção concluída no pedido. Confirmação reaproveitada para o envio.</p> : data.fiscal?.productionManagedByOlist ? <p className="text-xs leading-5 text-amber-200 sm:col-span-2">Conclua a produção no painel do pedido. A NF-e antecipada não substitui essa conferência.</p> : <label className="flex items-start gap-2 text-xs leading-5 sm:col-span-2"><input type="checkbox" className="mt-1 shrink-0" checked={productionReady} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); setProductionReady(e.target.checked); }} /><span>A produção está concluída e o pedido está pronto para embalar</span></label>}
           </div>
         </details>
         {!guided ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">{controls.map(control => <button key={control.key} type="button" className={button} disabled={control.disabled} onClick={control.run}><control.icon size={15} className="shrink-0"/>{control.done ? <Check size={13}/> : null}{control.label}</button>)}</div> : null}

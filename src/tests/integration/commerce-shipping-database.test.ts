@@ -9,6 +9,8 @@ import { receiveShippingWebhook } from "@/services/commerce/shipping-webhook";
 import { getOrderShipment, buyerShippingForOrders } from "@/repositories/commerce-shipping";
 import { testCommerceBilling } from "../fixtures/commerce-checkout";
 import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
+import { commerceOlistRequest } from "@/services/commerce/olist-client";
+vi.mock("@/services/commerce/olist-client", () => ({ commerceOlistRequest: vi.fn() }));
 
 vi.mock("@/services/commerce/shipping-client", async original => ({ ...await original<typeof import("@/services/commerce/shipping-client")>(), commerceShippingRequest: vi.fn() }));
 const url = process.env.COMMERCE_TEST_DATABASE_URL;
@@ -20,7 +22,7 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     actor = (await getPool().query("insert into app_users(email,name,password_hash,status) values($1,'Shipping tester','fake','active') returning id", [`shipping-${randomUUID()}@example.test`])).rows[0].id;
   });
   afterAll(async () => { await getPool().end(); globalThis.__pricingPool = undefined; vi.unstubAllEnvs(); });
-  afterEach(() => vi.mocked(commerceShippingRequest).mockReset());
+  afterEach(() => { vi.mocked(commerceShippingRequest).mockReset(); vi.mocked(commerceOlistRequest).mockReset(); });
   async function fixture(count = 1) {
     const pool = getPool();
     const tenantId = (await pool.query(`insert into tenants(name,slug,company_phone,company_document,postal_code,address_line,address_number,district,city,state)
@@ -40,7 +42,7 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     await pool.query("insert into integration_connections(tenant_id,provider,status,settings,credentials_encrypted) values($1,'melhor_envio','active','{}',$2)", [tenantId, encryptTenantSecret({ accessToken: "fake", clientSecret: "webhook-test-secret" })]);
     return { tenantId, orderId, customer, snapshot };
   }
-  function provider(options: { loseCart?: boolean; losePurchase?: boolean; loseAfterFirst?: boolean; omitPrice?: boolean; rejectCart?: boolean } = {}) {
+  function provider(options: { loseCart?: boolean; losePurchase?: boolean; loseAfterFirst?: boolean; omitPrice?: boolean; rejectCart?: boolean; delayedGeneration?: boolean; loseGeneration?: boolean } = {}) {
     const orders = new Map<string, Record<string, unknown>>();
     vi.mocked(commerceShippingRequest).mockImplementation(async (_tenant, path, method, body) => {
       if (path === "/me/shipment/calculate") return [{ id: 2, price: "15.00" }] as never;
@@ -57,7 +59,8 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
         return { purchase: { id: "payment-test" } } as never;
       }
       if (path === "/me/shipment/generate") {
-        for (const id of (body as { orders: string[] }).orders) orders.set(id, { ...orders.get(id), status: "generated", generated_at: new Date().toISOString(), tracking: "AA123456789BR", tracking_url: "https://www.melhorrastreio.com.br/rastreio/AA123456789BR" });
+        if (!options.delayedGeneration) for (const id of (body as { orders: string[] }).orders) orders.set(id, { ...orders.get(id), status: "generated", generated_at: new Date().toISOString(), tracking: "AA123456789BR", tracking_url: "https://www.melhorrastreio.com.br/rastreio/AA123456789BR" });
+        if (options.loseGeneration) throw new Error("Connection lost after generation request");
         return {} as never;
       }
       if (path === "/me/shipment/print") return { url: "https://www.melhorenvio.com.br/print/private-test" } as never;
@@ -98,6 +101,77 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     expect(payload).toMatchObject({ service: 2, to: { complement: expect.stringContaining("Recepção") }, options: { non_commercial: false, invoice: { key: fiscal.invoiceKey } } });
     await run(f, "checkout", { expectedCostCents: 1500 });
     expect(api.calls().filter(call => call[1] === "/me/shipment/checkout")).toHaveLength(1);
+  });
+  it("waits for actual production, authorized invoice and dispatch before releasing the entire shipping journey", async () => {
+    const f = await fixture(), api = provider();
+    await getPool().query("insert into commerce_olist_settings(tenant_id,settings,updated_by) values($1,$2,$3)", [f.tenantId, JSON.stringify({ enabled: true, autoInvoice: true, autoDispatch: true }), actor]);
+    await getPool().query("insert into commerce_olist_orders(tenant_id,order_id,customer_id,sales_order_id,invoice_id,invoice_status,early_invoice_requested_at,early_invoice_note) values($1,$2,'11','22','33',6,now(),'Antecipada a pedido do cliente')", [f.tenantId, f.orderId]);
+    const state = await commerceOrderShippingState(f.tenantId, f.orderId);
+    expect(state.readiness).toMatchObject({ eligible: false, reason: expect.stringContaining("Conclua a produção") });
+    expect(state.fiscal).toMatchObject({ productionManagedByOlist: true, productionReady: false });
+    await expect(run(f, "cart", { ...fiscal, expectedCostCents: 1500 })).rejects.toThrow("Conclua a produção");
+    await getPool().query("update commerce_olist_orders set production_completed_at=now(),invoice_status=4 where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    await expect(run(f, "review", fiscal)).rejects.toThrow("autorização");
+    await getPool().query("update commerce_olist_orders set invoice_status=6 where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    await expect(run(f, "review", fiscal)).rejects.toThrow("expedição");
+    expect(api.calls()).toHaveLength(0);
+    await getPool().query("update commerce_olist_orders set expedition_id='44' where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    vi.mocked(commerceOlistRequest).mockResolvedValue({ situacao: 6, chaveAcesso: fiscal.invoiceKey, emitente: { inscricaoEstadual: "ISENTO" } });
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).readiness.eligible).toBe(true);
+    await run(f, "review"); await run(f, "cart", { expectedCostCents: 1500 });
+    await run(f, "checkout", { expectedCostCents: 1500 }); await run(f, "generate"); await run(f, "print");
+    expect(await getOrderShipment(f.tenantId, f.orderId)).toMatchObject({ service_code: "2", status: "label_ready", tracking_code: "AA123456789BR", label_url: expect.stringContaining("/print/") });
+    const id = [...api.orders.keys()][0];
+    await receiveShippingWebhook(webhook({ id, posted_at: "2030-11-23T12:00:00Z", tracking: "AA123456789BR" }, "order.posted"));
+    await receiveShippingWebhook(webhook({ id, delivered_at: "2030-11-24T12:00:00Z", tracking: "AA123456789BR" }, "order.delivered"));
+    expect((await buyerShippingForOrders(f.tenantId, [f.orderId])).get(f.orderId)).toMatchObject({ status: "delivered", trackingCode: "AA123456789BR" });
+    for (const path of ["/me/cart", "/me/shipment/checkout", "/me/shipment/generate"]) expect(api.calls().filter(call => call[1] === path)).toHaveLength(1);
+  });
+  it.each([false, true])("persists asynchronous generation and never resubmits it after reload or an uncertain response (%s)", async loseGeneration => {
+    const f = await fixture(), api = provider({ delayedGeneration: true, loseGeneration });
+    await cart(f); await run(f, "checkout", { expectedCostCents: 1500 });
+    if (loseGeneration) await expect(run(f, "generate")).rejects.toThrow("confirmar"); else await run(f, "generate");
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.generation_requested_at).toBeTruthy();
+    await run(f, "refresh");
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).shipping?.status).toBe("generating");
+    await run(f, "generate");
+    expect(api.calls().filter(call => call[1] === "/me/shipment/generate")).toHaveLength(1);
+    const id = [...api.orders.keys()][0];
+    api.orders.set(id, { ...api.orders.get(id), generated_at: new Date().toISOString(), status: "generated", tracking: "AA123456789BR" });
+    await run(f, "refresh"); await run(f, "print");
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).shipping).toMatchObject({ status: "label_ready", label_url: expect.stringContaining("/print/"), tracking_code: "AA123456789BR" });
+  });
+  it("does not clear an accepted generation when its subsequent status query loses authentication", async () => {
+    const f = await fixture(), api = provider({ delayedGeneration: true });
+    await cart(f); await run(f, "checkout", { expectedCostCents: 1500 });
+    const original = vi.mocked(commerceShippingRequest).getMockImplementation()!;
+    let accepted = false;
+    vi.mocked(commerceShippingRequest).mockImplementation(async (...args) => {
+      if (accepted && args[1].startsWith("/me/orders/")) throw new MelhorEnvioRequestError("Unauthenticated.", 401, {});
+      const response = await original(...args);
+      if (args[1] === "/me/shipment/generate") accepted = true;
+      return response;
+    });
+    await expect(run(f, "generate")).rejects.toThrow("Unauthenticated");
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.generation_requested_at).toBeTruthy();
+    accepted = false;
+    await run(f, "refresh"); await run(f, "generate");
+    expect(api.calls().filter(call => call[1] === "/me/shipment/generate")).toHaveLength(1);
+  });
+  it("permits retry only after a definitive generation rejection that was not accepted", async () => {
+    const f = await fixture(), api = provider({ delayedGeneration: true });
+    await cart(f); await run(f, "checkout", { expectedCostCents: 1500 });
+    const original = vi.mocked(commerceShippingRequest).getMockImplementation()!;
+    let reject = true;
+    vi.mocked(commerceShippingRequest).mockImplementation(async (...args) => {
+      if (reject && args[1] === "/me/shipment/generate") throw new MelhorEnvioRequestError("Unauthenticated.", 401, {});
+      return original(...args);
+    });
+    await expect(run(f, "generate")).rejects.toThrow("Unauthenticated");
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.generation_requested_at).toBeNull();
+    reject = false; await run(f, "generate");
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).shipping?.status).toBe("generating");
+    expect(api.calls().filter(call => call[1] === "/me/shipment/generate")).toHaveLength(2);
   });
   it("requires production, fiscal data, exact reviewed price and explicit acceptance of differences", async () => {
     const f = await fixture(); provider();

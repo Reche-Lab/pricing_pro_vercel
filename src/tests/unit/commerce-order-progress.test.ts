@@ -30,6 +30,7 @@ describe("guided order progress", () => {
     const base = { ...input, olist: ready };
     expect(orderProgress({ ...base, shipping: { shipping: { status: "cart", label_url: null, last_error: null } } })).toMatchObject({ owner: "shipping", title: "Confira e compre a etiqueta" });
     expect(orderProgress({ ...base, shipping: { shipping: { status: "purchased", label_url: null, last_error: null } } })).toMatchObject({ owner: "shipping", title: "Etiqueta comprada" });
+    expect(orderProgress({ ...base, shipping: { shipping: { status: "generating", label_url: null, last_error: null } } })).toMatchObject({ owner: "shipping", title: "Aguardando geração da etiqueta", description: expect.stringContaining("sem gerar ou comprar novamente") });
     const label = orderProgress({ ...base, shipping: { shipping: { status: "label_ready", label_url: "https://label.test", last_error: null } } });
     expect(label.owner).toBe("production");
     expect(label.description).toContain("não confirma a postagem");

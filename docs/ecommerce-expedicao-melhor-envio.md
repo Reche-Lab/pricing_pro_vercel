@@ -3,6 +3,7 @@
 ## Ativação
 
 1. Antes do deploy, aplicar na ordem `0083_commerce_order_shipments.sql`, `0084_commerce_order_notifications.sql` e `0085_commerce_shipping_olist_sync.sql` no banco correto.
+   Para a retomada segura da geração assíncrona, aplicar também `0100_commerce_shipping_generation.sql` antes desta versão.
 2. O tenant precisa ter a conexão Melhor Envio de **produção**, com permissão de cotação, carrinho, compra, geração, impressão e consulta de pedidos. As mesmas credenciais OAuth existentes são utilizadas, inclusive na renovação automática.
 3. No aplicativo Melhor Envio, cadastrar o webhook **`https://liaflow-calcula.vercel.app/api/commerce/webhooks/melhor-envio`**. Se o domínio administrativo mudar, usar o novo domínio da plataforma, não o domínio personalizado da loja. A assinatura `X-ME-Signature` é verificada com o `clientSecret` criptografado da conexão à qual a etiqueta pertence. Não é necessária nova variável de segredo.
 4. Confirmar que o SMTP em **Loja online > E-mail da empresa** está configurado e testado. Na ausência de SMTP próprio, utiliza-se o remetente global já configurado. Os links utilizam o domínio autorizado da loja, sem confiar no cabeçalho Host da requisição.
@@ -16,9 +17,11 @@ Em **Loja online > Pedidos > pedido**, a seção **Envio · Melhor Envio** apare
 
 - Confirmar pagamento, preparar/aprovar as artes e iniciar a produção.
 - Ao concluir a produção, conferir o documento fiscal e o remetente. Informar a chave da NF-e autorizada (44 dígitos) e a inscrição estadual ou `ISENTO`, quando aplicável. Quando disponível, a chave é recuperada da NF-e autorizada vinculada no Olist. Essa recuperação não emite nem autoriza uma nota por conta própria.
-- Marcar a confirmação de produção concluída e escolher **Revisar envio**. O modal apresenta destinatário, CEPs, medidas, peso, serviço e custo atualizado.
+- Com Olist ativo, concluir a produção no painel do pedido e aguardar a autorização fiscal e, quando habilitada, a expedição Olist. A confirmação é reaproveitada para o envio e não pode ser substituída por um checkbox na etiqueta. Uma NF-e antecipada não libera o envio antes da produção. Sem Olist, marcar a confirmação de produção concluída e escolher **Revisar envio**. O modal apresenta destinatário, CEPs, medidas, peso, serviço e custo atualizado.
 - **Carrinho** cria as etiquetas sem cobrar. **Pagar etiqueta** abre confirmação de cobrança real na conta Melhor Envio do tenant. A diferença entre preço cobrado do cliente e custo atual precisa ser aceita; a compra não altera o total da loja nem cobra o comprador novamente.
-- Após confirmação da compra, gerar e imprimir. A impressão utiliza link **privado**, que pode exigir login do operador no Melhor Envio.
+- Após confirmação da compra, gerar e imprimir. Enquanto o Melhor Envio processa a geração, o painel mostra **Aguardando geração da etiqueta**, com consulta segura, sem oferecer outra compra ou geração. A solicitação fica salva mesmo saindo da tela. **Atualizar envio** consulta a etiqueta original; a geração não é repetida automaticamente em caso de demora ou resposta incerta. A impressão utiliza link **privado**, que pode exigir login do operador no Melhor Envio.
+
+O painel do envio recarrega os pré-requisitos quando a produção, a autorização fiscal ou a expedição Olist mudam. Essa atualização só consulta dados; não compra etiquetas. Se a conferência da nota exigir nova autenticação Olist, abre o modal correspondente, separado da reconexão Melhor Envio.
 
 Cada volume tem identificador próprio e pode ter um código de rastreio distinto. Quantidades e valores dos produtos são distribuídos, não multiplicados pelo número de etiquetas. O serviço contratado é preservado. Dados atuais do destinatário/remetente devem coincidir com os CEPs registrados na cotação.
 

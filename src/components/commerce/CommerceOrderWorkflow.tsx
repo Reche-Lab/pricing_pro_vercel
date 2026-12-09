@@ -25,6 +25,7 @@ export function CommerceOrderWorkflow({ order, canManage, initialOlist, pickup, 
   const [shippingReadError, setShippingReadError] = useState("");
   const [reconnectedAttempt, setReconnectedAttempt] = useState<string | null>(null);
   const lastCarrierStatus = useRef<string | null>(null);
+  const lastShippingPrerequisites = useRef<string | null>(null);
   useEffect(() => { setOlist(initialOlist); }, [initialOlist]);
   const updateOlist = useCallback((state: OrderOlistProgress) => setOlist(state), []);
   const updateShipping = useCallback((state: CommerceOrderShippingState) => setShipping(state), []);
@@ -44,6 +45,12 @@ export function CommerceOrderWorkflow({ order, canManage, initialOlist, pickup, 
   const progress = derived.stage === "shipping" && shippingReadError ? { ...derived, title: "Não foi possível consultar o envio", description: shippingReadError, owner: "shipping" as const }
     : connectionRestored && derived.owner === "olist" ? { ...derived, title: "Conexão restabelecida", description: "Confira e retome a integração a partir da etapa pendente. Nenhuma operação foi reenviada automaticamente." } : derived;
   const job = olist.job;
+  useEffect(() => {
+    const prerequisites = JSON.stringify([job?.production_completed_at, job?.invoice_status, job?.expedition_id]);
+    if (lastShippingPrerequisites.current !== null && lastShippingPrerequisites.current !== prerequisites)
+      window.dispatchEvent(new Event("commerce:orders-updated"));
+    lastShippingPrerequisites.current = prerequisites;
+  }, [job?.production_completed_at, job?.invoice_status, job?.expedition_id]);
   const invoiceLink = progress.authorized ? safeShippingUrl(job?.invoice_link) : null;
   const labelLink = safeShippingUrl(shipping?.shipping?.label_url);
   const trackingLink = safeShippingUrl(shipping?.shipping?.tracking_url || job?.tracking_url);

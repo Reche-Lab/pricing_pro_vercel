@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommerceOrderShipping } from "@/components/commerce/CommerceOrderShipping";
 import { MELHOR_ENVIO_CONNECTED_EVENT } from "@/lib/melhor-envio/browser-request";
+import { OLIST_CONNECTED_EVENT } from "@/lib/olist/browser-request";
+import { OlistReconnectBoundary } from "@/components/olist/OlistReconnectBoundary";
 
 const endpoint = "/api/commerce/admin/orders/order-1/shipping";
 const baseShipping = { id: "shipping-1", status: "quoted", service_name: "PAC", tracking_code: null, tracking_url: null, label_url: null, quoted_cents: 2500, purchase_cents: null, last_error: null, parcels: [] };
@@ -30,6 +32,36 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("CommerceOrderShipping", () => {
+  it("waits for asynchronous generation after reopening, without offering another purchase or generation", async () => {
+    await mount({ ...base, shipping: { ...baseShipping, status: "generating", purchase_cents: 2500 } });
+    expect(screen.getByText("Aguardando geração da etiqueta")).toBeInTheDocument();
+    for (const name of ["Carrinho", "Pagar etiqueta", "Gerar etiqueta", "Imprimir etiqueta"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+    next({ ...base, shipping: { ...baseShipping, status: "label_ready", tracking_code: "AA123456789BR" } });
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar envio" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Imprimir etiqueta" })).toBeEnabled());
+    expect(posts()).toEqual([{ action: "refresh" }]);
+  });
+  it("does not expose a production override when the order's Olist production is pending", async () => {
+    await mount({ ...base, shipping: null, readiness: { eligible: false, reason: "Conclua a produção no pedido." }, fiscal: { productionReady: false, productionManagedByOlist: true } });
+    fireEvent.click(screen.getByText("Documento fiscal e produção"));
+    expect(screen.queryByRole("checkbox", { name: /A produção está concluída/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revisar envio" })).toBeDisabled();
+    next(base); fireEvent.click(screen.getByRole("button", { name: "Atualizar envio" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    expect(posts()).toEqual([]);
+  });
+  it("opens one Olist reconnect modal for a fiscal check and only reads state after reconnecting", async () => {
+    next(base);
+    render(<OlistReconnectBoundary><CommerceOrderShipping orderId="order-1" canManage/></OlistReconnectBoundary>);
+    await screen.findByText("Contratado");
+    next({ provider: "olist", code: "olist_oauth_invalid", reconnectRequired: true, error: "Reconecte o Olist." }, 409);
+    fireEvent.click(screen.getByRole("button", { name: "Revisar envio" }));
+    expect(await screen.findByRole("dialog", { name: "Reconectar Olist/Tiny" })).toBeVisible();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    next(base); act(() => window.dispatchEvent(new Event(OLIST_CONNECTED_EVENT)));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+    expect(posts()).toEqual([{ action: "review", productionReady: true }]);
+  });
   it("reviews recipient, sender and volumes before adding a strictly scoped cart", async () => {
     await mount();
     expect(screen.getByRole("button", { name: "Carrinho" })).toBeDisabled();

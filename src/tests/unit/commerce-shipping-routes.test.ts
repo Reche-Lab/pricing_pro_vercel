@@ -8,6 +8,7 @@ import { receiveShippingWebhook, verifyShippingWebhookSignature } from "@/servic
 import { CommerceError } from "@/domain/commerce/commerce";
 import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
 import { createHmac } from "node:crypto";
+import { OlistRequestError } from "@/services/olist/olist";
 vi.mock("@/services/commerce/order-access", () => ({ requireCommerceOrderAccess: vi.fn() }));
 vi.mock("@/services/commerce/order-shipping", () => ({ commerceOrderShippingState: vi.fn(), performCommerceOrderShipping: vi.fn() }));
 vi.mock("@/services/commerce/shipping-webhook", async original => ({ ...await original<object>(), receiveShippingWebhook: vi.fn() }));
@@ -19,7 +20,7 @@ const request = (body: unknown, origin = "https://platform.example.test") => new
 beforeEach(() => {
   vi.resetAllMocks(); vi.stubEnv("COMMERCE_ENABLED", "true"); vi.stubEnv("APP_URL", "https://platform.example.test");
   vi.mocked(requireCommerceOrderAccess).mockResolvedValue({ session: { tenantId, userId: id } } as never);
-  vi.mocked(commerceOrderShippingState).mockResolvedValue({ shipping: null, readiness: { eligible: true, reason: null }, contracted: null, notifications: { pending: 0, failed: 0 }, fiscal: { invoiceKey: null, senderStateRegister: null, productionReady: false, productionSource: null } });
+  vi.mocked(commerceOrderShippingState).mockResolvedValue({ shipping: null, readiness: { eligible: true, reason: null }, contracted: null, notifications: { pending: 0, failed: 0 }, fiscal: { invoiceKey: null, senderStateRegister: null, productionReady: false, productionSource: null, productionManagedByOlist: false } });
   vi.mocked(performCommerceOrderShipping).mockResolvedValue({ review: undefined });
 });
 describe("commerce shipping API permissions", () => {
@@ -57,6 +58,13 @@ describe("commerce shipping API permissions", () => {
     vi.mocked(performCommerceOrderShipping).mockRejectedValue(new CommerceError("Confira a nota fiscal.", 409));
     const response = await POST(request({ action: "review" }), context);
     expect(await response.json()).toMatchObject({ error: "Confira a nota fiscal.", debugId: expect.any(String) });
+  });
+  it("identifies Olist authentication failures during fiscal checks without requesting the carrier's OAuth", async () => {
+    vi.mocked(performCommerceOrderShipping).mockRejectedValue(new OlistRequestError("Reconecte o Olist: invalid_grant.", 401, {}));
+    const response = await POST(request({ action: "review" }), context);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ provider: "olist", code: "olist_oauth_invalid", reconnectRequired: true });
+    expect(performCommerceOrderShipping).toHaveBeenCalledOnce();
   });
 });
 describe("commerce webhook boundary", () => {

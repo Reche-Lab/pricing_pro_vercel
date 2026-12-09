@@ -8,6 +8,8 @@ import { melhorEnvioErrorPayload } from "@/services/melhor-envio/errors";
 import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
 import { scheduleCommerceOrderNotifications } from "@/services/commerce/order-notification-schedule";
 import { getPool } from "@/lib/db/client";
+import { OlistRequestError } from "@/services/olist/olist";
+import { isOlistReconnectRequired } from "@/lib/olist/oauth-errors";
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ orderId: string }> };
@@ -36,6 +38,8 @@ export async function POST(request: Request, context: Context) {
     scheduleCommerceOrderNotifications(session.tenantId, id);
     return commerceJson({ ok: true, ...result, ...(await commerceOrderShippingState(session.tenantId, id)) });
   } catch (error) {
+    if (error instanceof OlistRequestError && isOlistReconnectRequired({ status: error.status, message: error.message }))
+      return commerceJson({ ok: false, provider: "olist", reconnectRequired: true, code: "olist_oauth_invalid", error: "Reconecte o Olist para conferir a NF-e antes de preparar a etiqueta. O envio foi preservado." }, 409);
     if (error instanceof MelhorEnvioRequestError) {
       console.error("Commerce shipping provider rejected operation.", { httpStatus: error.status });
       return commerceJson(melhorEnvioErrorPayload(error), error.status === 401 ? 409 : 502);

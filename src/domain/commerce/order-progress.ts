@@ -57,8 +57,8 @@ export function orderProgress({ order, olist, shipping, pickup, melhorEnvio }: I
       owner = "production"; title = "Etiqueta pronta para impressão";
       description = "Imprima a etiqueta e prepare o pacote. Gerar a etiqueta não confirma a postagem; marque como enviado somente após despachar.";
     } else {
-      owner = "shipping"; title = status === "cart" ? "Confira e compre a etiqueta" : status === "purchased" ? "Etiqueta comprada" : status === "label_ready" ? "Disponibilizar impressão da etiqueta" : ["review", "exception", "processing"].includes(status ?? "") ? "Confira a situação do envio" : "Prepare o envio do pedido";
-      description = status === "cart" ? "O pagamento do cliente já foi recebido. A próxima confirmação compra apenas a etiqueta de envio." : status === "purchased" ? "A compra foi confirmada. Gere a etiqueta sem pagar novamente." : "Confira destinatário, documento fiscal e volumes. O serviço escolhido pelo cliente será preservado.";
+      owner = "shipping"; title = status === "cart" ? "Confira e compre a etiqueta" : status === "purchased" ? "Etiqueta comprada" : status === "generating" ? "Aguardando geração da etiqueta" : status === "label_ready" ? "Disponibilizar impressão da etiqueta" : ["review", "exception", "processing"].includes(status ?? "") ? "Confira a situação do envio" : "Prepare o envio do pedido";
+      description = status === "cart" ? "O pagamento do cliente já foi recebido. A próxima confirmação compra apenas a etiqueta de envio." : status === "purchased" ? "A compra foi confirmada. Gere a etiqueta sem pagar novamente." : status === "generating" ? "A geração foi solicitada ao Melhor Envio. Confira a situação sem gerar ou comprar novamente; a impressão será liberada quando estiver pronta." : "Confira destinatário, documento fiscal e volumes. O serviço escolhido pelo cliente será preservado.";
     }
   } else {
     stage = "shipping"; owner = "production"; title = pickup ? "Pedido pronto para retirada" : "Pedido pronto para envio";

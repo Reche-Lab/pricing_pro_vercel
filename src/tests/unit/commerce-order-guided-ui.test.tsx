@@ -29,6 +29,19 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("unified staff order journey", () => {
+  it("refreshes shipping prerequisites when fiscal authorization and dispatch finish, without replaying operations", async () => {
+    const pending = { ...initial, job: { ...initial.job!, production_completed_at: "now", invoice_id: "33", invoice_status: 4, status: "pending" as const } };
+    vi.mocked(storeRequest).mockResolvedValue(pending);
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ ...shipping, readiness: { eligible: false, reason: "Aguarde a NF-e." } }));
+    show({ olist: pending, melhorEnvio: true });
+    await screen.findByText("Aguarde a NF-e.");
+    vi.mocked(storeRequest).mockResolvedValue({ ...pending, job: { ...pending.job, invoice_status: 6, expedition_id: "44", status: "done" } });
+    vi.mocked(fetch).mockImplementation(async () => Response.json(shipping));
+    fireEvent(window, new Event(OLIST_CONNECTED_EVENT));
+    expect(await screen.findByRole("button", { name: "Revisar envio" })).toBeEnabled();
+    expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(1);
+    expect(vi.mocked(fetch).mock.calls.every(([, input]) => input?.method !== "POST")).toBe(true);
+  });
   it("offers early invoicing at the top while artwork approval and production are still pending", async () => {
     show({ fact: { ...order, fulfillment_status: "received", prepared_artworks: 0, approved_artworks: 0 } });
     const band = screen.getByRole("region", { name: "Andamento e próxima ação do pedido" });
