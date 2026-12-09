@@ -22,6 +22,9 @@ type DeliveryState = {
   pickup_address?: string | null; created_at?: string; subtotal_cents?: number; shipping_cents?: number; total_cents?: number;
   order_items?: unknown; delivery_address?: unknown; production?: unknown; artwork_discount_cents?: number | null;
   editor_message?: string | null; quote_discount_cents?: number | null;
+  billing_email?: string | null; billing_name?: string | null;
+  invoice_id?: string | null; invoice_number?: string | null; invoice_series?: string | null; invoice_status?: number | null; invoice_link?: string | null;
+  invoice_email_request?: unknown;
 };
 const copy: Record<string, [string, string]> = {
   "order.created": ["Pedido recebido", "Recebemos seu pedido. Acompanhe os detalhes e as próximas etapas na sua conta."],
@@ -35,7 +38,9 @@ const copy: Record<string, [string, string]> = {
   "artwork.review_requested": ["Suas artes estão prontas para aprovação", "A equipe concluiu a revisão das artes do seu pedido. Confira a simulação dos produtos, frente e verso, e aprove cada arte para liberar a produção."],
   "shipping.exception": ["Atualização sobre a entrega", "A transportadora informou uma ocorrência na entrega. Confira o rastreamento ou entre em contato com a loja pelo seu pedido."],
   "shipping.tracking_available": ["Rastreamento disponível", "O rastreamento do seu pedido está disponível. Consulte os detalhes abaixo ou acesse seu pedido."],
+  "invoice.store_email_requested": ["Sua nota fiscal está disponível", "A nota fiscal da sua compra está disponível. Acesse o documento pelo botão abaixo e guarde-o para sua conferência."],
 };
+const invoiceEmailRequestSchema = z.object({ invoiceId: z.string().regex(/^[1-9]\d{0,14}$/), recipientHash: z.string().regex(/^[a-f0-9]{64}$/), senderRevision: z.number().int().positive() });
 
 function httpsUrl(value: string | null) {
   if (!value) return null;
@@ -121,6 +126,13 @@ function skipReason(job: Notification, state: DeliveryState | undefined) {
   if (!state || !state.store_enabled || state.tenant_status !== "active") return "store_unavailable";
   if (state.payment_environment !== "production" || state.cancelled_at || state.deleted_at) return "order_ineligible";
   if (!Object.hasOwn(copy, job.event_type)) return "unsupported_event";
+  if (job.event_type === "invoice.store_email_requested") {
+    const request = invoiceEmailRequestSchema.safeParse(state.invoice_email_request);
+    const email = z.string().trim().email().safeParse(state.billing_email);
+    if (state.payment_status !== "paid" || !request.success || !email.success || state.invoice_id !== request.data.invoiceId
+      || job.event_key !== `invoice.store_email:${state.invoice_id}` || ![6, 7].includes(state.invoice_status ?? 0) || !httpsUrl(state.invoice_link ?? null)
+      || createHash("sha256").update(email.data.toLowerCase()).digest("hex") !== request.data.recipientHash) return "invoice_context_changed";
+  }
   if (job.event_type === "payment.refunded") return state.payment_status === "refunded" ? null : "superseded";
   if (state.payment_status === "refunded") return "superseded";
   if (job.event_type === "payment.paid" && state.payment_status !== "paid") return "superseded";
@@ -146,6 +158,9 @@ async function deliveryState(job: Notification) {
     o.created_at::text,o.subtotal_cents,o.shipping_cents,o.total_cents,o.snapshot->'items' as order_items,
     coalesce(ad.address,o.snapshot->'address') as delivery_address,case when ad.order_id is null then o.snapshot->'production' else null end as production,o.snapshot->'artworkDiscountCents' as artwork_discount_cents,o.snapshot->'quoteDiscountCents' as quote_discount_cents,
     c.name as customer_name,c.email::text as customer_email,
+    o.snapshot->'billing'->>'email' as billing_email,o.snapshot->'billing'->>'name' as billing_name,
+    j.invoice_id,j.invoice_number,j.invoice_series,j.invoice_status,j.invoice_link,
+    (select e.metadata from commerce_order_events e where e.id=n.source_event_id and e.tenant_id=o.tenant_id and e.order_id=o.id and e.type='invoice.store_email_requested') as invoice_email_request,
     (select e.metadata->>'editorMessage' from commerce_order_events e where e.tenant_id=o.tenant_id and e.order_id=o.id and e.id=n.source_event_id and e.type='artwork.review_requested') as editor_message,
     sh.status as shipment_status,coalesce(sh.service_name,o.snapshot->'shippingOption'->>'name') as service_name,sh.tracking_code,sh.tracking_url,
     coalesce((select jsonb_agg(jsonb_build_object('code',sp.tracking_code,'url',sp.tracking_url) order by sp.parcel_index)
@@ -165,6 +180,7 @@ async function deliveryState(job: Notification) {
     join tenants t on t.id=o.tenant_id
     join commerce_customers c on c.tenant_id=o.tenant_id and c.id=o.customer_id
     left join commerce_order_shipments sh on sh.tenant_id=o.tenant_id and sh.order_id=o.id
+    left join commerce_olist_orders j on j.tenant_id=o.tenant_id and j.order_id=o.id
     left join commerce_order_delivery_adjustments ad on ad.tenant_id=o.tenant_id and ad.order_id=o.id
     where n.tenant_id=$1 and n.id=$2 and n.claim_token=$3 and n.status='sending'`,
   [job.tenant_id, job.id, job.claim_token])).rows[0];
@@ -184,7 +200,9 @@ async function deliver(job: Notification) {
   const state = await deliveryState(job);
   const reason = skipReason(job, state);
   if (reason || !state) { await settle(job, "skipped", reason ?? "order_ineligible"); return; }
-  const email = z.string().email().max(254).safeParse(state.customer_email?.trim());
+  const invoiceEmail = job.event_type === "invoice.store_email_requested";
+  const invoiceRequest = invoiceEmail ? invoiceEmailRequestSchema.parse(state.invoice_email_request) : null;
+  const email = z.string().email().max(254).safeParse((invoiceEmail ? state.billing_email : state.customer_email)?.trim());
   if (!email.success) { await settle(job, "failed", "invalid_recipient"); return; }
   let orderUrl: string, storeUrl: string;
   try {
@@ -204,16 +222,17 @@ async function deliver(job: Notification) {
   const tracking = shipping ? trackingDetails(job, state) : [];
   const store = state.store_name || "Sua loja";
   const orderCode = job.order_id.slice(0, 8).toUpperCase();
-  const greeting = `Olá, ${state.customer_name}.`;
+  const greeting = `Olá, ${invoiceEmail ? state.billing_name || state.customer_name : state.customer_name}.`;
   const actionLabel = job.event_type === "artwork.review_requested" ? "Conferir e aprovar minhas artes" : "Acompanhar pedido";
   const summary = orderSummary(state, orderCode);
   const editorMessage = job.event_type === "artwork.review_requested" ? z.string().trim().max(1500).safeParse(state.editor_message) : null;
   const content = renderTransactionalEmail({
     brand: { name: store, url: storeUrl, logoUrl: state.logo_url, accent: state.accent, contactEmail: state.contact_email, contactPhone: state.contact_phone },
     title, preheader: `Pedido #${orderCode} · ${body}`, eyebrow: `Pedido #${orderCode} · Atualização da compra`, greeting, paragraphs: [body],
-    facts: [...(summary ? [] : [{ label: "Pedido", value: `#${orderCode}` }]), { label: "Pagamento", value: state.payment_status === "paid" ? "Confirmado" : state.payment_status === "refunded" ? "Estornado" : "Aguardando confirmação" }],
-    summary, sections: [...(editorMessage?.success && editorMessage.data ? [{ title: "Mensagem da equipe sobre as artes", lines: editorMessage.data.split(/\r?\n/) }] : []), ...deliverySections(state, !["fulfillment.completed", "shipping.delivered", "payment.refunded"].includes(job.event_type))], tracking,
-    action: { label: actionLabel, url: orderUrl },
+    facts: [...(summary ? [] : [{ label: "Pedido", value: `#${orderCode}` }]), ...(invoiceEmail ? [{ label: "Nota fiscal", value: state.invoice_number || "Autorizada" }, ...(state.invoice_series ? [{ label: "Série", value: state.invoice_series }] : []), { label: "Situação fiscal", value: "Autorizada" }] : []), { label: "Pagamento", value: state.payment_status === "paid" ? "Confirmado" : state.payment_status === "refunded" ? "Estornado" : "Aguardando confirmação" }],
+    summary, sections: invoiceEmail ? [] : [...(editorMessage?.success && editorMessage.data ? [{ title: "Mensagem da equipe sobre as artes", lines: editorMessage.data.split(/\r?\n/) }] : []), ...deliverySections(state, !["fulfillment.completed", "shipping.delivered", "payment.refunded"].includes(job.event_type))], tracking,
+    action: invoiceEmail ? { label: "Visualizar nota fiscal", url: state.invoice_link! } : { label: actionLabel, url: orderUrl },
+    secondaryLinks: invoiceEmail ? [{ label: "Acompanhar meu pedido", url: orderUrl }] : undefined,
     notice: job.event_type === "payment.paid" ? "Se houver artes para aprovação, revise-as na sua conta para liberar a produção. Acompanhe as próximas etapas pelo pedido." : job.event_type === "artwork.review_requested" ? "Confira textos, cores, enquadramento e as duas faces do produto. A produção será liberada somente após a sua aprovação de todas as artes." : undefined,
     footerNote: "Você recebeu esta mensagem por uma atualização do seu pedido. Para conferir os dados ou falar com a loja, acesse sua conta pelo site oficial.",
   });
@@ -221,7 +240,7 @@ async function deliver(job: Notification) {
   const input = {
     to: email.data,
     messageId: `<commerce-order-${job.id}@commerce-notifications.invalid>`,
-    subject: `${title} - Pedido #${orderCode} - ${store}`.replace(/[\r\n]/g, " "),
+    subject: `${invoiceEmail ? `Nota fiscal${state.invoice_number ? ` nº ${state.invoice_number}` : ""}` : title} - Pedido #${orderCode} - ${store}`.replace(/[\r\n]/g, " "),
     ...content,
   };
   const lease = await getPool().query(`update commerce_order_notifications set claim_expires_at=now()+interval '2 minutes',updated_at=now()
@@ -229,7 +248,7 @@ async function deliver(job: Notification) {
   [job.tenant_id, job.id, job.claim_token]);
   if (!lease.rowCount) return;
   let accepted = false;
-  try { accepted = (await sendStoreEmail(job.tenant_id, input)).sent; }
+  try { accepted = (await (invoiceRequest ? sendStoreEmail(job.tenant_id, input, { requireTenantSender: true, expectedRevision: invoiceRequest.senderRevision }) : sendStoreEmail(job.tenant_id, input))).sent; }
   catch { /* Transport/configuration errors are retried without persisting raw SMTP PII. */ }
   // A DB failure after SMTP acceptance deliberately leaves the lease recoverable.
   // Re-delivery after that crash window is possible; this is not exactly-once SMTP.

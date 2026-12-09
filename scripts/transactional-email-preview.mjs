@@ -21,6 +21,7 @@ const fixtures = {
   acesso: { brand, title: "Seu acesso está quase pronto", preheader: "Use seu código para acessar a loja. Ele é válido por 10 minutos.", eyebrow: "Acesso à sua conta", greeting: "Olá, Mariana.", paragraphs: ["Digite o código abaixo na tela em que solicitou o acesso para consultar seus pedidos e orçamentos."], code: { label: "Seu código de acesso", value: "753192", note: "Válido por 10 minutos · uso único" }, notice: "Não compartilhe este código. Nossa equipe nunca pedirá seu código de acesso por telefone ou mensagem.", footerNote: "Se você não solicitou este acesso, ignore esta mensagem. Nenhuma ação é necessária." },
   recebido: { ...order, title: "Pedido recebido", preheader: "Recebemos seu pedido. Confira os detalhes na sua conta.", paragraphs: ["Recebemos seu pedido. Acompanhe os detalhes e as próximas etapas na sua conta."], facts: [{ label: "Pagamento", value: "Aguardando confirmação" }] },
   pagamento: { ...order, title: "Pagamento confirmado", preheader: "Pedido #GS202600 · Obrigado pela compra!", paragraphs: ["O pagamento do seu pedido foi confirmado. Obrigado pela compra!"], facts: [{ label: "Pagamento", value: "Confirmado" }], notice: "Se houver artes para aprovação, revise-as na sua conta para liberar a produção." },
+  nota: { ...order, title: "Sua nota fiscal está disponível", preheader: "Pedido #GS202600 · Acesse a nota fiscal da sua compra.", paragraphs: ["A nota fiscal da sua compra está disponível. Acesse o documento pelo botão abaixo e guarde-o para sua conferência."], facts: [{ label: "Nota fiscal", value: "224" }, { label: "Série", value: "4" }, { label: "Situação fiscal", value: "Autorizada" }, { label: "Pagamento", value: "Confirmado" }], sections: [], action: { label: "Visualizar nota fiscal", url: "https://erp.tiny.com.br/nota/exemplo" }, secondaryLinks: [{ label: "Acompanhar meu pedido", url: "https://groundshop.com.br/pedidos/exemplo" }] },
   arte: { ...order, title: "Arte pronta para aprovação", preheader: "Uma prova da sua arte está disponível.", paragraphs: ["Uma prova da sua arte está disponível. Acesse seu pedido para revisar e aprovar antes da produção."], action: { label: "Revisar e aprovar arte", url: "https://groundshop.com.br/pedidos/exemplo" } },
   producao: { ...order, title: "Pedido em produção", preheader: "Seu pedido entrou em produção.", paragraphs: ["Seu pedido entrou em produção. Avisaremos quando houver novidades."], sections: [...order.sections, { title: "Prazos informados na compra", lines: ["Produção: 3 dias úteis", "Transporte: 2 dias úteis", "Previsão registrada na compra: 02 de dezembro de 2026", "A previsão depende da confirmação do pagamento, da aprovação das artes e do transporte. Confira o andamento atualizado no seu pedido."] }] },
   enviado: { ...order, title: "Pedido enviado", preheader: "Seu pedido foi enviado. Acompanhe a entrega.", paragraphs: ["Seu pedido foi enviado. Acompanhe a entrega pelos detalhes abaixo ou pela sua conta."], tracking: [{ code: "AA123456789BR", url: "https://tracking.example.test/AA123456789BR" }, { code: "BB123456789BR", url: "https://tracking.example.test/BB123456789BR" }] },
@@ -50,9 +51,11 @@ else {
     browser = await chromium.launch({ headless: true, executablePath: process.env.COMMERCE_BROWSER_EXECUTABLE || undefined, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--renderer-process-limit=1", "--js-flags=--max-old-space-size=128"] });
     const page = await browser.newPage();
     await page.route("**/*", route => route.request().url().startsWith("https://email-fixture.example.test/") ? route.fulfill({ contentType: "image/jpeg", body: logo }) : new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-    for (const width of [720, 390, 320]) {
+    const invoiceOnly = process.argv.includes('--invoice-only');
+    for (const width of invoiceOnly ? [720, 390] : [720, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       for (const [key, fixture] of Object.entries(fixtures)) {
+        if (invoiceOnly && key !== 'nota') continue;
         await page.goto(`${base}/${key}`);
         assert.equal(await page.title(), fixture.title);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${key}: overflow at ${width}`);
@@ -64,7 +67,7 @@ else {
           const bounds = await link.boundingBox(); assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
         }
         assert.ok(Buffer.byteLength(pages.get(key).html) < 95000, `${key}: email too large`);
-        if (["acesso", "pagamento", "enviado"].includes(key)) await page.screenshot({ path: `/tmp/transactional-email-${key}-${width}.png`, fullPage: true });
+        if (["acesso", "pagamento", "enviado", "nota"].includes(key)) await page.screenshot({ path: `/tmp/transactional-email-${key}-${width}.png`, fullPage: true });
       }
     }
     await page.goto(`${base}/enviado`);
@@ -72,6 +75,6 @@ else {
     assert.equal(await page.getByRole("heading", { name: "Pedido enviado" }).isVisible(), true);
     assert.equal(await page.getByRole("link", { name: "Acompanhar pedido", exact: true }).isVisible(), true);
     assert.equal(await page.getByText("AA123456789BR", { exact: true }).isVisible(), true);
-    console.log("Email previews passed: 10 templates × 3 viewports; images, link bounds, overflow, payload size and CSS/image-free fallback.");
+    console.log(invoiceOnly ? "Invoice email preview passed on desktop/mobile: store identity, document and order links, images, bounds and payload size." : "Email previews passed: 11 templates × 3 viewports; images, link bounds, overflow, payload size and CSS/image-free fallback.");
   } finally { if (browser) await browser.close(); await new Promise(done => server.close(done)); }
 }

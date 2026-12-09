@@ -22,9 +22,11 @@ const bundle = await build({
     if(['invoice','shipping','label','cart','generating'].includes(scenario))olist.job={...olist.job,production_completed_at:'now',status:scenario==='invoice'?'pending':'done',invoice_id:'33',invoice_status:scenario==='invoice'?4:6,invoice_number:'78',invoice_link:scenario==='invoice'?null:'https://erp.tiny.com.br/nota-test',expedition_id:scenario==='invoice'?null:'44'};
     if(scenario==='error')olist.job={...olist.job,status:'blocked',error_code:'olist_oauth_invalid',last_error:'Reconecte o Olist para continuar. As etapas concluídas foram preservadas.',debug_id:'reference-test'};
     let shipping={shipping:scenario==='label'?{id:'s',status:'label_ready',label_url:'https://www.melhorenvio.com.br/print/test',tracking_code:'AA123456789BR',tracking_url:'https://www.melhorrastreio.com.br/test',parcels:[]}:scenario==='cart'||scenario==='generating'?{id:'s',status:scenario==='cart'?'cart':'generating',purchase_cents:2500,parcels:[]}:null,readiness:{eligible:true,reason:null},contracted:{name:'Correios · SEDEX',priceCents:2500},fiscal:{productionReady:true,productionSource:'olist',invoiceKey:'1'.repeat(44),senderStateRegister:'ISENTO'},notifications:{pending:0,failed:0}};
+    let invoiceEmail={storeName:'Ground Shop',senderEmail:'loja@example.test',recipientEmail:'faturamento@example.test',invoiceNumber:'78',invoiceSeries:'4',olistEmailRequestedAt:'2026-12-09T12:00:00Z',canSend:true,disabledReason:null,reviewToken:'a'.repeat(64),notification:null};
     window.__mutations=[];const originalFetch=window.fetch;
     window.fetch=async(input,options={})=>{
       const path=String(input);if(!path.startsWith('/api/commerce/admin/orders/'))return originalFetch(input,options);
+      if(path.endsWith('/invoice-email')){if(options.method==='POST'){window.__mutations.push({path,body:JSON.parse(options.body)});invoiceEmail={...invoiceEmail,canSend:false,notification:{status:'pending',sentAt:null}};return Response.json({queued:true,context:invoiceEmail});}return Response.json(invoiceEmail);}
       if(path.endsWith('/artworks')){if(options.method==='POST')window.__mutations.push({path,body:JSON.parse(options.body)});return Response.json({proofs,editable:scenario==='artworks',canRelease:false,review:{total:2,reviewed:2,approved:order.approved_artworks,ready:true,reviewUrl:location.origin+'/cliente-aprovacao',notification:null}});}
       if(options.method==='POST'){
         const body=JSON.parse(options.body);window.__mutations.push({path,body});
@@ -56,7 +58,7 @@ const bundle = await build({
   } }],
 });
 stop();
-const utilities = await postcss([tailwind({ content: ["CommerceOrderWorkflow", "CommerceOrderProduction", "CommerceOrderOlist", "CommerceOrderShipping", "CommerceOrderArtworks", "LibraryUI"].map(name => resolve(root, `src/components/commerce/${name}.tsx`)) })]).process("@tailwind base;@tailwind utilities;", { from: undefined });
+const utilities = await postcss([tailwind({ content: ["CommerceOrderWorkflow", "CommerceOrderProduction", "CommerceOrderOlist", "CommerceOrderShipping", "CommerceOrderArtworks", "CommerceInvoiceEmailAction", "LibraryUI"].map(name => resolve(root, `src/components/commerce/${name}.tsx`)) })]).process("@tailwind base;@tailwind utilities;", { from: undefined });
 const assets = new Map(bundle.outputFiles.map(file => [`/${file.path.split("/").at(-1)}`, file.contents]));
 assets.set("/utilities.css", utilities.css);
 const html = '<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/utilities.css"><link rel="stylesheet" href="/app.css"><style>body{margin:0;background:#09090b;color:#f4f4f5;font-family:Inter,system-ui,sans-serif}.fixture{max-width:1240px;margin:auto;padding:24px}.fixtureHeader{font-weight:650;font-size:22px;margin-bottom:20px}button,summary{cursor:pointer}input,textarea{font-size:16px}.space-y-4>*+*{margin-top:16px}@media(max-width:600px){.fixture{padding:16px}.fixtureHeader{font-size:18px}}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>';
@@ -72,6 +74,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 if (process.argv.includes("--serve")) console.log(`Order workflow preview (isolated, simulated operations): ${base}`);
 else {
   const productionFocusOnly = process.argv.includes("--production-focus");
+  const invoiceEmailOnly = process.argv.includes("--invoice-email");
   const require = createRequire(import.meta.url);
   const { chromium } = require(process.env.COMMERCE_PLAYWRIGHT_PATH || "playwright");
   let browser;
@@ -82,8 +85,8 @@ else {
     const page = await context.newPage(), errors = [];
     page.on("pageerror", error => errors.push(error.message));
     page.setDefaultTimeout(10000);
-    const viewports = productionFocusOnly ? [[1280, 900], [390, 844]] : [[1440, 1000], [390, 844], [320, 740], [844, 390]];
-    const stages = productionFocusOnly ? ["ready"] : ["artworks", "ready", "production", "invoice", "shipping", "label", "cart", "generating"];
+    const viewports = productionFocusOnly || invoiceEmailOnly ? [[1280, 900], [390, 844]] : [[1440, 1000], [390, 844], [320, 740], [844, 390]];
+    const stages = invoiceEmailOnly ? ["shipping"] : productionFocusOnly ? ["ready"] : ["artworks", "ready", "production", "invoice", "shipping", "label", "cart", "generating"];
     for (const [width, height] of viewports) for (const stage of stages) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}/?stage=${stage}`, { waitUntil: "networkidle" });
@@ -114,6 +117,23 @@ else {
       assert.ok(await page.locator('img[alt^="Arte de"]').evaluateAll(images=>images.every(image=>image.complete&&image.naturalWidth>0)),'Artwork thumbnails must render');
       await page.evaluate(()=>window.scrollTo(0,0));
       await page.screenshot({ path: `/tmp/order-workflow-${stage}-${width}.png`, fullPage: true });
+      if (invoiceEmailOnly) {
+        await band.getByRole('button',{name:'Enviar nota por e-mail',exact:true}).click();
+        const modal=page.getByRole('dialog',{name:'Enviar nota fiscal por e-mail',exact:true});
+        await modal.getByText('loja@example.test',{exact:true}).waitFor();
+        await modal.getByText('faturamento@example.test',{exact:true}).waitFor();
+        assert.ok(await modal.getByText(/O envio desta nota fiscal já foi solicitado ao Olist/).isVisible());
+        assert.deepEqual(await page.evaluate(()=>window.__mutations),[]);
+        const bounds=await modal.boundingBox();
+        assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1&&bounds.y>=0&&bounds.y+bounds.height<=height+1);
+        assert.equal(await modal.evaluate(element=>element.scrollWidth>element.clientWidth+1),false);
+        await modal.screenshot({path:'/tmp/order-invoice-email-'+width+'.png'});
+        await modal.getByRole('button',{name:'Enviar pelo e-mail da Ground Shop',exact:true}).click();
+        await modal.getByText('Envio da nota pela loja na fila ou em andamento.',{exact:true}).waitFor();
+        assert.deepEqual((await page.evaluate(()=>window.__mutations)).map(call=>call.body),[{confirm:true,reviewToken:'a'.repeat(64)}]);
+        assert.equal(await band.getByRole('button',{name:'Envio da nota em andamento',exact:true}).isDisabled(),true);
+        await modal.getByRole('button',{name:'Fechar',exact:true}).click();
+      }
       if (stage === "ready") {
         await band.getByRole("button", { name: "Iniciar produção", exact: true }).click();
         const modal = page.getByRole("dialog", { name: "Iniciar produção", exact: true });
@@ -179,7 +199,7 @@ else {
         assert.equal((await page.evaluate(() => window.__mutations)).length, 1);
       }
     }
-    if (!productionFocusOnly) {
+    if (!productionFocusOnly && !invoiceEmailOnly) {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(`${base}/?stage=production`, { waitUntil: "networkidle" });
     await page.locator('.fixture').evaluate(element => { element.style.maxWidth = '840px'; });
@@ -205,6 +225,6 @@ else {
     }
     }
     assert.deepEqual(errors, []);
-    console.log(productionFocusOnly ? "Production print navigation verified on desktop/mobile: confirmation, scroll, keyboard focus, visible print actions, no automatic PDF opening or real mutations." : "Order workflow verified: guided production/fiscal/shipping stages, one next action, real confirmation modals, safe links, tracking, pickup/no ERP, read-only/test guards, desktop/mobile/landscape, no overflow or real external mutations.");
+    console.log(invoiceEmailOnly ? "Invoice email confirmation verified on desktop/mobile: Olist notice, sender and billing recipient, explicit confirmation, pending status, no overflow or actual sending." : productionFocusOnly ? "Production print navigation verified on desktop/mobile: confirmation, scroll, keyboard focus, visible print actions, no automatic PDF opening or real mutations." : "Order workflow verified: guided production/fiscal/shipping stages, one next action, real confirmation modals, safe links, tracking, pickup/no ERP, read-only/test guards, desktop/mobile/landscape, no overflow or real external mutations.");
   } finally { await browser?.close(); await new Promise(done => server.close(done)); }
 }

@@ -20,6 +20,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("tenant sender routing", () => {
+  it("requires the explicitly confirmed store sender for invoice emails without falling back to the platform", async () => {
+    for (const sender of [null, { ...row, enabled: false }, { ...row, revision: 2 }, { ...row, tested_revision: null }]) {
+      vi.mocked(loadStoreEmailConnection).mockResolvedValueOnce(sender);
+      expect((await sendStoreEmail("tenant", email, { requireTenantSender: true, expectedRevision: 1 })).sent).toBe(false);
+    }
+    expect(smtp.create).not.toHaveBeenCalled(); expect(sendEmail).not.toHaveBeenCalled();
+    expect((await sendStoreEmail("tenant", email, { requireTenantSender: true, expectedRevision: 1 })).sent).toBe(true);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
   it("reports only the active sender, never a disabled custom sender or SMTP credentials", async () => {
     expect(await getStoreEmailSender("tenant")).toBe("loja@example.com");
     vi.mocked(loadStoreEmailConnection).mockResolvedValueOnce({ ...row, enabled: false });

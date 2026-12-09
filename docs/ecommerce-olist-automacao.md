@@ -108,6 +108,16 @@ O modal exige um motivo e confirmação explícita. A escolha é persistida por 
 
 Depois de solicitar, o topo mostra a situação da emissão e um atalho para as etapas Olist, sem oferecer outra emissão. Repetir a mesma solicitação não duplica o registro nem recria a nota. A aprovação das artes e `production_completed_at` não mudam. A expedição só é liberada após a conclusão real da produção e a autorização fiscal. Concluir a produção posteriormente reaproveita a nota existente.
 
+### Enviar a nota pelo e-mail da loja
+
+Após autorização fiscal, **Enviar nota por e-mail** aparece no topo do pedido para quem pode gerenciá-lo. Aplique `0101_commerce_invoice_email.sql` antes do deploy. O remetente em **Loja online > E-mail da empresa** precisa estar configurado, testado e ativo; esta ação não utiliza o remetente global como alternativa.
+
+O modal informa quando o envio já foi **solicitado** ao Olist, sem prometer entrega na caixa postal. Mostra número/série, remetente da loja e e-mail de faturamento da compra. A equipe confirma o envio adicional. O cliente recebe o modelo visual dos demais e-mails da loja, com identidade da empresa, resumo da compra, acesso à nota e à sua área do pedido. O documento é disponibilizado por link, não como um novo PDF gerado pela plataforma. Não há nova emissão, autorização ou pedido de envio ao Olist.
+
+A solicitação usa a fila transacional existente, com deduplicação por pedido/nota, estado persistido e tentativas limitadas. Cliques simultâneos não criam múltiplas solicitações. O pedido restaura os estados de fila, envio aceito, falha ou necessidade de conferência ao reabrir. Alterações do destinatário ou da configuração do remetente exigem nova conferência; nunca são aceitos e-mails, remetentes ou links arbitrários enviados pelo navegador. O worker confere novamente a nota autorizada e o vínculo com o pedido antes de enviar. O link pode ser recuperado do Olist caso ainda não tenha sido salvo; isso pode exigir reconexão OAuth.
+
+O histórico registra quem solicitou o envio. **Enviado** significa aceitação pelo servidor de e-mail, não confirmação de leitura ou entrega final. Assim como nos demais e-mails, uma queda após aceitação SMTP e antes da gravação final pode ocasionar repetição na recuperação; não é uma garantia de entrega exatamente uma vez.
+
 Os logs `Commerce Olist customer lookup completed` informam formato de busca, paginação e contagens, sem CPF/CNPJ ou e-mail. `Commerce Olist customer resolved` registra o ID e a origem do vínculo (`saved_mapping`, `document_lookup`, `created` ou `verified_create_conflict`). Falhas do worker incluem tipo de erro e campos recusados pelo Olist.
 
 ### Mais de um cadastro para o mesmo CPF/CNPJ

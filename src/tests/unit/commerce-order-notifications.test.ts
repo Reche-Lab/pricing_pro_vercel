@@ -55,6 +55,25 @@ function trackingKey(code: string) {
 }
 
 describe("transactional order email delivery", () => {
+  it("sends the authorized invoice to the confirmed billing email using the store identity and shared template", async () => {
+    Object.assign(jobs[0], { event_type: "invoice.store_email_requested", event_key: "invoice.store_email:33" });
+    Object.assign(state!, { billing_email: "financeiro@example.test", billing_name: "Empresa compradora", invoice_id: "33", invoice_number: "224", invoice_series: "4", invoice_status: 6, invoice_link: "https://erp.tiny.com.br/nota/33",
+      invoice_email_request: { invoiceId: "33", recipientHash: createHash("sha256").update("financeiro@example.test").digest("hex"), senderRevision: 2 }, logo_url: "https://cdn.example.test/logo.png" });
+    await processCommerceOrderNotifications();
+    expect(sendStoreEmail).toHaveBeenCalledWith(tenantId, expect.objectContaining({ to: "financeiro@example.test", subject: expect.stringContaining("Nota fiscal nº 224") }), { requireTenantSender: true, expectedRevision: 2 });
+    const { html, text } = vi.mocked(sendStoreEmail).mock.calls[0][1];
+    expect(html).toContain('src="https://cdn.example.test/logo.png"');
+    expect(text).toContain("Olá, Empresa compradora."); expect(text).toContain("Nota fiscal: 224"); expect(text).toContain("Série: 4");
+    expect(text).toContain("Visualizar nota fiscal"); expect(text).toContain("https://erp.tiny.com.br/nota/33"); expect(text).toContain("Acompanhar meu pedido");
+    expect(text).not.toContain("Olist"); expect(text).not.toContain("current@example.com");
+    expect(settlements()[0][1][3]).toBe("sent");
+  });
+  it.each([{ invoice_status: 3 }, { invoice_id: "different" }, { billing_email: "different@example.test" }, { invoice_link: "javascript:alert(1)" }, { invoice_email_request: {} }])("does not send a stale, unauthorized or unconfirmed invoice: %j", async patch => {
+    Object.assign(jobs[0], { event_type: "invoice.store_email_requested", event_key: "invoice.store_email:33" });
+    Object.assign(state!, { billing_email: "financeiro@example.test", invoice_id: "33", invoice_status: 6, invoice_link: "https://erp.tiny.com.br/nota/33", invoice_email_request: { invoiceId: "33", recipientHash: createHash("sha256").update("financeiro@example.test").digest("hex"), senderRevision: 2 } }, patch);
+    await processCommerceOrderNotifications();
+    expect(sendStoreEmail).not.toHaveBeenCalled(); expect(settlements()[0][1][4]).toBe("invoice_context_changed");
+  });
   it("includes the editor's public message only in approval invitations, escaping HTML", async () => {
     jobs[0].event_type = "artwork.review_requested";
     Object.assign(state!, { fulfillment_status: "received", editor_message: 'Centralizamos a marca.\nConfira <b>frente e verso</b>.' });

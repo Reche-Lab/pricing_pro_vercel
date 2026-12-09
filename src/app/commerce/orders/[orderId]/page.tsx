@@ -23,6 +23,7 @@ import { effectiveDeliveryOrder } from "@/domain/commerce/additional-delivery";
 import { NfcOrderPanel } from "@/components/commerce/NfcOrderPanel";
 import { nfcOrderFingerprint } from "@/services/commerce/nfc-order";
 import s from "@/components/commerce/order-progress.module.css";
+import { commerceInvoiceEmailContext } from "@/services/commerce/invoice-email";
 export const dynamic = "force-dynamic";
 export default async function OrderPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { session, profile, access } = await requireCommerceOrderAccess().catch(error => {
@@ -39,7 +40,9 @@ export default async function OrderPage({ params }: { params: Promise<{ orderId:
   const order = effectiveDeliveryOrder(originalOrder, additionalDelivery);
   const olistConfigured = (await getPool().query("select exists(select 1 from integration_connections where tenant_id=$1 and provider='olist' and status<>'disabled' and credentials_encrypted is not null) as configured", [session.tenantId])).rows[0]?.configured;
   const settings = await getCommerceOlistSettings(session.tenantId);
-  const job = olistConfigured ? await getCommerceOlistJob(session.tenantId, orderId) : null;
+  const job = await getCommerceOlistJob(session.tenantId, orderId);
+  const initialInvoiceEmail = access.manage && order.payment_status === "paid" && order.payment_environment === "production" && !order.cancelled_at && [6, 7].includes(job?.invoice_status ?? 0)
+    ? await commerceInvoiceEmailContext(session.tenantId, orderId).catch(() => { console.warn("Commerce invoice email context deferred.", { tenantId: session.tenantId, orderId }); return null; }) : null;
   const shippingBlockedReason = olistConfigured ? commerceOlistShippingBlock(settings, job, order.snapshot.delivery === "pickup") : null;
   const initialOlist = { configured: Boolean(olistConfigured), enabled: settings.enabled, autoInvoice: settings.autoInvoice, autoDispatch: settings.autoDispatch, job };
   const events = (await getPool().query("select type,metadata,created_at::text from commerce_order_events where tenant_id=$1 and order_id=$2 order by created_at desc limit 100", [session.tenantId, orderId])).rows;
@@ -48,7 +51,7 @@ export default async function OrderPage({ params }: { params: Promise<{ orderId:
   return <AppShell title={`Pedido #${order.id.slice(0, 8).toUpperCase()}`} subtitle={`Compra recebida em ${new Date(order.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`} tenantName={profile.tenant_name} tenantLogoUrl={profile.tenant_logo_url} isSuperAdmin={profile.is_super_admin}>
     <CommerceOrderSeen orderId={order.id} seenThrough={fact.activity_at} />
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><Link href="/commerce/orders" className={s.back}><ArrowLeft size={16}/>Voltar aos pedidos da loja</Link>{access.configure ? <DeleteCommerceOrderButton orderId={order.id} customerName={order.snapshot.customer.name} totalCents={order.total_cents} redirectTo="/commerce/orders"/> : null}</div>
-    <CommerceOrderWorkflow key={order.id} order={fact} canManage={access.manage} initialOlist={initialOlist} pickup={order.snapshot.delivery === "pickup"} melhorEnvio={Boolean(order.snapshot.shippingOption?.id.startsWith("melhor_envio:"))} deliveryDate={additionalDelivery ? null : order.snapshot.production?.deliveryDate} shippingBlockedReason={shippingBlockedReason}
+    <CommerceOrderWorkflow key={order.id} order={fact} canManage={access.manage} initialOlist={initialOlist} initialInvoiceEmail={initialInvoiceEmail} pickup={order.snapshot.delivery === "pickup"} melhorEnvio={Boolean(order.snapshot.shippingOption?.id.startsWith("melhor_envio:"))} deliveryDate={additionalDelivery ? null : order.snapshot.production?.deliveryDate} shippingBlockedReason={shippingBlockedReason}
       deliveryAdjustment={originalOrder.shipping_cents === 0 && !originalOrder.snapshot.shippingOption?.id.startsWith("melhor_envio:") && originalOrder.payment_status === "paid" && !originalOrder.cancelled_at ? <CommerceAdditionalDelivery orderId={order.id} canManage={access.manage}/> : null}
       history={<details className={s.history}><summary className={s.disclosure}><span className={s.sectionIcon}><History size={19}/></span><span className={s.disclosureText}><strong>Histórico do pedido</strong><small>{events.length ? `${events.length} registros mais recentes` : "Nenhuma atualização registrada"}</small></span><ChevronDown className={s.chevron} size={17}/></summary><ol className={s.timeline}>{events.map((event, index) => <li key={index}><strong>{orderEventLabel(event.type)}</strong><time dateTime={new Date(event.created_at).toISOString()}>{new Date(event.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</time>{event.metadata?.note ? <p>{String(event.metadata.note)}</p> : null}</li>)}</ol></details>}
       summary={<>

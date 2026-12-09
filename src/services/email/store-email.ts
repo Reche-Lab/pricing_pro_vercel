@@ -38,8 +38,10 @@ export async function sendCustomStoreEmail(row: StoreEmailRow, input: Email): Pr
     return { sent: false, provider: "smtp", message: failure.message };
   } finally { transport?.close(); }
 }
-export async function sendStoreEmail(tenantId: string, input: Email): Promise<InviteEmailResult & { senderEmail?: string | null }> {
+export async function sendStoreEmail(tenantId: string, input: Email, options?: { requireTenantSender: true; expectedRevision: number }): Promise<InviteEmailResult & { senderEmail?: string | null }> {
   const row = await loadStoreEmailConnection(tenantId);
+  if (options?.requireTenantSender && (!row?.enabled || row.revision !== options.expectedRevision || row.tested_revision !== row.revision || !row.tested_at))
+    return { sent: false, provider: "smtp", message: "O remetente da loja mudou ou está desativado. Confira e confirme o envio novamente." };
   // Once selected, the company's sender must not silently fall back to the platform's sender.
   const result = await (row?.enabled ? sendCustomStoreEmail(row, input) : sendEmail(input));
   return { ...result, senderEmail: senderEmail(row) };

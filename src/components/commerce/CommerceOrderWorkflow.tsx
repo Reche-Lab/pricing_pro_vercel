@@ -11,10 +11,13 @@ import { CommerceOrderProduction } from "./CommerceOrderProduction";
 import { CommerceOrderOlist } from "./CommerceOrderOlist";
 import { CommerceOrderShipping, type CommerceOrderShippingState } from "./CommerceOrderShipping";
 import { storeMoney } from "./store-http";
+import { CommerceInvoiceEmailAction } from "./CommerceInvoiceEmailAction";
+import type { CommerceInvoiceEmailContext } from "@/domain/commerce/invoice-email";
 import s from "./order-progress.module.css";
 
-export function CommerceOrderWorkflow({ order, canManage, initialOlist, pickup, melhorEnvio, deliveryDate, shippingBlockedReason, children, summary, history, deliveryAdjustment }: {
+export function CommerceOrderWorkflow({ order, canManage, initialOlist, initialInvoiceEmail, pickup, melhorEnvio, deliveryDate, shippingBlockedReason, children, summary, history, deliveryAdjustment }: {
   order: OrderWorkspaceItem; canManage: boolean; initialOlist: OrderOlistProgress;
+  initialInvoiceEmail?: CommerceInvoiceEmailContext | null;
   pickup: boolean; melhorEnvio: boolean; deliveryDate?: string | null; shippingBlockedReason: string | null;
   children: React.ReactNode; summary: React.ReactNode; history?: React.ReactNode; deliveryAdjustment?: React.ReactNode;
 }) {
@@ -83,8 +86,9 @@ export function CommerceOrderWorkflow({ order, canManage, initialOlist, pickup, 
         <div className={s.nextAction} ref={setActionTarget}>{progress.owner === "artworks" ? <a className={s.primary} href="#pedido-artes">Conferir artes<ArrowRight size={16}/></a> : automatic ? <span role="status" className={s.processing}><Loader2 size={16}/>Aguardando confirmação</span> : null}{!canManage && progress.owner && progress.owner !== "artworks" ? <span className={s.readOnly}>Somente leitura. A equipe responsável pode continuar.</span> : null}</div>
       </div>
       <div ref={setFiscalTarget}/>
-      {invoiceLink || labelLink || trackingLink || trackingCode ? <nav className={s.documents} aria-label="Documentos e rastreamento do pedido">
+      {invoiceLink || labelLink || trackingLink || trackingCode || (progress.authorized && canManage) ? <nav className={s.documents} aria-label="Documentos e rastreamento do pedido">
         {invoiceLink ? <a href={invoiceLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Nota fiscal</a> : null}
+        {progress.authorized && canManage && order.payment_status === "paid" && !order.cancelled_at && order.payment_environment === "production" ? <CommerceInvoiceEmailAction key={order.id} orderId={order.id} initialContext={initialInvoiceEmail}/> : null}
         {labelLink && canManage ? <a href={labelLink} target="_blank" rel="noopener noreferrer"><Printer size={16}/>Imprimir etiqueta</a> : null}
         {trackingLink ? <a href={trackingLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Acompanhar entrega</a> : null}
         {trackingCode ? <button type="button" title="Copiar código de rastreamento" onClick={async () => { try { await navigator.clipboard.writeText(trackingCode); setCopied("Código copiado."); } catch { setCopied(`Copie o código: ${trackingCode}`); } }}><Copy size={15}/>{trackingCode}</button> : null}
