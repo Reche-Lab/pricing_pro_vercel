@@ -50,6 +50,8 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((done, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", done); });
 const base = `http://127.0.0.1:${server.address().port}`;
+if (process.argv.includes("--serve")) console.log(`Storefront preview (simulated products and prices): ${base}/produto/botton-3-5-cm`);
+else {
 const require = createRequire(import.meta.url), { chromium } = require(process.env.COMMERCE_PLAYWRIGHT_PATH || "playwright");
 let browser, page;
 const errors = [];
@@ -86,6 +88,10 @@ try {
     assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), `Botton personalizado ${models.find(model => model[2] === product.slug)[1]} cm`);
     assert.equal(await page.getByRole("region", { name: "Preços por quantidade", exact: true }).count(), 1);
     assert.equal(await page.getByRole("region", { name: "Consultar frete do produto", exact: true }).count(), 1);
+    assert.equal(await page.getByText("Preço unitário", { exact: true }).isVisible(), true);
+    assert.equal(await page.getByText("Total dos produtos", { exact: true }).isVisible(), true);
+    assert.equal(await page.locator('[data-quantity-discount="true"]').isVisible(), true);
+    await page.getByRole("region", { name: "Preços por quantidade", exact: true }).screenshot({ path: `/tmp/commerce-quantity-discount-${product.slug}-${theme}-${width}.png` });
     assert.ok(await page.locator('a[href="/categoria/Botton"]').count() > 0);
     await page.getByText("Ver tabela de preços", { exact: true }).click();
     assert.equal(await page.getByRole("region", { name: "Tabela de preços por quantidade", exact: true }).isVisible(), true);
@@ -99,3 +105,4 @@ try {
   await page?.screenshot({ path: "/tmp/commerce-seo-failure.png", fullPage: true }).catch(() => {});
   throw error;
 } finally { await browser?.close(); await new Promise(done => server.close(done)); }
+}

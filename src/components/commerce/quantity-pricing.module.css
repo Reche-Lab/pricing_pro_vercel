@@ -1,4 +1,10 @@
 .pricing{margin-top:24px;padding:18px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
+.offerMessage{min-width:0}
+.offerMessage[data-quantity-discount=true]{padding:16px 18px;border-inline-start:3px solid var(--product-benefit);background:var(--product-benefit-bg);color:var(--ink)}
+.offerMessage[data-quantity-discount=true] .heading{color:var(--product-benefit)}
+.offerMessage[data-quantity-discount=true] .heading>svg{width:22px;height:22px}
+.offerMessage[data-quantity-discount=true] .benefit{margin-bottom:0}
+.offerMessage[data-quantity-discount=true] .benefit>span{color:var(--product-benefit);line-height:1.7}
 .heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--ink)}
 .heading h2{font-size:15px;font-weight:650;margin:0;flex:1;min-width:0;overflow-wrap:anywhere}.heading>svg{color:var(--product-benefit);flex-shrink:0}
 .benefit{margin:12px 0 8px;font-size:14px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}.benefit strong{font-size:22px;color:var(--product-benefit);line-height:1.4}.benefit>span{flex-basis:100%;font-size:13px;color:var(--muted)}
@@ -11,3 +17,4 @@
 .scroll button{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:4px;color:var(--highlight);background:var(--surface)}.scroll button:hover:not(:disabled){border-color:var(--highlight);background:var(--soft)}.scroll button:disabled{opacity:.4}.scroll button:focus-visible{outline:2px solid var(--highlight);outline-offset:2px}
 .questions{margin-top:36px;border-top:1px solid var(--line);padding-top:22px}.questions h2{font-size:19px;margin:0 0 14px;color:var(--ink)}.questions details{border-bottom:1px solid var(--line);padding:8px 0}.questions summary{font-size:14px}.questions summary svg{flex-shrink:0}.questions p{font-size:14px;line-height:1.8;color:var(--muted);max-width:850px;margin:6px 0 16px;overflow-wrap:anywhere}
 @media(max-width:480px){.pricing{padding:14px 0}.benefit strong{font-size:20px}.scroll th,.scroll td{padding:7px 6px}.questions h2{font-size:18px}}
+@media(max-width:480px){.offerMessage[data-quantity-discount=true]{padding:14px 12px}.offerMessage .heading{align-items:flex-start}.offerMessage .heading h2{line-height:1.5}.offerMessage .heading>svg{margin-top:2px}}

@@ -22,6 +22,9 @@ describe("public quantity table", () => {
     expect(doc.body.textContent).not.toMatch(/a partir de/i);
     expect(doc.body.textContent).toContain("quantidade de cada arte");
     expect(doc.body.textContent).toContain("Compra mínima");
+    expect(doc.querySelector('[data-quantity-discount="true"]')?.textContent).toContain("Até 60% de desconto");
+    const minimum = product.quantityPricing!.minimumPurchase;
+    expect(doc.body.textContent).toContain((minimum.totalCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
   });
   it("does not promise a quantity discount on flat prices", () => {
     const flat = { ...product, quantityPricing: { ...product.quantityPricing!, bestPrice: { ...product.quantityPricing!.bestPrice, discountPercent: 0 } } };
@@ -30,6 +33,7 @@ describe("public quantity table", () => {
     expect(screen.getByText("Confira os valores para a quantidade desejada.")).toBeVisible();
     expect(screen.queryByText(/Até .*%/)).not.toBeInTheDocument();
     expect(screen.queryByText(/A partir de/i)).not.toBeInTheDocument();
+    expect(document.querySelector('[data-quantity-discount="true"]')).toBeNull();
   });
   it("offers accessible quantity shortcuts that do not trigger cart mutations", () => {
     const select = vi.fn(); render(<StoreQuantityPricing product={product} disabled={false} onSelect={select}/>);
