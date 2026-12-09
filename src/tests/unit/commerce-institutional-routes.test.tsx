@@ -12,6 +12,7 @@ import { headers } from "next/headers";
 import { readPublicBlog } from "@/repositories/commerce-blog";
 import { defaultBlogSettings } from "@/domain/commerce/blog-settings";
 import { groundShopArticles } from "@/content/ground-shop-blog";
+import { groundShopLegacyUrls, storeLegacyRedirectUrl } from "@/domain/commerce/legacy-urls";
 
 vi.mock("@/repositories/commerce", () => ({ commerceProducts: vi.fn(), getCommerceStore: vi.fn(), publishedCommerceSitemapStores: vi.fn(), publicCommerceProduct: (product: unknown) => product }));
 vi.mock("@/services/commerce/preview", () => ({ requireCommercePreview: vi.fn() }));
@@ -32,6 +33,26 @@ function setup(slug = "ground-shop") {
   return store;
 }
 describe("institutional storefront routes", () => {
+  it.each(groundShopLegacyUrls.filter(entry => ["product", "category"].includes(entry.destination.kind)).flatMap(entry => entry.sources.map(source => ({ source, destination: entry.destination }))))("permanently redirects reviewed $source to its published canonical successor", async ({ source, destination }) => {
+    setup();
+    vi.stubEnv("COMMERCE_CUSTOM_DOMAINS", '{"groundshop.com.br":"ground-shop","www.groundshop.com.br":"ground-shop"}');
+    vi.mocked(headers).mockResolvedValue(new Headers({ host: "www.groundshop.com.br" }) as never);
+    vi.mocked(commerceProducts).mockResolvedValue([{ id: "published", slug: destination.kind === "product" ? destination.reference : "existing-product", category: destination.kind === "category" ? destination.reference : "Existing" }] as never);
+    const params = Promise.resolve({ slug: "ground-shop", path: source.slice(1).split("/") });
+    await expect(StorePage({ params, searchParams: Promise.resolve({ utm_source: "google", variant: "old", quantidade: "100", email: "private@example.test", next: "https://evil.test" }) })).rejects.toThrow(`PERMANENT_REDIRECT:${storeLegacyRedirectUrl("https://groundshop.com.br", destination, { utm_source: "google" })}`);
+    expect(commerceProducts).toHaveBeenCalledWith("tenant");
+    expect(readPublicBlog).not.toHaveBeenCalled();
+  });
+  it("keeps withdrawn successors and unknown old models as real 404s without imposing Ground Shop aliases on another tenant", async () => {
+    setup();
+    for (const path of [["produtos", "abridorcomima"], ["produtos", "ima-35-mm-personalizado"], ["produtos", "chaveirospersonalizados"]]) {
+      await expect(StorePage({ params: Promise.resolve({ slug: "ground-shop", path }) })).rejects.toThrow("NOT_FOUND");
+    }
+    setup("other");
+    vi.mocked(commerceProducts).mockClear();
+    await expect(StorePage({ params: Promise.resolve({ slug: "other", path: ["produtos", "abridorcomima"] }) })).rejects.toThrow("NOT_FOUND");
+    expect(commerceProducts).not.toHaveBeenCalled();
+  });
   it("serves only existing categories, exposes matching collection schema and redirects old category filters", async () => {
     setup();
     vi.mocked(commerceProducts).mockResolvedValue([{ id: "one", slug: "botton", name: "Botton", category: "Botton", personalized: true }, { id: "two", slug: "mirror", name: "Espelho", category: "Espelho", personalized: true }] as never);

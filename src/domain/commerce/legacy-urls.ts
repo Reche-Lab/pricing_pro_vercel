@@ -2,7 +2,7 @@ type LegacyDestination =
   | { kind: "product" | "category" | "campaign"; reference: string }
   | { kind: "page"; reference: "catalogo" | "termos-de-uso" | "campanhas" };
 
-// Audited against the Ground Shop Search Console exports, not inferred from product names.
+// Audited against Search Console exports and historical catalog pages, not inferred from URL names alone.
 export const groundShopLegacyUrls: readonly { destination: LegacyDestination; sources: readonly string[] }[] = [
   {
     destination: { kind: "product", reference: "botton-2-5-cm" },
@@ -17,6 +17,7 @@ export const groundShopLegacyUrls: readonly { destination: LegacyDestination; so
     destination: { kind: "product", reference: "botton-3-5-cm" },
     sources: [
       "/produtos/botton-35mm-personalizado",
+      "/produtos/botton-medio-35mm-personalizado",
       "/bottons-personalizados/35mm-bottons-medio-personalizados",
       "/produtos/20-bottons-personalizado-35cm-com-sua-arte-button-buton-botom-broche-botons-copia-42zol",
       "/produtos/30-bottons-personalizado-35cm-com-sua-arte-button-buton-botom-broche-botons",
@@ -50,17 +51,30 @@ export const groundShopLegacyUrls: readonly { destination: LegacyDestination; so
     destination: { kind: "product", reference: "ima-5-5cm-redondo" },
     sources: [
       "/produtos/ima-55-cm-personalizado-com-sua-arte-imagem-logo-6qq0l",
+      "/produtos/ima-55-cm-personalizado-com-sua-arte-imagem-logo",
       "/imas/imas-com-foto-personalizados-55cm",
       "/imas-personalizados1/imas-com-foto-personalizados-55cm",
     ],
   },
   {
     destination: { kind: "product", reference: "espelho-5-5cm-personalizado" },
-    sources: ["/espelhos-de-bolsa/espelhos-de-bolsa-personalizados"],
+    sources: ["/espelhos-de-bolsa/espelhos-de-bolsa-personalizados", "/produtos/espelhopersonalizado"],
+  },
+  {
+    destination: { kind: "product", reference: "abridor-de-garrafa-com-ima-redondo-5-5cm" },
+    sources: ["/produtos/abridorcomima", "/abridores-de-garrafas/abridor-de-garrafas-personalizados-com-ima"],
+  },
+  {
+    destination: { kind: "product", reference: "chaveiro-dupla-face-3-5cm-aro-branco" },
+    sources: ["/produtos/chaveiropersonalizado"],
+  },
+  {
+    destination: { kind: "product", reference: "chaveiro-dupla-face-3-5cm-aro-preto" },
+    sources: ["/produtos/chaveiros-personalizados-dupla-face-tamanho-35mm"],
   },
   { destination: { kind: "category", reference: "Botton" }, sources: ["/bottons-personalizados"] },
-  { destination: { kind: "category", reference: "Imã" }, sources: ["/imas", "/imas-personalizados", "/imas-personalizados1"] },
-  { destination: { kind: "category", reference: "Chaveiro" }, sources: ["/chaveiros"] },
+  { destination: { kind: "category", reference: "Imã" }, sources: ["/imas", "/imas-personalizados", "/imas-personalizados1", "/imas/imas-personalizados"] },
+  { destination: { kind: "category", reference: "Chaveiro" }, sources: ["/chaveiros", "/chaveiros/chaveiros-personalizados"] },
   { destination: { kind: "category", reference: "Espelho" }, sources: ["/espelhos-de-bolsa"] },
   { destination: { kind: "category", reference: "Abridor" }, sources: ["/abridores-de-garrafas"] },
   { destination: { kind: "campaign", reference: "outubro-rosa" }, sources: ["/outubro-rosa-e-novembro-azul/outubro-rosa"] },

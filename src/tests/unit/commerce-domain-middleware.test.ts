@@ -45,9 +45,11 @@ describe("custom storefront host middleware", () => {
   });
   it("lets known legacy paths reach the catalog check before redirecting to the canonical product, even through www", async () => {
     for (const host of ["groundshop.com.br", "www.groundshop.com.br"]) {
-      const response = await middleware(request(host, "/produtos/botton-45mm-personalizado?variant=old&utm_source=google"));
-      expect(response.headers.get("location")).toBeNull();
-      expect(response.headers.get("x-middleware-rewrite")).toBe(`https://${host}/loja/ground-shop/produtos/botton-45mm-personalizado?variant=old&utm_source=google`);
+      for (const path of ["/produtos/botton-45mm-personalizado", "/produtos/abridorcomima", "/produtos/botton-medio-35mm-personalizado", "/produtos/espelhopersonalizado", "/produtos/chaveiropersonalizado", "/produtos/chaveiros-personalizados-dupla-face-tamanho-35mm", "/imas/imas-personalizados", "/chaveiros/chaveiros-personalizados"]) {
+        const response = await middleware(request(host, `${path}?variant=old&utm_source=google`));
+        expect(response.headers.get("location")).toBeNull();
+        expect(response.headers.get("x-middleware-rewrite")).toBe(`https://${host}/loja/ground-shop${path}?variant=old&utm_source=google`);
+      }
     }
     const platform = await middleware(request("panel.test", "/loja/ground-shop/produtos/botton-45mm-personalizado"));
     expect(platform.headers.get("location")).toBeNull();

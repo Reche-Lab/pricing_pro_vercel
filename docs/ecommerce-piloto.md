@@ -294,6 +294,56 @@ ferramenta de inspeção e no validador do Schema.org. Metadados e sitemap não 
 indexação, posicionamento ou rich results; FAQ é interação de leitura, sem promessa
 de resultado especial do Google. Robots não substitui controle de acesso.
 
+### Recuperação das URLs antigas com exposição
+
+A loja nova passou a valer em novembro de 2026. O relatório do Search Console
+exportado em 09/12/2026 abrange 08/09 a 07/12, portanto mistura a loja anterior e
+a atual. Não interpretar as posições médias trimestrais como posições atuais
+dos produtos novos. Na tabela por páginas, os dez produtos atuais tiveram 219
+impressões; isso não substitui a inspeção individual de indexação atual.
+
+O mapa revisado de `src/domain/commerce/legacy-urls.ts` ganhou nove origens desse
+relatório, com redirecionamento permanente 308 e sem alterar os slugs atuais:
+
+| Origem antiga | Destino atual |
+| --- | --- |
+| `/produtos/botton-medio-35mm-personalizado` | `/produto/botton-3-5-cm` |
+| `/produtos/abridorcomima` | `/produto/abridor-de-garrafa-com-ima-redondo-5-5cm` |
+| `/abridores-de-garrafas/abridor-de-garrafas-personalizados-com-ima` | `/produto/abridor-de-garrafa-com-ima-redondo-5-5cm` |
+| `/produtos/espelhopersonalizado` | `/produto/espelho-5-5cm-personalizado` |
+| `/produtos/ima-55-cm-personalizado-com-sua-arte-imagem-logo` | `/produto/ima-5-5cm-redondo` |
+| `/produtos/chaveiropersonalizado` | `/produto/chaveiro-dupla-face-3-5cm-aro-branco` |
+| `/produtos/chaveiros-personalizados-dupla-face-tamanho-35mm` | `/produto/chaveiro-dupla-face-3-5cm-aro-preto` |
+| `/imas/imas-personalizados` | `/categoria/Im%C3%A3` |
+| `/chaveiros/chaveiros-personalizados` | `/categoria/Chaveiro` |
+
+As cores dos chaveiros foram conferidas nas páginas históricas de
+[aro branco](https://www.groundshop.com.br/produtos/chaveiropersonalizado/) e
+[aro preto](https://www.groundshop.com.br/produtos/chaveiros-personalizados-dupla-face-tamanho-35mm/).
+Um produto precisa continuar publicado para receber o redirecionamento; não
+substituímos automaticamente por outro tamanho ou cor. O ímã antigo de 3,5 cm,
+`/produtos/chaveirospersonalizados` e a categoria antiga de treinamento continuam
+sem associação automática, por falta de sucessor idêntico confirmado.
+
+Os testes cobrem isolamento entre tenants, verificação do catálogo, parâmetros
+permitidos de campanha, remoção de parâmetros antigos/pessoais, ausência de ciclos
+e preservação dos destinos no sitemap. Não há migration nem nova variável.
+
+Após o deploy, conferir os caminhos públicos com uma auditoria somente de leitura:
+
+```bash
+node scripts/commerce-seo-http-audit.mjs --live --redirects-only --output /tmp/groundshop-redirecionamentos.json
+```
+
+A rotina consulta sequencialmente as duas versões de host e caminhos com/sem
+barra final. `reachedTarget: true` significa que o destino atual respondeu 200;
+esse resultado não promete indexação nem posição no Google. No Search Console,
+inspecionar os destinos e solicitar nova indexação. Só reiniciar a validação dos
+404 depois de revisar as URLs daquele grupo: páginas removidas sem substituto
+devem continuar 404, e uma URL corretamente redirecionada pode continuar excluída
+do índice como “Página com redirecionamento”. Não remover essas URLs pelo painel
+para tentar acelerar a transferência de sinais.
+
 ## Escopo desta entrega
 
 O e-commerce é um módulo separado dos orçamentos administrativos. Não publica

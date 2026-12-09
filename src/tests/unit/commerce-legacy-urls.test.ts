@@ -10,7 +10,9 @@ const catalog = {
     { slug: "botton-2-5-cm", category: "Botton" }, { slug: "botton-3-5-cm", category: "Botton" },
     { slug: "botton-4-5-cm", category: "Botton" }, { slug: "botton-5-5-cm", category: "Botton" },
     { slug: "ima-5-5cm-redondo", category: "Imã" }, { slug: "espelho-5-5cm-personalizado", category: "Espelho" },
-    { slug: "chaveiro", category: "Chaveiro" }, { slug: "abridor", category: "Abridor" },
+    { slug: "chaveiro-dupla-face-3-5cm-aro-branco", category: "Chaveiro" },
+    { slug: "chaveiro-dupla-face-3-5cm-aro-preto", category: "Chaveiro" },
+    { slug: "abridor-de-garrafa-com-ima-redondo-5-5cm", category: "Abridor" },
   ],
   campaigns: [{ slug: "outubro-rosa" }, { slug: "novembro-azul" }],
 };
@@ -19,11 +21,20 @@ describe("audited Ground Shop migration URLs", () => {
   it.each([
     ["/produtos/botton-25-mm-personalizado", "/produto/botton-2-5-cm"],
     ["/produtos/botton-35mm-personalizado", "/produto/botton-3-5-cm"],
+    ["/produtos/botton-medio-35mm-personalizado", "/produto/botton-3-5-cm"],
     ["/bottons-personalizados/45mm-bottons-medio-grande-personalizados", "/produto/botton-4-5-cm"],
     ["/produtos/botton-45mm-personalizado", "/produto/botton-4-5-cm"],
     ["/produtos/botton-55-cm-personalizado", "/produto/botton-5-5-cm"],
     ["/bottons-personalizados", "/categoria/Botton"],
     ["/imas", "/categoria/Im%C3%A3"],
+    ["/imas/imas-personalizados", "/categoria/Im%C3%A3"],
+    ["/chaveiros/chaveiros-personalizados", "/categoria/Chaveiro"],
+    ["/produtos/abridorcomima", "/produto/abridor-de-garrafa-com-ima-redondo-5-5cm"],
+    ["/abridores-de-garrafas/abridor-de-garrafas-personalizados-com-ima", "/produto/abridor-de-garrafa-com-ima-redondo-5-5cm"],
+    ["/produtos/espelhopersonalizado", "/produto/espelho-5-5cm-personalizado"],
+    ["/produtos/ima-55-cm-personalizado-com-sua-arte-imagem-logo", "/produto/ima-5-5cm-redondo"],
+    ["/produtos/chaveiropersonalizado", "/produto/chaveiro-dupla-face-3-5cm-aro-branco"],
+    ["/produtos/chaveiros-personalizados-dupla-face-tamanho-35mm", "/produto/chaveiro-dupla-face-3-5cm-aro-preto"],
     ["/produtos", "/catalogo"],
     ["/termosdeuso", "/termos-de-uso"],
     ["/outubro-rosa-e-novembro-azul/outubro-rosa", "/campanhas/outubro-rosa"],
@@ -56,13 +67,22 @@ describe("audited Ground Shop migration URLs", () => {
   it("does not reinterpret unknown, ambiguous or unavailable models as another product", () => {
     for (const path of [
       "/produtos/imaspersonalizados35mm", "/produtos/ima-35-cm-personalizado", "/produtos/imascomfoto",
-      "/produtos/chaveiros-personalizados-dupla-face-tamanho-35mm", "/produtos/chaveiropersonalizado",
-      "/produtos/abridorcomima", "/produtos/kit-pet-nome-e-foto-pingente-identificacao-personalizado",
+      "/produtos/ima-35-mm-personalizado", "/produtos/chaveirospersonalizados",
+      "/produtos/kit-pet-nome-e-foto-pingente-identificacao-personalizado",
       "/produtos/botton-35-cm-saude-mental", "/botton-cipa-brigada/bottons-cipa",
       "/blog/posts/a-jornada-de-um-sonho-15-anos-fazendo-bottons-com-propsito-cde95a77c629",
       "/outubro-rosa-e-novembro-azul/autismo", "/stats/record_visit", "/fb-capi",
       "/produto/botton-3-5-cm", "/blog", "/api/store/ground-shop/cart", "/produtos/unknown",
     ]) expect(storeLegacyDestination("ground-shop", segments(path))).toBeUndefined();
+  });
+
+  it("does not substitute another color or size when the exact successor is no longer published", () => {
+    const white = storeLegacyDestination("ground-shop", "/produtos/chaveiropersonalizado")!;
+    const black = storeLegacyDestination("ground-shop", "/produtos/chaveiros-personalizados-dupla-face-tamanho-35mm")!;
+    expect(white.reference).not.toBe(black.reference);
+    expect(storeLegacyTargetAvailable(white, { products: catalog.products.filter(product => product.slug !== white.reference), campaigns: [] })).toBe(false);
+    expect(storeLegacyTargetAvailable(black, { products: catalog.products.filter(product => product.slug !== black.reference), campaigns: [] })).toBe(false);
+    expect(storeLegacyDestination("ground-shop", "/produtos/ima-35-mm-personalizado")).toBeUndefined();
   });
 
   it("requires the current tenant's published product/category/campaign rather than the historical map alone", () => {
