@@ -229,7 +229,9 @@ async function reviewShipping(order: CommerceOrder, shipment: OrderShipment, inp
   for (const payload of payloads) {
     const response = await commerceShippingRequest<unknown>(tenantId, "/me/shipment/calculate", "POST", { from: { postal_code: carrier.data.originPostalCode }, to: { postal_code: carrier.data.destinationPostalCode },
       volumes: payload.volumes.map(v => ({ ...v, insurance: payload.options.insurance_value })), services: shipment.service_code, options: { receipt: false, own_hand: false } });
-    const selected = Array.isArray(response) ? response.find(row => row && String(row.id) === shipment.service_code && !row.error) : null;
+    // A quote restricted to one service may be returned as an object instead of a list.
+    const quotes = Array.isArray(response) ? response : [response];
+    const selected = quotes.find(row => row && typeof row === "object" && !Array.isArray(row) && String(row.id) === shipment.service_code && !row.error);
     const amount = priceCents(selected?.custom_price ?? selected?.price);
     if (amount === null) throw new CommerceError("O serviço contratado não está disponível para estes volumes. Não trocamos a modalidade automaticamente; confira com a equipe.", 409);
     currentCents += amount;

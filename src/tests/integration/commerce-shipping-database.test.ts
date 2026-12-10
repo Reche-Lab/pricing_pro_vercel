@@ -43,10 +43,10 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     await pool.query("insert into integration_connections(tenant_id,provider,status,settings,credentials_encrypted) values($1,'melhor_envio','active','{}',$2)", [tenantId, encryptTenantSecret({ accessToken: "fake", clientSecret: "webhook-test-secret" })]);
     return { tenantId, orderId, customer, snapshot };
   }
-  function provider(options: { loseCart?: boolean; losePurchase?: boolean; loseAfterFirst?: boolean; omitPrice?: boolean; rejectCart?: boolean; delayedGeneration?: boolean; loseGeneration?: boolean } = {}) {
+  function provider(options: { quoteResponse?: unknown; loseCart?: boolean; losePurchase?: boolean; loseAfterFirst?: boolean; omitPrice?: boolean; rejectCart?: boolean; delayedGeneration?: boolean; loseGeneration?: boolean } = {}) {
     const orders = new Map<string, Record<string, unknown>>();
     vi.mocked(commerceShippingRequest).mockImplementation(async (_tenant, path, method, body) => {
-      if (path === "/me/shipment/calculate") return [{ id: 2, price: "15.00" }] as never;
+      if (path === "/me/shipment/calculate") return (Object.hasOwn(options, "quoteResponse") ? options.quoteResponse : [{ id: 2, price: "15.00" }]) as never;
       if (path === "/me/cart") {
         if (options.rejectCart) throw new MelhorEnvioRequestError("Unauthenticated.", 401, {});
         const id = randomUUID(); orders.set(id, { id, status: "pending", price: "15.00" });
@@ -71,6 +71,31 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     return { orders, calls: () => vi.mocked(commerceShippingRequest).mock.calls };
   }
   const fiscal = { invoiceKey: "1".repeat(44), senderStateRegister: "ISENTO", productionReady: true };
+  it.each([
+    { name: "single service object", response: { id: 2, name: "SEDEX", price: "23.00", custom_price: "20.79", packages: [{}] } },
+    { name: "single service string ID", response: { id: "2", price: "20.79" } },
+    { name: "list of services", response: [{ id: 1, price: "10.00" }, { id: 2, price: "20.79" }] },
+  ])("reviews the contracted service from a $name without creating or buying labels", async ({ response }) => {
+    const f = await fixture(), api = provider({ quoteResponse: response });
+    const result = await run(f, "review", fiscal);
+    expect("review" in result ? result.review : undefined).toMatchObject({ serviceName: "Correios - SEDEX", currentCents: 2079, contractedCents: 1500, changed: true });
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.snapshot.review?.currentCents).toBe(2079);
+    expect(api.calls().every(call => call[1] === "/me/shipment/calculate")).toBe(true);
+    const quote = api.calls()[0][3] as { services: string; volumes: Array<{ insurance: number }> };
+    expect(quote.services).toBe("2");
+    expect(quote.volumes[0].insurance).toBe(100);
+    await expect(run(f, "cart", { ...fiscal, expectedCostCents: 1500 })).rejects.toThrow();
+    expect(api.calls().every(call => call[1] === "/me/shipment/calculate")).toBe(true);
+  });
+  it.each([
+    null, [], "unavailable", { id: 1, price: "20.79" }, { id: 2, price: "20.79", error: "Serviço indisponível" },
+    { id: 2, price: "invalid" }, { id: 2, price: -1 }, { id: 2 }, { message: "Serviço indisponível" },
+  ])("does not accept another service, provider errors or missing/invalid prices: %j", async quoteResponse => {
+    const f = await fixture(), api = provider({ quoteResponse });
+    await expect(run(f, "review", fiscal)).rejects.toThrow("O serviço contratado não está disponível");
+    expect(api.calls().every(call => call[1] === "/me/shipment/calculate")).toBe(true);
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.parcels).toEqual([]);
+  });
   it("autofills and caches the linked authorized invoice and sender default, then keeps the cart fiscal snapshot frozen", async () => {
     const f = await fixture(), api = provider();
     await getPool().query("update tenants set company_state_register='110042490114' where id=$1", [f.tenantId]);
