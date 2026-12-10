@@ -29,6 +29,14 @@ export type OrderShipment = {
   operation: string | null; operation_token: string | null; last_error: string | null; updated_at: string | Date;
   parcels: ShipmentParcel[];
 };
+
+export function canPrepareOrderShipment(shipment: Pick<OrderShipment, "status" | "parcels" | "purchase_attempted_at" | "generation_requested_at" | "purchase_cents" | "tracking_code" | "tracking_url" | "label_url" | "posted_at" | "delivered_at">) {
+  // Every external cart creation has a durable parcel placeholder first. An empty
+  // preparation can resume only when no purchase, label or tracking evidence exists.
+  return ["quoted", "review"].includes(shipment.status) && shipment.parcels.length === 0 &&
+    shipment.purchase_attempted_at == null && shipment.generation_requested_at == null && shipment.purchase_cents == null &&
+    !shipment.tracking_code && !shipment.tracking_url && !shipment.label_url && !shipment.posted_at && !shipment.delivered_at;
+}
 export type ShippingReview = {
   serviceName: string; contractedCents: number; currentCents: number; changed: boolean;
   sender: { name: string; postalCode: string };

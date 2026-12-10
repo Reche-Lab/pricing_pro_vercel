@@ -70,6 +70,55 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     return { orders, calls: () => vi.mocked(commerceShippingRequest).mock.calls };
   }
   const fiscal = { invoiceKey: "1".repeat(44), senderStateRegister: "ISENTO", productionReady: true };
+  it("refreshes before creating a cart as a successful local check and preserves the review step", async () => {
+    const f = await fixture(); provider();
+    const result = await performCommerceOrderShipping(f.tenantId, f.orderId, actor, { action: "refresh" });
+    expect(result).toMatchObject({ message: expect.stringContaining("Revisar envio") });
+    expect(commerceShippingRequest).not.toHaveBeenCalled();
+    expect((await getOrderShipment(f.tenantId, f.orderId))).toMatchObject({ status: "quoted", parcels: [], operation: null, last_error: null, purchase_attempted_at: null });
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).shipping?.status).toBe("quoted");
+  });
+  it("recovers an empty local review without duplicating external requests and continues from review to cart", async () => {
+    const f = await fixture(), api = provider();
+    await run(f, "review", fiscal);
+    await getPool().query("update commerce_order_shipments set status='review',last_error='Nenhuma etiqueta foi incluída no carrinho ainda.' where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).shipping?.status).toBe("quoted");
+    const before = api.calls().length;
+    await run(f, "refresh");
+    expect(api.calls()).toHaveLength(before);
+    expect((await getOrderShipment(f.tenantId, f.orderId))).toMatchObject({ status: "quoted", parcels: [], operation: null, last_error: null });
+    await cart(f);
+    expect(api.calls().filter(call => call[1] === "/me/cart")).toHaveLength(1);
+    expect(api.calls().filter(call => call[1] === "/me/shipment/checkout")).toHaveLength(0);
+  });
+  it("does not reset missing parcels when a previous purchase may exist, and logs the actual local error", async () => {
+    const f = await fixture(), api = provider();
+    await run(f, "review", fiscal);
+    await getPool().query("update commerce_order_shipments set purchase_attempted_at=now(),status='review' where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    const before = api.calls().length;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(run(f, "refresh")).rejects.toThrow("operação anterior");
+      expect(spy).toHaveBeenCalledWith("Commerce shipping operation failed.", expect.objectContaining({ action: "refresh", message: expect.stringContaining("operação anterior"), httpStatus: 409, initialParcelCount: 0, hasPurchaseAttempt: true, ambiguous: false }));
+    } finally { spy.mockRestore(); }
+    expect(api.calls()).toHaveLength(before);
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).shipping?.status).toBe("review");
+    await expect(run(f, "cart", { ...fiscal, expectedCostCents: 1500 })).rejects.toThrow("operação anterior");
+    expect(api.calls()).toHaveLength(before);
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.purchase_attempted_at).not.toBeNull();
+  });
+  it("never takes an active empty preparation claim and only releases an expired claim without external work", async () => {
+    const f = await fixture(), api = provider();
+    await run(f, "review", fiscal);
+    await getPool().query("update commerce_order_shipments set status='review',operation='cart',operation_token=$3::uuid,operation_started_at=now() where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId, randomUUID()]);
+    const before = api.calls().length;
+    await expect(run(f, "refresh")).rejects.toThrow("operação em andamento");
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.operation).toBe("cart");
+    await getPool().query("update commerce_order_shipments set operation_started_at=now()-interval '6 minutes' where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    await run(f, "refresh");
+    expect((await getOrderShipment(f.tenantId, f.orderId))).toMatchObject({ status: "quoted", operation: null, parcels: [] });
+    expect(api.calls()).toHaveLength(before);
+  });
   it("reuses Olist production completion before any shipping or label purchase exists, isolated per tenant", async () => {
     const first = await fixture(), other = await fixture();
     await getPool().query("insert into commerce_olist_orders(tenant_id,order_id,production_completed_at) values($1,$2,now())", [first.tenantId, first.orderId]);
@@ -96,6 +145,12 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     await run(f, "generate"); await run(f, "print");
     const shipping = await getOrderShipment(f.tenantId, f.orderId);
     expect(shipping).toMatchObject({ status: "label_ready", tracking_code: "AA123456789BR", label_url: "https://www.melhorenvio.com.br/print/private-test" });
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).shipping).toMatchObject({ label_url: "https://www.melhorenvio.com.br/print/private-test" });
+    await run(f, "print");
+    expect(api.calls().filter(call => call[1] === "/me/shipment/print")).toHaveLength(2);
+    for (const call of api.calls().filter(call => call[1] === "/me/shipment/print")) expect(call[3]).toEqual({ mode: "private", orders: [...api.orders.keys()] });
+    expect(api.calls().filter(call => call[1] === "/me/shipment/generate")).toHaveLength(1);
+    expect(shipping!.parcels.every(parcel => parcel.label_url === "https://www.melhorenvio.com.br/print/private-test")).toBe(true);
     expect((await getPool().query("select fulfillment_status from commerce_orders where id=$1", [f.orderId])).rows[0].fulfillment_status).toBe("production");
     const payload = api.calls().find(call => call[1] === "/me/cart")![3] as Record<string, unknown>;
     expect(payload).toMatchObject({ service: 2, to: { complement: expect.stringContaining("Recepção") }, options: { non_commercial: false, invoice: { key: fiscal.invoiceKey } } });
@@ -195,6 +250,7 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     const f = await fixture(), api = provider({ loseCart: true });
     await expect(cart(f)).rejects.toThrow("confirmar");
     await expect(run(f, "cart", { ...fiscal, expectedCostCents: 1500 })).rejects.toThrow("já foi iniciada");
+    await expect(run(f, "refresh")).rejects.toThrow("retorno da criação");
     expect(api.calls().filter(call => call[1] === "/me/cart")).toHaveLength(1);
   });
   it("allows a safe retry after an explicit OAuth rejection that created no labels", async () => {
@@ -202,6 +258,8 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     await expect(cart(f)).rejects.toThrow("Unauthenticated");
     expect((await getOrderShipment(f.tenantId, f.orderId))?.parcels).toHaveLength(0);
     expect((await getOrderShipment(f.tenantId, f.orderId))?.status).toBe("quoted");
+    await run(f, "refresh");
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.last_error).toBeNull();
     provider(); await cart(f);
     expect((await getOrderShipment(f.tenantId, f.orderId))?.status).toBe("cart");
   });

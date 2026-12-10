@@ -3,6 +3,7 @@ import { CommerceError } from "@/domain/commerce/commerce";
 import {
   aggregateShipmentStatus,
   assertShippingCost,
+  canPrepareOrderShipment,
   carrierSnapshotSchema,
   nextShipmentStatus,
   normalizedShipmentStatus,
@@ -24,6 +25,24 @@ const snapshot = {
   originPostalCode: "01310100", destinationPostalCode: "20040002",
   volumes: [volume], insuranceValueCents: 15000,
 };
+
+describe("safe empty shipment preparation", () => {
+  const empty = { status: "quoted", parcels: [], purchase_attempted_at: null, generation_requested_at: null, purchase_cents: null,
+    tracking_code: null, tracking_url: null, label_url: null, posted_at: null, delivered_at: null };
+  it.each(["quoted", "review"])("allows a %s preparation without parcels or external evidence", status => {
+    expect(canPrepareOrderShipment({ ...empty, status })).toBe(true);
+  });
+  it.each(["cart", "purchased", "label_ready", "posted", "delivered", "cancelled", "exception", "unknown"])("never resets an empty %s shipment", status => {
+    expect(canPrepareOrderShipment({ ...empty, status })).toBe(false);
+  });
+  it("preserves even an unconfirmed cart placeholder and a zero-cost purchase", () => {
+    expect(canPrepareOrderShipment({ ...empty, parcels: [{ provider_id: null }] as never })).toBe(false);
+    expect(canPrepareOrderShipment({ ...empty, purchase_cents: 0 })).toBe(false);
+  });
+  it.each(["purchase_attempted_at", "generation_requested_at", "tracking_code", "tracking_url", "label_url", "posted_at", "delivered_at"] as const)("blocks recovery when %s exists", field => {
+    expect(canPrepareOrderShipment({ ...empty, status: "review", [field]: "existing evidence" })).toBe(false);
+  });
+});
 
 describe("order shipping eligibility", () => {
   it.each(["production", "shipped", "completed"])("allows paid carrier orders in %s", fulfillment_status => {

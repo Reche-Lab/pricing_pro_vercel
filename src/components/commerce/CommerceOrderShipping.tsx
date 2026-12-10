@@ -50,7 +50,7 @@ function safeUrl(value: string | null | undefined) {
 function humanError(data: Result | null, status?: number) {
   const message = typeof data?.error === "string" ? data.error : typeof data?.message === "string" ? data.message : "Não foi possível concluir a operação.";
   const missing = Array.isArray(data?.missingFields) ? data.missingFields.filter((v): v is string => typeof v === "string").map(v => missingLabels[v] ?? v) : [];
-  return `${status === 401 ? "Sua sessão expirou. Entre novamente na plataforma." : status === 403 ? "Você não tem permissão para esta operação. Peça acesso ao administrador." : message}${missing.length ? ` Pendências: ${missing.join("; ")}.` : ""} Confira os dados e atualize a situação antes de continuar.`;
+  return `${status === 401 ? "Sua sessão expirou. Entre novamente na plataforma." : status === 403 ? "Você não tem permissão para esta operação. Peça acesso ao administrador." : message}${missing.length ? ` Pendências: ${missing.join("; ")}.` : ""} Confira os dados indicados antes de continuar.`;
 }
 
 export function CommerceOrderShipping(props: CommerceOrderShippingProps) {
@@ -68,7 +68,6 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
   const [message, setMessage] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const [accepted, setAccepted] = useState(false);
-  const [printed, setPrinted] = useState(false);
   const [invoiceKey, setInvoiceKey] = useState("");
   const [registration, setRegistration] = useState("");
   const [productionReady, setProductionReady] = useState(false);
@@ -81,6 +80,7 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
   const blocked = uncertain || !["quoted", "cart", "purchased", "generating", "label_ready", "posted", "delivered"].includes(status);
   const paid = ["purchased", "generating", "label_ready", "posted", "delivered"].includes(status);
   const generated = ["label_ready", "posted", "delivered"].includes(status);
+  const labelUrl = safeUrl(shipping?.label_url);
   const cost = shipping?.purchase_cents;
   const contractedCost = data?.contracted?.priceCents ?? review?.contractedCents;
   const changed = cost != null && contractedCost != null && cost !== contractedCost;
@@ -140,6 +140,10 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
   }, [status]);
 
   function readAgain() { readRequest.current(); }
+  function refreshShipping() {
+    if (canManage && data && (uncertain || status !== "quoted")) void run("refresh");
+    else readAgain();
+  }
   function editFiscal() { fiscalDirty.current = true; setReview(null); setAccepted(false); }
   function showError(value: string) { setError(value); setModal("error"); }
 
@@ -181,8 +185,7 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
         setMessage("Carrinho atualizado. Confira o valor da cobrança antes de pagar.");
       } else {
         setModal(null); setAccepted(false);
-        if (action === "print") setPrinted(true);
-        setMessage(action === "retry_notifications" ? "Reenvio de notificações solicitado." : "Situação do envio atualizada.");
+        setMessage(typeof result.message === "string" ? result.message : action === "print" ? "Link da etiqueta atualizado para impressão." : action === "retry_notifications" ? "Reenvio de notificações solicitado." : "Situação do envio atualizada.");
       }
     } catch (caught) {
       if (!mounted.current) return;
@@ -197,12 +200,13 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
   }
 
   const parcels = shipping?.parcels ?? [];
-  function links(label: string, trackingCode: string | null, trackingUrl: string | null, labelUrl: string | null) {
+  function links(label: string, trackingCode: string | null, trackingUrl: string | null, labelUrl: string | null, renewable = false) {
     return <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="text-xs text-zinc-400">{label}</span>
       {trackingCode ? <button type="button" className={`${button} break-all`} title="Copiar código de rastreamento" aria-label={`Copiar rastreamento ${trackingCode}`} onClick={() => void copy(trackingCode)}><Copy size={14} className="shrink-0" /><span className="min-w-0 break-all">{trackingCode}</span></button> : null}
       {safeUrl(trackingUrl) ? <a className={button} href={safeUrl(trackingUrl)} target="_blank" rel="noopener noreferrer" title="Abrir rastreamento"><ExternalLink size={14} />Acompanhar entrega</a> : null}
       {canManage && safeUrl(labelUrl) ? <a className={`${button} text-emerald-300`} href={safeUrl(labelUrl)} target="_blank" rel="noopener noreferrer" title="Abrir etiqueta para impressão"><Printer size={14} />Abrir etiqueta para impressão</a> : null}
+      {canManage && renewable && safeUrl(labelUrl) ? <button type="button" className={button} disabled={!!busy || !generated} title="Renovar o link da mesma etiqueta, sem gerar outra ou repetir a compra" aria-label="Atualizar link da etiqueta" onClick={() => void run("print")}><RefreshCw size={15}/></button> : null}
     </div>;
   }
 
@@ -211,15 +215,20 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
     { key: "cart", label: "Carrinho", icon: PackagePlus, disabled: !!busy || blocked || status !== "quoted" || !review || !data?.readiness?.eligible, done: status !== "quoted" && !blocked, run: () => cartChanged ? setModal("review") : void run("cart") },
     { key: "checkout", label: "Pagar etiqueta", icon: CreditCard, disabled: !!busy || blocked || status !== "cart" || cost == null || !data?.readiness?.eligible, done: paid, run: () => { setError(""); setAccepted(false); setModal("checkout"); } },
     { key: "generate", label: "Gerar etiqueta", icon: FileText, disabled: !!busy || blocked || status !== "purchased" || !data?.readiness?.eligible, done: generated, run: () => void run("generate") },
-    { key: "print", label: "Imprimir etiqueta", icon: Printer, disabled: !!busy || !generated || printed || !!shipping?.label_url, done: !!shipping?.label_url, run: () => void run("print") },
+    { key: "print", label: "Imprimir etiqueta", icon: Printer, disabled: !!busy || !generated, done: !!labelUrl, run: () => void run("print") },
   ];
   const primary = controls.find(control => control.key === (status === "quoted" ? review ? "cart" : "review" : status === "cart" ? "checkout" : status === "purchased" ? "generate" : "print"));
-  const guidedButton = canManage && data ? blocked || status === "generating" ? <button type="button" className={button} disabled={!!busy} onClick={() => void run("refresh")}><RefreshCw size={16}/>{status === "generating" ? "Conferir geração da etiqueta" : "Conferir envio sem repetir compra"}</button> : primary ? <button type="button" className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-400 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-emerald-300 disabled:opacity-40" disabled={primary.disabled} onClick={primary.run}><primary.icon size={16}/>{primary.key === "checkout" ? "Comprar etiqueta de envio" : primary.key === "cart" ? "Preparar etiqueta" : primary.label}</button> : null : readError ? <button type="button" className={button} disabled={!!busy} onClick={readAgain}><RefreshCw size={16}/>Consultar envio novamente</button> : null;
+  let guidedButton: React.ReactNode = null;
+  if (canManage && data) {
+    if (blocked || status === "generating") guidedButton = <button type="button" className={button} disabled={!!busy} onClick={() => void run("refresh")}><RefreshCw size={16}/>{status === "generating" ? "Conferir geração da etiqueta" : "Conferir envio sem repetir compra"}</button>;
+    else if (primary?.key === "print" && labelUrl) guidedButton = <a className={`${button} text-emerald-300`} href={labelUrl} target="_blank" rel="noopener noreferrer" title="Reabrir a etiqueta existente para imprimir, sem nova cobrança"><Printer size={16}/>Imprimir etiqueta</a>;
+    else if (primary) guidedButton = <button type="button" className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-400 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-emerald-300 disabled:opacity-40" disabled={primary.disabled} onClick={primary.run}><primary.icon size={16}/>{primary.key === "checkout" ? "Comprar etiqueta de envio" : primary.key === "cart" ? "Preparar etiqueta" : primary.label}</button>;
+  } else if (readError) guidedButton = <button type="button" className={button} disabled={!!busy} onClick={readAgain}><RefreshCw size={16}/>Consultar envio novamente</button>;
 
   return <section aria-label="Envio do pedido" className={guided ? `${s.shippingConsole} space-y-3` : "min-w-0 space-y-3 border-y border-zinc-800 bg-zinc-950/40 py-4 text-zinc-200"}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 text-sm font-semibold"><Truck size={18} className="text-emerald-300" />Envio · Melhor Envio</h2>
-      <button type="button" className={button} disabled={!!busy} title={canManage ? "Consultar e reconciliar sem repetir compras" : "Consultar situação do envio"} aria-label="Atualizar envio" onClick={() => canManage && data && status !== "quoted" ? void run("refresh") : readAgain()}><RefreshCw size={15} className={busy === "refresh" || busy === "load" ? "animate-spin" : ""} /></button>
+      <button type="button" className={button} disabled={!!busy} title={canManage ? "Consultar e reconciliar sem repetir compras" : "Consultar situação do envio"} aria-label="Atualizar envio" onClick={refreshShipping}><RefreshCw size={15} className={busy === "refresh" || busy === "load" ? "animate-spin" : ""} /></button>
     </header>
     {busy === "load" && !data ? <p role="status" className="text-xs">Consultando envio…</p> : null}
     {readError ? <p role="alert" className="break-words text-xs text-rose-200">{readError}</p> : null}
@@ -239,9 +248,9 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
             {data.fiscal?.productionSource === "olist" ? <p className="flex items-center gap-2 text-xs leading-5 text-emerald-200 sm:col-span-2"><Check size={16}/>Produção concluída no pedido. Confirmação reaproveitada para o envio.</p> : data.fiscal?.productionManagedByOlist ? <p className="text-xs leading-5 text-amber-200 sm:col-span-2">Conclua a produção no painel do pedido. A NF-e antecipada não substitui essa conferência.</p> : <label className="flex items-start gap-2 text-xs leading-5 sm:col-span-2"><input type="checkbox" className="mt-1 shrink-0" checked={productionReady} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); setProductionReady(e.target.checked); }} /><span>A produção está concluída e o pedido está pronto para embalar</span></label>}
           </div>
         </details>
-        {!guided ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">{controls.map(control => <button key={control.key} type="button" className={button} disabled={control.disabled} onClick={control.run}><control.icon size={15} className="shrink-0"/>{control.done ? <Check size={13}/> : null}{control.label}</button>)}</div> : null}
+        {!guided ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">{controls.map(control => control.key === "print" && labelUrl ? <a key={control.key} className={`${button} text-emerald-300`} href={labelUrl} target="_blank" rel="noopener noreferrer" title="Reabrir a etiqueta existente para imprimir, sem nova cobrança"><Printer size={15} className="shrink-0"/>Imprimir etiqueta</a> : <button key={control.key} type="button" className={button} disabled={control.disabled} onClick={control.run}><control.icon size={15} className="shrink-0"/>{control.done ? <Check size={13}/> : null}{control.label}</button>)}</div> : null}
       </>}
-      {shipping ? links("Pedido", shipping.tracking_code, shipping.tracking_url, shipping.label_url) : null}
+      {shipping ? links("Pedido", shipping.tracking_code, shipping.tracking_url, shipping.label_url, true) : null}
       {parcels.map((parcel, index) => <div key={parcel.id} className="space-y-1 border-t border-zinc-800 pt-2"><p className="text-xs text-zinc-500">Volume {index + 1} · {statuses[parcel.status] ?? "Em acompanhamento"}</p>{links(`Volume ${index + 1}`, parcel.trackingCode, parcel.trackingUrl, parcel.labelUrl)}</div>)}
       {data.notifications ? <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-3 text-xs"><p className="text-zinc-400">Notificações: {data.notifications.pending} pendente(s) · {data.notifications.failed} com falha</p>{canManage && data.notifications.failed > 0 ? <button type="button" className={button} disabled={!!busy} onClick={() => void run("retry_notifications")} title="Reenviar notificações com falha sem repetir a compra"><RefreshCw size={14} />Reenviar notificações</button> : null}</div> : null}
     </> : null}
@@ -270,7 +279,7 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
           <button type="button" className={`${button} border-emerald-700 text-emerald-200`} disabled={!!busy || !canManage || blocked || cost == null || contractedCost == null || (changed && !accepted)} onClick={() => void run("checkout")}><CreditCard size={16} />Confirmar cobrança</button>
         </> : null}
         {error ? <p role="alert" className="break-words rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6 text-amber-100">{error}</p> : null}
-        {modal === "error" ? <button type="button" className={button} disabled={!!busy} onClick={() => { setModal(null); if (canManage && data) void run("refresh"); else readAgain(); }}><RefreshCw size={15} />Atualizar envio</button> : null}
+        {modal === "error" ? <button type="button" className={button} disabled={!!busy} onClick={() => { setModal(null); refreshShipping(); }}><RefreshCw size={15} />Atualizar envio</button> : null}
       </div>
     </Modal>, document.body) : null}
   </section>;

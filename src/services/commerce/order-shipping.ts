@@ -8,7 +8,7 @@ import { getCommerceOlistJob } from "@/repositories/commerce-olist";
 import { estimatePackagingWithClient } from "@/repositories/packaging";
 import type { TenantShippingProfile } from "@/repositories/tenant-settings";
 import { CommerceError } from "@/domain/commerce/commerce";
-import { assertShippingCost, carrierSnapshotSchema, normalizedShipmentStatus, safeShippingUrl, shippingEligibility, type OrderShippingAction, type OrderShipment, type ShippingReview } from "@/domain/commerce/order-shipping";
+import { assertShippingCost, canPrepareOrderShipment, carrierSnapshotSchema, normalizedShipmentStatus, safeShippingUrl, shippingEligibility, type OrderShippingAction, type OrderShipment, type ShippingReview } from "@/domain/commerce/order-shipping";
 import { buildCommerceShipmentPayload, centsPart, digits } from "@/domain/commerce/shipping-payload";
 import { authorizedCommerceOrder, assertCommerceProofsReady } from "./order-artworks";
 import { commerceShippingConnection, commerceShippingRequest } from "./shipping-client";
@@ -44,7 +44,7 @@ export async function commerceOrderShippingState(tenantId: string, orderId: stri
       productionReady: fiscalReadiness.managed ? Boolean(olistJob?.production_completed_at) : Boolean(shipping?.production_ready_at || olistJob?.production_completed_at),
       productionSource: olistJob?.production_completed_at ? "olist" as const : !fiscalReadiness.managed && shipping?.production_ready_at ? "shipping" as const : null,
       productionManagedByOlist: fiscalReadiness.managed },
-    shipping: shipping ? { id: shipping.id, status: shipping.operation ? "processing" : shipping.purchase_attempted_at && shipping.status === "cart" ? "review" : shipping.generation_requested_at && shipping.status === "purchased" ? "generating" : shipping.status, service_name: shipping.service_name,
+    shipping: shipping ? { id: shipping.id, status: shipping.operation ? "processing" : canPrepareOrderShipment(shipping) ? "quoted" : !shipping.parcels.length ? "review" : shipping.purchase_attempted_at && shipping.status === "cart" ? "review" : shipping.generation_requested_at && shipping.status === "purchased" ? "generating" : shipping.status, service_name: shipping.service_name,
       quoted_cents: shipping.snapshot.review?.currentCents ?? shipping.quoted_cents, purchase_cents: shipping.purchase_cents, tracking_code: shipping.tracking_code,
       tracking_url: safeShippingUrl(shipping.tracking_url), label_url: safeShippingUrl(shipping.label_url), last_error: shipping.last_error,
       olist_tracking_error: "olist_tracking_error" in shipping && shipping.olist_tracking_error ? "O rastreio foi salvo. A atualização no Olist está pendente; confira a conexão e as permissões." : null,
@@ -77,8 +77,10 @@ export async function performCommerceOrderShipping(tenantId: string, orderId: st
   try {
     if (shipment.connection_id !== connection.id) throw new CommerceError("A conexão do envio mudou. Confira as etiquetas existentes antes de continuar.", 409);
     let review: ShippingReview | undefined;
+    let message: string | undefined;
     if (input.action === "review" || input.action === "cart") {
       if (shipment.parcels.length) throw new CommerceError("A criação da etiqueta já foi iniciada. Use Atualizar envio para continuar sem duplicá-la.", 409);
+      if (!canPrepareOrderShipment(shipment)) throw new CommerceError("Há registros de uma operação anterior sem os volumes correspondentes. Confira as etiquetas no Melhor Envio antes de continuar; nenhuma nova etiqueta foi criada.", 409);
       review = await reviewShipping(order, shipment, input);
       await getPool().query("update commerce_order_shipments set snapshot=$3,production_ready_at=coalesce(production_ready_at,now()),last_error=null,updated_at=now() where tenant_id=$1 and id=$2 and operation_token=$4::uuid", [tenantId, shipment.id, JSON.stringify(shipment.snapshot), token]);
       if (input.action === "cart") {
@@ -126,12 +128,16 @@ export async function performCommerceOrderShipping(tenantId: string, orderId: st
       await getPool().query("update commerce_order_shipment_parcels set label_url=$3 where tenant_id=$1 and shipment_id=$2", [tenantId, shipment.id, url]);
     } else if (input.action === "refresh") {
       if (shipment.parcels.some(p => !p.provider_id)) throw new CommerceError("O retorno da criação de um volume não foi confirmado. Confira o carrinho no Melhor Envio e contate a administração; não crie outra etiqueta.", 409);
-      await reconcileShipping(shipment);
+      if (canPrepareOrderShipment(shipment)) {
+        await getPool().query("update commerce_order_shipments set status='quoted',last_error=null,updated_at=now() where tenant_id=$1 and id=$2 and operation_token=$3::uuid", [tenantId, shipment.id, token]);
+        message = "A etiqueta ainda não foi adicionada ao carrinho. Clique em Revisar envio para conferir os dados e preparar a etiqueta. Nenhuma compra foi realizada nesta atualização.";
+        console.info("Commerce shipping awaiting cart preparation.", { debugId, tenantId, orderId, shipmentId: shipment.id, previousStatus: shipment.status, parcelCount: 0, providerRequests: 0 });
+      } else await reconcileShipping(shipment);
     }
     await getPool().query("update commerce_order_shipments set last_error=null,updated_at=now() where tenant_id=$1 and id=$2", [tenantId, shipment.id]);
     await getPool().query("insert into audit_logs(tenant_id,actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,$3,'commerce_order',$4,$5)", [tenantId, actorId, `commerce.shipping.${input.action}`, orderId, JSON.stringify({ debugId, shipmentId: shipment.id })]);
     console.info("Commerce shipping operation completed.", { debugId, tenantId, orderId, shipmentId: shipment.id, action: input.action, persisted: true });
-    return { review };
+    return { review, ...(message ? { message } : {}) };
   } catch (error) {
     const message = error instanceof CommerceError ? error.message : error instanceof MelhorEnvioRequestError ? `Melhor Envio recusou a operação: ${error.message}` : "Não foi possível confirmar a operação. Atualize o envio antes de tentar novamente.";
     const ambiguous = !(error instanceof CommerceError) && (!(error instanceof MelhorEnvioRequestError) || error.status >= 500);
@@ -140,7 +146,8 @@ export async function performCommerceOrderShipping(tenantId: string, orderId: st
     if (generationSubmitted && !generationAccepted && error instanceof MelhorEnvioRequestError && [400, 401, 403, 422].includes(error.status))
       await getPool().query("update commerce_order_shipments set generation_requested_at=null where tenant_id=$1 and id=$2 and operation_token=$3::uuid", [tenantId, shipment.id, token]);
     await getPool().query("update commerce_order_shipments set last_error=$3,status=case when $4::boolean then 'review' else status end,updated_at=now() where tenant_id=$1 and id=$2", [tenantId, shipment.id, message.slice(0, 1000), ambiguous]);
-    console.error("Commerce shipping operation failed.", { debugId, tenantId, orderId, shipmentId: shipment.id, action: input.action, httpStatus: error instanceof MelhorEnvioRequestError ? error.status : undefined, ambiguous, errorType: error instanceof Error ? error.name : "unknown",
+    console.error("Commerce shipping operation failed.", { debugId, tenantId, orderId, shipmentId: shipment.id, action: input.action, message, httpStatus: error instanceof MelhorEnvioRequestError ? error.status : error instanceof CommerceError ? error.status : undefined, ambiguous, errorType: error instanceof Error ? error.name : "unknown",
+      initialShipmentStatus: shipment.status, initialParcelCount: shipment.parcels.length, hasPurchaseAttempt: Boolean(shipment.purchase_attempted_at), hasGenerationRequest: Boolean(shipment.generation_requested_at),
       databaseCode: error && typeof error === "object" && "code" in error ? error.code : undefined,
       stack: error instanceof Error ? error.stack?.split("\n").filter(line => /^\s+at /.test(line)).slice(0, 6).join("\n") : undefined });
     if (error instanceof MelhorEnvioRequestError) throw error;
@@ -255,7 +262,7 @@ async function createCartParcels(shipment: OrderShipment, order: CommerceOrder, 
 }
 
 async function reconcileShipping(shipment: OrderShipment) {
-  if (!shipment.parcels.length) throw new CommerceError("Nenhuma etiqueta foi incluída no carrinho ainda.", 409);
+  if (!shipment.parcels.length) throw new CommerceError("O envio possui registros de uma operação anterior, mas os volumes não estão disponíveis. Confira as etiquetas no Melhor Envio e solicite revisão à administração antes de criar ou comprar outra etiqueta.", 409);
   assertCompleteParcels(shipment);
   for (const parcel of shipment.parcels) {
     if (!parcel.provider_id) throw new CommerceError("Um volume está com retorno pendente. Confira a criação no Melhor Envio antes de prosseguir.", 409);

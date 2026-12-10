@@ -32,6 +32,75 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("CommerceOrderShipping", () => {
+  it("keeps a direct print shortcut in the guided next-action area without requesting another print document", async () => {
+    const target = document.createElement("div"); document.body.append(target);
+    next({ ...base, shipping: { ...baseShipping, status: "label_ready", label_url: "https://label.test/saved" } });
+    const view = render(<CommerceOrderShipping orderId="order-1" canManage guided actionTarget={target}/>);
+    try {
+      expect(await within(target).findByRole("link", { name: "Imprimir etiqueta" })).toHaveAttribute("href", "https://label.test/saved");
+      expect(posts()).toEqual([]);
+    } finally { view.unmount(); target.remove(); }
+  });
+  it.each(["label_ready", "posted", "delivered"])("reopens a saved label for repeated printing after reloading a %s shipment without posting", async status => {
+    const state = { ...base, shipping: { ...baseShipping, status, purchase_cents: 2500, label_url: "https://label.test/saved" } };
+    const first = await mount(state);
+    expect(screen.getByRole("link", { name: "Imprimir etiqueta" })).toHaveAttribute("href", "https://label.test/saved");
+    first.unmount();
+    await mount(state);
+    const link = screen.getByRole("link", { name: "Imprimir etiqueta" });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    link.addEventListener("click", event => event.preventDefault());
+    fireEvent.click(link); fireEvent.click(link);
+    expect(posts()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Gerar etiqueta" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pagar etiqueta" })).toBeDisabled();
+  });
+  it("renews only the existing label's print link, without recreating or buying a label", async () => {
+    await mount({ ...base, shipping: { ...baseShipping, status: "label_ready", purchase_cents: 2500, label_url: "https://label.test/old" } });
+    next({ ...base, shipping: { ...baseShipping, status: "label_ready", purchase_cents: 2500, label_url: "https://label.test/renewed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar link da etiqueta" }));
+    await waitFor(() => expect(screen.getByRole("link", { name: "Imprimir etiqueta" })).toHaveAttribute("href", "https://label.test/renewed"));
+    expect(posts()).toEqual([{ action: "print" }]);
+    expect(screen.getByRole("link", { name: "Abrir etiqueta para impressão" })).toHaveAttribute("href", "https://label.test/renewed");
+  });
+  it("keeps the saved label usable if requesting a new print link fails", async () => {
+    await mount({ ...base, shipping: { ...baseShipping, status: "label_ready", label_url: "https://label.test/saved" } });
+    next({ error: "Impressão temporariamente indisponível." }, 502);
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar link da etiqueta" }));
+    await screen.findByRole("dialog", { name: "Não foi possível concluir o envio" });
+    expect(screen.getByRole("link", { name: "Imprimir etiqueta" })).toHaveAttribute("href", "https://label.test/saved");
+    expect(posts()).toEqual([{ action: "print" }]);
+  });
+  it("only reads the preparation from a validation error modal when no cart was created", async () => {
+    await mount();
+    next({ error: "Informe a inscrição estadual do remetente." }, 409);
+    fireEvent.click(screen.getByRole("button", { name: "Revisar envio" }));
+    const dialog = await screen.findByRole("dialog", { name: "Não foi possível concluir o envio" });
+    next(base);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Atualizar envio" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+    expect(posts()).toEqual([{ action: "review", productionReady: true }]);
+    expect(screen.getByRole("button", { name: "Revisar envio" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Pagar etiqueta" })).toBeDisabled();
+  });
+  it("recovers a definitive empty cart rejection through the header refresh, then requires a new review", async () => {
+    await mount();
+    const dialog = await startReview();
+    next({ ...base, ok: false, error: "Corrija os dados do destinatário." }, 409);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Adicionar ao carrinho" }));
+    const errorDialog = await screen.findByRole("dialog", { name: "Não foi possível concluir o envio" });
+    fireEvent.click(within(errorDialog).getByRole("button", { name: "Fechar janela" }));
+    expect(screen.getByRole("button", { name: "Revisar envio" })).toBeDisabled();
+    const message = "A etiqueta ainda não foi adicionada ao carrinho. Clique em Revisar envio para conferir os dados e preparar a etiqueta.";
+    next({ ...base, ok: true, message });
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar envio" }));
+    await screen.findByText(message);
+    expect(posts()).toEqual([{ action: "review", productionReady: true }, { action: "cart", productionReady: true, expectedCostCents: 2500 }, { action: "refresh" }]);
+    expect(screen.getByRole("button", { name: "Revisar envio" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Carrinho" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pagar etiqueta" })).toBeDisabled();
+  });
   it("waits for asynchronous generation after reopening, without offering another purchase or generation", async () => {
     await mount({ ...base, shipping: { ...baseShipping, status: "generating", purchase_cents: 2500 } });
     expect(screen.getByText("Aguardando geração da etiqueta")).toBeInTheDocument();
@@ -97,7 +166,8 @@ describe("CommerceOrderShipping", () => {
     fireEvent.click(screen.getByRole("button", { name: "Imprimir etiqueta" }));
     expect(await screen.findByRole("link", { name: "Abrir etiqueta para impressão" })).toHaveAttribute("href", "https://www.melhorenvio.com.br/private/label");
     expect(screen.getByRole("button", { name: "Gerar etiqueta" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Imprimir etiqueta" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Imprimir etiqueta" })).toHaveAttribute("href", "https://www.melhorenvio.com.br/private/label");
+    expect(screen.queryByRole("button", { name: "Imprimir etiqueta" })).not.toBeInTheDocument();
     expect(posts().slice(1)).toEqual([{ action: "generate" }, { action: "print" }]);
   });
 
@@ -200,6 +270,8 @@ describe("CommerceOrderShipping", () => {
     expect(screen.queryByRole("button", { name: "Pagar etiqueta" })).not.toBeInTheDocument();
     expect(screen.queryByText("Documento fiscal e produção")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Abrir etiqueta para impressão" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Imprimir etiqueta" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Atualizar link da etiqueta" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copiar rastreamento BR456" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("BR456"));
     next(base);
