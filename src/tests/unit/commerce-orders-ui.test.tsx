@@ -1,5 +1,5 @@
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommerceOrderProduction } from "@/components/commerce/CommerceOrderProduction";
 import { CommerceOrderAlerts, CommerceOrderSeen } from "@/components/commerce/CommerceOrderAlerts";
@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("next/link", () => ({ default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a> }));
 vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn(), storeMoney: (c: number) => `R$ ${(c / 100).toFixed(2)}` }));
 const order: OrderWorkspaceItem = { id: "11111111-1111-4111-8111-111111111111", payment_status: "paid", fulfillment_status: "received", required_artworks: 2, prepared_artworks: 2, approved_artworks: 2, provider: "manual", total_cents: 10000, customer_name: "Cliente teste", created_at: "2026-11-06T10:00:00Z", activity_at: "2026-11-06T12:00:00Z", unread: true, item_count: 2 };
-const workspace = { orders: [order], total: 1, page: 1, pageSize: 20, summary: { total: 1, unread: 1, payment: 0, preparation: 0, approval: 0, ready: 1, production: 0 } };
+const workspace = { orders: [order], total: 1, page: 1, pageSize: 20, summary: { total: 1, unread: 1, payment: 0, preparation: 0, approval: 0, ready: 1, production: 0, shipped: 0, completed: 0, test: 0, cancelled: 0, approvalOverdue: 0 } };
 beforeEach(() => {
   vi.stubGlobal("React", React);
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: function(this: HTMLDialogElement) { this.setAttribute("open", ""); } });
@@ -131,7 +131,7 @@ describe("staff purchase and production UX", () => {
   });
   it("keeps production filters and order navigation discoverable", () => {
     render(<CommerceOrdersWorkspace data={workspace} filter="ready" />);
-    expect(screen.getByRole("link", { name: "Prontos para produção" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Prontos para produção: 1 pedido" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Abrir pedido" })).toHaveAttribute("href", `/commerce/orders/${order.id}`);
     expect(screen.getByText(/2\/2 artes aprovadas/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Excluir pedido #11111111" })).not.toBeInTheDocument();
@@ -141,5 +141,42 @@ describe("staff purchase and production UX", () => {
     fireEvent.click(screen.getByRole("button", { name: "Excluir pedido #11111111" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("EXCLUIR 11111111");
     expect(screen.getByRole("button", { name: "Excluir da gestão" })).toBeDisabled();
+  });
+  it("counts every filter across the full workspace, highlighting actionable queues but not completed orders", () => {
+    const summary = { total: 28, unread: 4, payment: 2, preparation: 3, approval: 6, ready: 5, production: 2, shipped: 3, completed: 7, test: 1, cancelled: 2, approvalOverdue: 2 };
+    render(<CommerceOrdersWorkspace data={{ ...workspace, summary, total: 28 }} filter="all"/>);
+    const nav = screen.getByRole("navigation", { name: "Filtrar pedidos" });
+    const links = within(nav).getAllByRole("link");
+    expect(links).toHaveLength(11);
+    expect(within(nav).getByRole("link", { name: "Todos: 28 pedidos" })).toHaveAttribute("aria-current", "page");
+    for (const name of ["Não vistos: 4 pedidos", "Preparar artes: 3 pedidos", "Prontos para produção: 5 pedidos"]) expect(within(nav).getByRole("link", { name })).toHaveAttribute("data-attention", "action");
+    expect(within(nav).getByRole("link", { name: "Aguardando aprovação: 6 pedidos" })).toHaveAttribute("data-attention", "overdue");
+    expect(within(nav).getByRole("link", { name: "Concluídos: 7 pedidos" })).not.toHaveAttribute("data-attention");
+    expect(within(nav).getByRole("link", { name: "Testes: 1 pedido" })).toHaveAttribute("href", "/commerce/orders?filter=test&page=1");
+  });
+  it("opens the overdue approval contact details without navigating away, with safe phone, WhatsApp and email links", () => {
+    const waiting = { ...order, approved_artworks: 1, approval_overdue: true, approval_waiting_since: "2026-12-06T10:00:00Z", customer_phone: "(11) 99999-0000", customer_email: "buyer@example.test" };
+    render(<CommerceOrdersWorkspace data={{ ...workspace, orders: [waiting], summary: { ...workspace.summary, approval: 1, ready: 0, approvalOverdue: 1 } }} filter="approval"/>);
+    fireEvent.click(screen.getByRole("button", { name: "Contatar cliente do pedido #11111111" }));
+    const dialog = screen.getByRole("dialog", { name: "Retomar aprovação · #11111111" });
+    expect(within(dialog).getByText("(11) 99999-0000")).toBeInTheDocument();
+    expect(within(dialog).getByText("buyer@example.test")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Ligar para o cliente" })).toHaveAttribute("href", "tel:+5511999990000");
+    expect(within(dialog).getByRole("link", { name: "Abrir WhatsApp" }).getAttribute("href")).toMatch(/^https:\/\/wa\.me\/5511999990000\?text=/);
+    expect(within(dialog).getByRole("link", { name: "Enviar e-mail" }).getAttribute("href")).toContain("mailto:buyer%40example.test");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Fechar janela" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  it("does not flag fresh approvals or make contact links from invalid data", () => {
+    const waiting = { ...order, approved_artworks: 1, approval_overdue: false };
+    const view = render(<CommerceOrdersWorkspace data={{ ...workspace, orders: [waiting] }} filter="approval"/>);
+    expect(screen.queryByRole("button", { name: /Contatar cliente/ })).not.toBeInTheDocument();
+    view.rerender(<CommerceOrdersWorkspace data={{ ...workspace, orders: [{ ...waiting, approval_overdue: true, customer_phone: "javascript:alert(1)", customer_email: "buyer@example.test\nBcc:bad@example.test" }] }} filter="approval"/>);
+    fireEvent.click(screen.getByRole("button", { name: /Contatar cliente/ }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("link", { name: "Ligar para o cliente" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("link", { name: "Enviar e-mail" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("link", { name: "Abrir WhatsApp" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Abrir pedido" })).toBeInTheDocument();
   });
 });

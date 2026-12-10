@@ -54,11 +54,16 @@ export type OrderWorkspaceItem = OrderProductionFacts & {
   activity_at: string;
   unread: boolean;
   item_count: number;
+  customer_phone?: string | null;
+  customer_email?: string | null;
+  approval_waiting_since?: string | null;
+  approval_waiting_days?: number | null;
+  approval_overdue?: boolean;
 };
 export type OrderWorkspace = {
   orders: OrderWorkspaceItem[];
   total: number;
   page: number;
   pageSize: number;
-  summary: { total: number; unread: number; payment: number; preparation: number; approval: number; ready: number; production: number };
+  summary: { total: number; unread: number; payment: number; preparation: number; approval: number; ready: number; production: number; shipped: number; completed: number; test: number; cancelled: number; approvalOverdue: number };
 };

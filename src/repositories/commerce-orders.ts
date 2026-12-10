@@ -4,20 +4,26 @@ import { CommerceError } from "@/domain/commerce/commerce";
 import { assertOrderDeletionConfirmation, orderDeletionSchema, type OrderDeletionInput } from "@/domain/commerce/order-deletion";
 import type { OrderFilter, OrderWorkspace, OrderWorkspaceItem } from "@/domain/commerce/order-workflow";
 
-// Every join and read marker is tenant-scoped; only summary data leaves this query.
+// Every join and read marker is tenant-scoped; return list facts, not full snapshots.
 const workspace = `with facts as (
   select o.id,o.payment_status,o.fulfillment_status,o.provider,o.total_cents,o.created_at,o.payment_environment,o.cancelled_at,
     coalesce(o.snapshot->'customer'->>'name','Cliente') as customer_name,
+    coalesce(nullif(btrim(o.snapshot->'billing'->>'phone'),''),nullif(btrim(o.snapshot->'customer'->>'phone'),''),
+      case when o.snapshot->'billing' is null or o.snapshot->'billing'='null'::jsonb then nullif(btrim(o.snapshot->'address'->>'phone'),'') end) as customer_phone,
+    coalesce(c.email::text,nullif(btrim(o.snapshot->'customer'->>'email'),''),nullif(btrim(o.snapshot->'billing'->>'email'),'')) as customer_email,
     jsonb_array_length(o.snapshot->'lines') as item_count,
-    art.required_artworks,art.prepared_artworks,art.approved_artworks,
+    art.required_artworks,art.prepared_artworks,art.approved_artworks,art.pending_published_at,art.unpublished_artworks,
     date_trunc('milliseconds',greatest(o.updated_at,art.last_artwork_at)) as activity_at,
     r.seen_through
   from commerce_orders o
+  left join commerce_customers c on c.tenant_id=o.tenant_id and c.id=o.customer_id
   left join commerce_order_reads r on r.tenant_id=o.tenant_id and r.order_id=o.id and r.user_id=$2
   cross join lateral (
     select count(*) filter(where (p->>'personalized')::boolean)::integer as required_artworks,
       count(*) filter(where (p->>'personalized')::boolean and a.prepared_path is not null)::integer as prepared_artworks,
       count(*) filter(where (p->>'personalized')::boolean and a.prepared_path is not null and (a.approved_at is not null or a.production_authorized_at is not null))::integer as approved_artworks,
+      max(a.published_at) filter(where (p->>'personalized')::boolean) as pending_published_at,
+      count(*) filter(where (p->>'personalized')::boolean and a.approved_at is null and a.production_authorized_at is null and a.published_at is null)::integer as unpublished_artworks,
       max(a.updated_at) as last_artwork_at
     from jsonb_array_elements(o.snapshot->'lines') l
     left join lateral (select product as p from jsonb_array_elements(o.snapshot->'products') product where product->>'id'=l->>'productId' limit 1) product on true
@@ -25,7 +31,7 @@ const workspace = `with facts as (
     left join commerce_artwork_proofs a on a.tenant_id=o.tenant_id and a.order_id=o.id and a.line_id=(l->>'id')::uuid and a.side=face.side
   ) art
   where o.tenant_id=$1 and o.deleted_at is null
-), orders as (
+), staged as (
   select *, (seen_through is null or seen_through<activity_at) as unread,
     case when cancelled_at is not null then 'cancelled' when payment_environment='test' then 'test' when payment_status='refunded' then 'refunded'
       when fulfillment_status<>'received' then fulfillment_status
@@ -33,6 +39,11 @@ const workspace = `with facts as (
       when prepared_artworks<required_artworks then 'preparation'
       when approved_artworks<required_artworks then 'approval' else 'ready' end as stage
   from facts
+), orders as (
+  select *, case when stage='approval' and unpublished_artworks=0 then pending_published_at end as approval_waiting_since,
+    case when stage='approval' and unpublished_artworks=0 then greatest(0,floor(extract(epoch from (now()-pending_published_at))/86400))::integer end as approval_waiting_days,
+    coalesce(stage='approval' and unpublished_artworks=0 and pending_published_at < now()-interval '48 hours',false) as approval_overdue
+  from staged
 )`;
 
 export async function getOrderWorkspace(tenantId: string, userId: string, input: { filter?: OrderFilter; page?: number; pageSize?: number } = {}): Promise<OrderWorkspace> {
@@ -44,10 +55,12 @@ export async function getOrderWorkspace(tenantId: string, userId: string, input:
       (select jsonb_build_object('total',count(*) filter(where payment_environment='production' and cancelled_at is null),'unread',count(*) filter(where unread and payment_environment='production' and cancelled_at is null),
         'payment',count(*) filter(where stage='payment'),'preparation',count(*) filter(where stage='preparation'),
         'approval',count(*) filter(where stage='approval'),'ready',count(*) filter(where stage='ready'),
-        'production',count(*) filter(where stage='production')) from orders) as summary,
+        'production',count(*) filter(where stage='production'),'shipped',count(*) filter(where stage='shipped'),
+        'completed',count(*) filter(where stage='completed'),'test',count(*) filter(where stage='test'),
+        'cancelled',count(*) filter(where stage='cancelled'),'approvalOverdue',count(*) filter(where approval_overdue)) from orders) as summary,
       (select count(*)::integer from filtered) as total,
-      coalesce((select jsonb_agg(to_jsonb(selected) - 'seen_through' - 'stage' order by activity_at desc,id desc)
-        from (select * from filtered order by activity_at desc,id desc limit $4 offset $5) selected),'[]'::jsonb) as orders`,
+      coalesce((select jsonb_agg(to_jsonb(selected) - 'seen_through' - 'stage' - 'pending_published_at' - 'unpublished_artworks' order by ($3='approval' and approval_overdue) desc,activity_at desc,id desc)
+        from (select * from filtered order by ($3='approval' and approval_overdue) desc,activity_at desc,id desc limit $4 offset $5) selected),'[]'::jsonb) as orders`,
     [tenantId, userId, input.filter ?? "all", pageSize, (page - 1) * pageSize]);
   return { ...result.rows[0], page, pageSize };
 }
@@ -55,7 +68,7 @@ export async function getOrderWorkspace(tenantId: string, userId: string, input:
 export async function getOrderWorkspaceItem(tenantId: string, userId: string, orderId: string): Promise<OrderWorkspaceItem | null> {
   const result = await getPool().query(`${workspace} select * from orders where id=$3`, [tenantId, userId, orderId]);
   const row = result.rows[0];
-  return row ? { ...row, activity_at: new Date(row.activity_at).toISOString(), created_at: new Date(row.created_at).toISOString() } : null;
+  return row ? { ...row, activity_at: new Date(row.activity_at).toISOString(), created_at: new Date(row.created_at).toISOString(), approval_waiting_since: row.approval_waiting_since ? new Date(row.approval_waiting_since).toISOString() : null } : null;
 }
 
 export async function markOrderSeen(tenantId: string, userId: string, orderId: string, seenThrough: string) {

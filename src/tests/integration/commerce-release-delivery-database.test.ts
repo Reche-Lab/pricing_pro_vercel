@@ -5,7 +5,7 @@ import { getPool } from "@/lib/db/client";
 import { authorizedCommerceOrder, assertCommerceProofsReady, mutateCommerceProof, readCommerceProofs } from "@/services/commerce/order-artworks";
 import { requestArtworkReview, readArtworkReview, readArtworkEditorMessage } from "@/services/commerce/order-artwork-review";
 import { geometryHash, buyerOrders } from "@/repositories/commerce";
-import { getOrderWorkspaceItem } from "@/repositories/commerce-orders";
+import { getOrderWorkspace, getOrderWorkspaceItem, markOrderSeen } from "@/repositories/commerce-orders";
 import { orderProductionState } from "@/domain/commerce/order-workflow";
 import { performAdditionalDelivery } from "@/services/commerce/additional-delivery";
 import { commerceOrderShippingState, performCommerceOrderShipping } from "@/services/commerce/order-shipping";
@@ -48,13 +48,76 @@ describe.skipIf(!url)("internal artwork release and additional delivery in Postg
     vi.mocked(commerceShippingConnection).mockResolvedValue({ id: connectionId, settings: {} } as never);
     const order = await authorizedCommerceOrder(tenantId, orderId, null);
     const proofs = [{ lineId, side: "front" as const, revision: 1 }, { lineId, side: "back" as const, revision: 1 }];
-    return { tenantId, orderId, customer, slug, order, proofs };
+    return { tenantId, orderId, customer, session, slug, order, proofs };
   }
   const address = { ...testCommerceBilling, attention: "Recepção" };
   const note = "Cliente orientado por WhatsApp; equipe conferiu os dados.";
   function quoteProvider() { vi.mocked(commerceShippingRequest).mockResolvedValue([{ id: 1, name: "PAC", price: "15.00", delivery_time: 6 }, { id: 2, name: "SEDEX", price: "22.00", delivery_time: 2 }] as never); }
   async function deliveryQuote(f: Awaited<ReturnType<typeof fixture>>) { quoteProvider(); return await performAdditionalDelivery(f.tenantId, f.orderId, actor, { action: "quote", address }) as { quoteId: string; options: Array<{ id: string }> }; }
   const apply = (f: Awaited<ReturnType<typeof fixture>>, quoteId: string, payer: "store" | "customer" = "store") => performAdditionalDelivery(f.tenantId, f.orderId, actor, { action: "apply", quoteId, serviceId: "melhor_envio:2", payer, amountCents: payer === "store" ? 0 : 2200, instructions: payer === "customer" ? "Combine o pagamento por Pix com nossa equipe." : "", note, confirmed: true });
+  it("counts every queue before pagination, isolates tenants and uses buyer contact rather than the delivery recipient", async () => {
+    const f = await fixture(), pool = getPool();
+    for (const [revision, status, payment, environment, cancelled, personalized] of [
+      [1, "received", "paid", "production", false, false], [2, "received", "paid", "production", false, true],
+      [3, "production", "paid", "production", false, true], [4, "shipped", "paid", "production", false, true],
+      [5, "completed", "paid", "production", false, true], [6, "received", "pending", "production", false, false],
+      [7, "completed", "paid", "test", false, true], [8, "received", "paid", "production", true, false],
+    ] as const) {
+      const snapshot = { ...f.order.snapshot, products: f.order.snapshot.products.map(product => ({ ...product, personalized })) };
+      await pool.query(`insert into commerce_orders(tenant_id,customer_id,session_id,cart_revision,snapshot,subtotal_cents,shipping_cents,total_cents,provider,payment_environment,payment_status,fulfillment_status,cancelled_at)
+        values($1,$2,$3,$4,$5,3000,0,3000,'manual',$6,$7,$8,case when $9::boolean then now() end)`, [f.tenantId, f.customer, f.session, revision, JSON.stringify(snapshot), environment, payment, status, cancelled]);
+    }
+    const result = await getOrderWorkspace(f.tenantId, actor, { pageSize: 1 });
+    expect(result.orders).toHaveLength(1);
+    expect(result.summary).toEqual({ total: 7, unread: 7, payment: 1, preparation: 1, approval: 1, ready: 1, production: 1, shipped: 1, completed: 1, test: 1, cancelled: 1, approvalOverdue: 0 });
+    for (const filter of ["payment", "preparation", "approval", "ready", "production", "shipped", "completed", "test", "cancelled"] as const) expect((await getOrderWorkspace(f.tenantId, actor, { filter })).total).toBe(result.summary[filter]);
+    await pool.query("update commerce_orders set snapshot=jsonb_set(snapshot,'{address}',$3::jsonb) where tenant_id=$1 and id=$2", [f.tenantId, f.orderId, JSON.stringify({ ...testCommerceBilling, phone: "21988887777", email: "recipient@example.test" })]);
+    const row = (await getOrderWorkspaceItem(f.tenantId, actor, f.orderId))!;
+    expect(row).toMatchObject({ customer_phone: testCommerceBilling.phone, customer_email: "buyer@example.test", approval_overdue: false, approval_waiting_since: null });
+    await pool.query("insert into tenant_members(tenant_id,user_id,role_id,status) select $1,$2,id,'active' from roles where key='owner'", [f.tenantId, actor]);
+    await markOrderSeen(f.tenantId, actor, f.orderId, row.activity_at);
+    expect((await getOrderWorkspace(f.tenantId, actor)).summary.unread).toBe(6);
+    await pool.query("update commerce_orders set deleted_at=now(),deleted_by=$2,deletion_reason='Registro duplicado de teste' where tenant_id=$1 and cart_revision=5", [f.tenantId, actor]);
+    expect((await getOrderWorkspace(f.tenantId, actor)).summary).toMatchObject({ total: 6, completed: 0, unread: 5 });
+    expect((await getOrderWorkspace(f.tenantId, actor, { filter: "completed" })).total).toBe(0);
+    const otherTenant = randomUUID();
+    expect((await getOrderWorkspace(otherTenant, actor)).summary.total).toBe(0);
+    expect((await getOrderWorkspace(otherTenant, actor)).orders).toEqual([]);
+    expect(await getOrderWorkspaceItem(otherTenant, actor, f.orderId)).toBeNull();
+  });
+  it("starts the 48-hour approval timer only when all pending faces have been published, preserving it across partial approval and refresh", async () => {
+    const f = await fixture(), pool = getPool();
+    expect((await getOrderWorkspaceItem(f.tenantId, actor, f.orderId))?.approval_overdue).toBe(false);
+    await pool.query("update commerce_artwork_proofs set published_at=clock_timestamp()-interval '47 hours',updated_at=clock_timestamp()-interval '47 hours' where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    expect((await getOrderWorkspaceItem(f.tenantId, actor, f.orderId))?.approval_overdue).toBe(false);
+    await pool.query("update commerce_artwork_proofs set published_at=clock_timestamp()-interval '49 hours' where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    const waiting = (await getOrderWorkspaceItem(f.tenantId, actor, f.orderId))!;
+    expect(waiting).toMatchObject({ approval_overdue: true, approval_waiting_days: 2 });
+    expect((await getOrderWorkspace(f.tenantId, actor)).summary.approvalOverdue).toBe(1);
+    await pool.query("update commerce_artwork_proofs set approved_at=now(),updated_at=now() where tenant_id=$1 and order_id=$2 and side='front'", [f.tenantId, f.orderId]);
+    await pool.query("update commerce_orders set updated_at=now() where tenant_id=$1 and id=$2", [f.tenantId, f.orderId]);
+    expect(await getOrderWorkspaceItem(f.tenantId, actor, f.orderId)).toMatchObject({ approval_waiting_since: waiting.approval_waiting_since, approval_overdue: true });
+    await pool.query("update commerce_artwork_proofs set published_at=null,revision=revision+1 where tenant_id=$1 and order_id=$2 and side='back'", [f.tenantId, f.orderId]);
+    expect(await getOrderWorkspaceItem(f.tenantId, actor, f.orderId)).toMatchObject({ approval_overdue: false, approval_waiting_since: null });
+    await pool.query("update commerce_artwork_proofs set published_at=now() where tenant_id=$1 and order_id=$2 and side='back'", [f.tenantId, f.orderId]);
+    expect((await getOrderWorkspaceItem(f.tenantId, actor, f.orderId))?.approval_overdue).toBe(false);
+    await pool.query("update commerce_artwork_proofs set approved_at=now() where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    expect(await getOrderWorkspaceItem(f.tenantId, actor, f.orderId)).toMatchObject({ approval_overdue: false, approval_waiting_since: null });
+    expect((await getOrderWorkspace(f.tenantId, actor)).summary).toMatchObject({ ready: 1, approval: 0, approvalOverdue: 0 });
+  });
+  it("shows overdue approvals first within the approval filter even after another order has more recent activity", async () => {
+    const f = await fixture(), pool = getPool();
+    await pool.query("update commerce_artwork_proofs set published_at=now()-interval '72 hours',updated_at=now()-interval '72 hours' where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId]);
+    await pool.query("update commerce_orders set updated_at=now()-interval '72 hours' where tenant_id=$1 and id=$2", [f.tenantId, f.orderId]);
+    const recent = (await pool.query(`insert into commerce_orders(tenant_id,customer_id,session_id,cart_revision,snapshot,subtotal_cents,shipping_cents,total_cents,provider,payment_status,fulfillment_status)
+      select tenant_id,customer_id,session_id,1,snapshot,subtotal_cents,shipping_cents,total_cents,provider,payment_status,fulfillment_status from commerce_orders where tenant_id=$1 and id=$2 returning id`, [f.tenantId, f.orderId])).rows[0].id;
+    await pool.query(`insert into commerce_artwork_proofs(tenant_id,order_id,line_id,artwork_id,source_path,prepared_path,side,published_at)
+      select tenant_id,$3,line_id,artwork_id,source_path,prepared_path,side,now() from commerce_artwork_proofs where tenant_id=$1 and order_id=$2`, [f.tenantId, f.orderId, recent]);
+    const result = await getOrderWorkspace(f.tenantId, actor, { filter: "approval", pageSize: 1 });
+    expect(result.summary).toMatchObject({ approval: 2, approvalOverdue: 1 });
+    expect(result.total).toBe(2); expect(result.orders[0].id).toBe(f.orderId);
+    expect((await getOrderWorkspace(f.tenantId, actor, { filter: "approval", page: 2, pageSize: 1 })).orders[0].id).toBe(recent);
+  });
   it("publishes a copyable review link without queuing an email, and keeps customer preview read-only", async () => {
     const f = await fixture();
     const before = await (await readCommerceProofs(new Request("https://platform.example.test/proofs"), f.order, false, false)).json();

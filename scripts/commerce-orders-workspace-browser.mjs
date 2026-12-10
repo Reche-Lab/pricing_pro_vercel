@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { createServer } from "node:http";
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { build, stop } from "esbuild";
+import postcss from "postcss";
+import tailwind from "tailwindcss";
+
+const root = process.cwd(), output = "/tmp/commerce-orders-workspace-browser";
+await mkdir(output, { recursive: true });
+const id = "11111111-1111-4111-8111-111111111111";
+const order = { id, customer_name: "Equipe de eventos · Empresa de demonstração", payment_status: "paid", payment_environment: "production", fulfillment_status: "received", required_artworks: 2, prepared_artworks: 2, approved_artworks: 1,
+  total_cents: 25700, provider: "manual", item_count: 2, unread: true, created_at: "2026-12-01T14:00:00Z", activity_at: "2026-12-06T12:00:00Z",
+  customer_phone: "(11) 99999-0000", customer_email: "compras.eventos.corporativos@example.test", approval_waiting_since: "2026-12-06T12:00:00Z", approval_waiting_days: 4, approval_overdue: true };
+const data = { orders: [order, { ...order, id: "22222222-2222-4222-8222-222222222222", approved_artworks: 2, approval_overdue: false, customer_name: "Empresa cliente · Pedido liberado" }], total: 25, page: 1, pageSize: 20,
+  summary: { total: 25, unread: 4, payment: 2, preparation: 3, approval: 5, ready: 5, production: 2, shipped: 3, completed: 5, test: 1, cancelled: 2, approvalOverdue: 2 } };
+const bundle = await build({ stdin: { resolveDir: root, loader: "tsx", contents: `
+  import React from 'react';import{createRoot}from'react-dom/client';import{CommerceOrdersWorkspace}from'./src/components/commerce/CommerceOrdersWorkspace';
+  createRoot(document.getElementById('root')).render(<main><header><small>LOJA ONLINE</small><h1>Pedidos da loja</h1><p>Compras, aprovação das artes e produção.</p></header><CommerceOrdersWorkspace data={${JSON.stringify(data)}} filter="approval"/></main>);
+` }, bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", alias: { "@": resolve(root, "src") }, loader: { ".module.css": "local-css" }, define: { "process.env.NODE_ENV": '"production"' },
+  plugins: [{ name: "isolated-next", setup(builder) {
+    builder.onResolve({ filter: /^next\/(link|navigation)$/ }, args => ({ path: args.path, namespace: "fixture" }));
+    builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ resolveDir: root, loader: "js", contents: args.path === "next/link"
+      ? "import React from'react';export default function Link({children,prefetch,...props}){return React.createElement('a',props,children)}"
+      : "export const useRouter=()=>({refresh:()=>{}})" }));
+  } }] });
+stop();
+const css = await postcss([tailwind({ content: ["CommerceOrdersWorkspace", "CommerceOrderApprovalContact", "LibraryUI"].map(name => resolve(root, `src/components/commerce/${name}.tsx`)) })]).process("@tailwind base;@tailwind components;@tailwind utilities;", { from: undefined });
+const assets = new Map(bundle.outputFiles.map(file => [`/${file.path.split("/").at(-1)}`, file.contents]));
+assets.set("/utilities.css", css.css);
+const html = '<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/utilities.css"><link rel="stylesheet" href="/app.css"><style>body{margin:0;background:#09090b;color:#f4f4f5;font-family:system-ui,sans-serif}main{max-width:1280px;margin:auto;padding:24px}header{margin-bottom:24px}h1{font-size:24px;font-weight:650;margin:8px 0}header p,header small{color:#a1a1aa}header p{font-size:14px}button{cursor:pointer}@media(max-width:600px){main{padding:16px}h1{font-size:22px}}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>';
+const server = createServer((request, response) => {
+  const path = new URL(request.url, "http://127.0.0.1").pathname;
+  response.setHeader("content-type", path.endsWith(".css") ? "text/css" : path.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8");
+  response.end(assets.get(path) ?? html);
+});
+let browser;
+try {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const require = createRequire(import.meta.url), { chromium } = require(process.env.COMMERCE_PLAYWRIGHT_PATH || "playwright");
+  browser = await chromium.launch({ headless: true, executablePath: process.env.COMMERCE_BROWSER_EXECUTABLE || undefined, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--renderer-process-limit=1", "--js-flags=--max-old-space-size=64"] });
+  const context = await browser.newContext({ reducedMotion: "reduce" });
+  await context.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  const page = await context.newPage(), errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base);
+    const nav = page.getByRole("navigation", { name: "Filtrar pedidos" });
+    await nav.getByRole("link", { name: "Todos: 25 pedidos" }).waitFor();
+    assert.equal(await nav.getByRole("link").count(), 11);
+    assert.equal(await nav.getByRole("link", { name: "Não vistos: 4 pedidos" }).getAttribute("data-attention"), "action");
+    assert.equal(await nav.getByRole("link", { name: "Concluídos: 5 pedidos" }).getAttribute("data-attention"), null);
+    assert(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), `Workspace overflow at ${width}px`);
+    await page.screenshot({ path: `${output}/workspace-${width}.png`, fullPage: true });
+    await page.getByRole("button", { name: `Contatar cliente do pedido #${id.slice(0, 8)}` }).click();
+    const dialog = page.getByRole("dialog", { name: "Retomar aprovação · #11111111" });
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole("link", { name: "Ligar para o cliente" }).getAttribute("href"), "tel:+5511999990000");
+    assert((await dialog.getByRole("link", { name: "Abrir WhatsApp" }).getAttribute("href")).startsWith("https://wa.me/5511999990000?text="));
+    const bounds = await dialog.boundingBox();
+    assert(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width + 1 && bounds.y + bounds.height <= 901, `Contact dialog outside ${width}px viewport`);
+    assert(!await dialog.evaluate(element => element.scrollWidth > element.clientWidth + 1), `Contact dialog overflow at ${width}px`);
+    await page.screenshot({ path: `${output}/contact-${width}.png` });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => document.body.style.overflow), "");
+  }
+  assert.deepEqual(errors, []);
+  console.log("Order filters, counters, actionable queues, overdue approval contact, Escape dismissal and responsive layouts passed at 1440/390/320px. External requests blocked.");
+} finally {
+  if (browser) await browser.close();
+  if (server.listening) await new Promise(done => server.close(done));
+}
