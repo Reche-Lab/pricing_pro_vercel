@@ -27,6 +27,7 @@ export type CommerceOlistStage = "customer" | "sales_order" | "shipping" | "invo
 export type CommerceOlistJob = {
   tenant_id: string; order_id: string; customer_id: string | null; sales_order_id: string | null;
   invoice_id: string | null; invoice_number: string | null; invoice_series: string | null; invoice_status: number | null;
+  invoice_key?: string | null;
   invoice_link: string | null; authorization_requested_at: string | null; email_requested_at: string | null; expedition_id: string | null;
   production_completed_at: string | null; package_snapshot: SelectedPackage | null;
   early_invoice_requested_at: string | null;

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ClipboardCheck, Copy, CreditCard, ExternalLink, FileText, Loader2, PackagePlus, Printer, RefreshCw, Truck } from "lucide-react";
 import { LibraryDialog as Modal } from "./LibraryUI";
@@ -11,9 +11,10 @@ import { isMelhorEnvioReconnectRequired } from "@/lib/melhor-envio/oauth-errors"
 import { OlistReconnectBoundary } from "@/components/olist/OlistReconnectBoundary";
 import { OLIST_CONNECTED_EVENT, requestOlistReconnect } from "@/lib/olist/browser-request";
 import s from "./order-progress.module.css";
+import { invoiceAccessKey, normalizeInvoiceKeyInput } from "@/domain/shipping/fiscal";
 
 export type CommerceOrderShippingProps = { orderId: string; canManage: boolean; guided?: boolean; actionTarget?: HTMLElement | null; onStateChange?: (state: CommerceOrderShippingState) => void; onReadError?: (message: string) => void };
-type Action = "review" | "cart" | "checkout" | "generate" | "print" | "refresh" | "retry_notifications";
+type Action = "review" | "cart" | "checkout" | "generate" | "print" | "refresh" | "fiscal" | "retry_notifications";
 type Shipping = {
   id: string; status: string; service_name: string | null;
   tracking_code: string | null; tracking_url: string | null; label_url: string | null;
@@ -33,7 +34,7 @@ export type CommerceOrderShippingState = {
   readiness: { eligible: boolean; reason: string | null };
   contracted: { name: string; priceCents: number } | null;
   notifications?: { pending: number; failed: number };
-  fiscal?: { invoiceKey: string | null; senderStateRegister: string | null; productionReady: boolean; productionSource?: "olist" | "shipping" | null; productionManagedByOlist?: boolean };
+  fiscal?: { invoiceKey: string | null; senderStateRegister: string | null; productionReady: boolean; productionSource?: "olist" | "shipping" | null; productionManagedByOlist?: boolean; canLookup?: boolean; lookupError?: string | null };
 };
 type State = CommerceOrderShippingState;
 type Result = Partial<State> & { review?: Review; error?: unknown; message?: unknown; missingFields?: unknown; ok?: boolean };
@@ -58,6 +59,7 @@ export function CommerceOrderShipping(props: CommerceOrderShippingProps) {
 }
 
 function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onStateChange, onReadError }: CommerceOrderShippingProps) {
+  const fiscalId = useId();
   const endpoint = `/api/commerce/admin/orders/${encodeURIComponent(orderId)}/shipping`;
   const [data, setData] = useState<State | null>(null);
   const [review, setReview] = useState<Review | null>(null);
@@ -72,6 +74,7 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
   const [registration, setRegistration] = useState("");
   const [productionReady, setProductionReady] = useState(false);
   const fiscalDirty = useRef(false);
+  const invoiceDirty = useRef(false), registrationDirty = useRef(false);
   const locked = useRef(false);
   const mounted = useRef(true);
   const readRequest = useRef<() => void>(() => {});
@@ -90,10 +93,10 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
   function apply(result: Result) {
     setData(current => ({ ...current, ...result }) as State);
     if (result.fiscal?.productionSource === "olist") setProductionReady(true);
-    if (result.fiscal && !fiscalDirty.current) {
-      setInvoiceKey(result.fiscal.invoiceKey ?? "");
-      setRegistration(result.fiscal.senderStateRegister ?? "");
-      setProductionReady(result.fiscal.productionReady);
+    if (result.fiscal) {
+      if (!invoiceDirty.current) setInvoiceKey(result.fiscal.invoiceKey ?? "");
+      if (!registrationDirty.current) setRegistration(result.fiscal.senderStateRegister ?? "");
+      if (!fiscalDirty.current) setProductionReady(result.fiscal.productionReady);
     }
     setAccepted(false);
   }
@@ -109,6 +112,12 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
         const response = await fetch(endpoint, { cache: "no-store", signal: controller.signal });
         const result: Result | null = await response.json().catch(() => null);
         if (!active) return;
+        if (result && "code" in result && result.code === "olist_oauth_invalid") {
+          const message = "Reconecte o Olist para consultar a chave da NF-e. Nenhuma etiqueta será criada automaticamente.";
+          setReadError(message); onReadError?.(message);
+          if (canManage) requestOlistReconnect();
+          return;
+        }
         if (isMelhorEnvioReconnectRequired(result)) {
           const message = "Reconecte o Melhor Envio e atualize a situação. Nenhuma compra será repetida.";
           setReadError(message); onReadError?.(message);
@@ -151,7 +160,7 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
     if (!canManage || locked.current) return;
     if (["review", "cart"].includes(action)) {
       if (!productionReady) { showError("Confirme que a produção está concluída antes de revisar o envio."); return; }
-      if (invoiceKey && !/^\d{44}$/.test(invoiceKey)) { showError("A chave da NF-e deve conter exatamente 44 dígitos. Confira o documento fiscal."); return; }
+      if (invoiceKey && !invoiceAccessKey(invoiceKey) && !data?.fiscal?.canLookup) { showError(`A chave da NF-e deve conter exatamente 44 dígitos (${normalizeInvoiceKeyInput(invoiceKey).length} informados). Não use somente o número da nota fiscal.`); return; }
       if (registration.trim().length > 30) { showError("A inscrição estadual deve ter no máximo 30 caracteres. Informe ISENTO quando aplicável."); return; }
     }
     if (["review", "cart", "checkout", "generate"].includes(action) && blocked) return;
@@ -160,13 +169,14 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
     if (action === "checkout" && (status !== "cart" || cost == null || !Number.isInteger(cost) || (changed && !accepted))) return;
     locked.current = true; setBusy(action); setError(""); setMessage("");
     const body = { action,
-      ...(["review", "cart"].includes(action) ? { productionReady: true, ...(invoiceKey ? { invoiceKey } : {}), ...(registration.trim() ? { senderStateRegister: registration.trim() } : {}) } : {}),
+      ...(["review", "cart"].includes(action) ? { productionReady: true, ...(invoiceAccessKey(invoiceKey) ? { invoiceKey: invoiceAccessKey(invoiceKey) } : {}), ...(registration.trim() ? { senderStateRegister: registration.trim() } : {}) } : {}),
       ...(action === "cart" ? { expectedCostCents: review!.currentCents, ...(cartChanged ? { acceptCostChange: true } : {}) } : {}),
       ...(action === "checkout" ? { expectedCostCents: cost, ...(changed ? { acceptCostChange: true } : {}) } : {}) };
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const result: Result | null = await response.json().catch(() => null);
       if (!mounted.current) return;
+      if (response.ok && (action === "fiscal" || ["review", "cart"].includes(action) && !invoiceAccessKey(invoiceKey) && data?.fiscal?.canLookup)) invoiceDirty.current = false;
       if (result && "shipping" in result) apply(result);
       if (result && "code" in result && result.code === "olist_oauth_invalid") {
         setReview(null); setModal(null); setMessage("Reconecte o Olist para conferir a nota fiscal. Nenhuma etiqueta será criada automaticamente."); requestOlistReconnect(); return;
@@ -241,14 +251,16 @@ function ShippingConsole({ orderId, canManage, guided = false, actionTarget, onS
       {blocked ? <p className="text-xs leading-5 text-amber-200">{status === "processing" ? "Operação em andamento." : "O resultado precisa ser conferido."} Atualize o envio para reconciliar a situação. Não faça uma nova compra.</p> : null}
       {status === "generating" ? <p role="status" className="flex items-start gap-2 text-xs leading-5 text-emerald-200"><Loader2 size={15} className="mt-0.5 shrink-0 animate-spin"/>O Melhor Envio está preparando a etiqueta. Use Atualizar envio para consultar; não é necessário comprar ou gerar novamente.</p> : null}
       {!canManage ? <p className="text-xs text-zinc-500">Somente leitura</p> : <>
-        <details open={guided && !productionReady ? true : undefined} className="border-t border-zinc-800 pt-3"><summary className="cursor-pointer text-xs font-medium">Documento fiscal e produção</summary>
+        <details open={status === "quoted" && (!invoiceAccessKey(invoiceKey) || !registration.trim()) || guided && !productionReady ? true : undefined} className="border-t border-zinc-800 pt-3"><summary className="cursor-pointer text-xs font-medium">Documento fiscal e produção</summary>
           <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
-            <label className="grid min-w-0 gap-1 text-xs text-zinc-400">Chave da NF-e<input className={field} inputMode="numeric" maxLength={44} value={invoiceKey} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); setInvoiceKey(e.target.value); }} /></label>
-            <label className="grid min-w-0 gap-1 text-xs text-zinc-400">Inscrição estadual do remetente<input className={field} maxLength={30} placeholder="Inscrição estadual ou ISENTO" value={registration} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); setRegistration(e.target.value); }} /></label>
+            <label className="grid min-w-0 gap-1 text-xs text-zinc-400">Chave da NF-e<input aria-label="Chave da NF-e" aria-describedby={`${fiscalId}-key`} className={field} inputMode="numeric" maxLength={90} value={invoiceKey} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); invoiceDirty.current = true; setInvoiceKey(normalizeInvoiceKeyInput(e.target.value)); }} /><span id={`${fiscalId}-key`} className={invoiceKey && !invoiceAccessKey(invoiceKey) ? "text-amber-200" : "text-zinc-500"}>{normalizeInvoiceKeyInput(invoiceKey).length}/44 dígitos · não é o número da nota</span></label>
+            <label className="grid min-w-0 gap-1 text-xs text-zinc-400">Inscrição estadual do remetente<input aria-label="Inscrição estadual do remetente" aria-describedby={`${fiscalId}-register`} className={field} maxLength={30} placeholder="Inscrição estadual ou ISENTO" value={registration} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); registrationDirty.current = true; setRegistration(e.target.value.toUpperCase()); }} /><span id={`${fiscalId}-register`} className="text-zinc-500">Da sua empresa. Padrão em Configurações → Geral.</span></label>
+            {data.fiscal?.canLookup ? <button type="button" className={`${button} justify-self-start sm:col-span-2`} disabled={!!busy || status !== "quoted" || blocked} title="Consultar a chave completa da NF-e já vinculada ao pedido, sem emitir outra nota" onClick={() => void run("fiscal")}><RefreshCw size={15}/>Buscar chave da NF-e no Olist</button> : null}
+            {data.fiscal?.lookupError ? <p role="status" className="text-xs leading-5 text-amber-200 sm:col-span-2">{data.fiscal.lookupError}</p> : null}
             {data.fiscal?.productionSource === "olist" ? <p className="flex items-center gap-2 text-xs leading-5 text-emerald-200 sm:col-span-2"><Check size={16}/>Produção concluída no pedido. Confirmação reaproveitada para o envio.</p> : data.fiscal?.productionManagedByOlist ? <p className="text-xs leading-5 text-amber-200 sm:col-span-2">Conclua a produção no painel do pedido. A NF-e antecipada não substitui essa conferência.</p> : <label className="flex items-start gap-2 text-xs leading-5 sm:col-span-2"><input type="checkbox" className="mt-1 shrink-0" checked={productionReady} disabled={!!busy || status !== "quoted" || blocked} onChange={e => { editFiscal(); setProductionReady(e.target.checked); }} /><span>A produção está concluída e o pedido está pronto para embalar</span></label>}
           </div>
         </details>
-        {!guided ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">{controls.map(control => control.key === "print" && labelUrl ? <a key={control.key} className={`${button} text-emerald-300`} href={labelUrl} target="_blank" rel="noopener noreferrer" title="Reabrir a etiqueta existente para imprimir, sem nova cobrança"><Printer size={15} className="shrink-0"/>Imprimir etiqueta</a> : <button key={control.key} type="button" className={button} disabled={control.disabled} onClick={control.run}><control.icon size={15} className="shrink-0"/>{control.done ? <Check size={13}/> : null}{control.label}</button>)}</div> : null}
+        <div role="group" aria-label="Etapas da etiqueta" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">{controls.map((control, index) => control.key === "print" && labelUrl ? <a key={control.key} className={`${button} border-emerald-400/50 bg-emerald-400/10 text-emerald-200`} href={labelUrl} target="_blank" rel="noopener noreferrer" title="Reabrir a etiqueta existente para imprimir, sem nova cobrança"><Printer size={15} className="shrink-0"/>{guided ? "5. " : ""}Imprimir etiqueta</a> : <button key={control.key} type="button" className={`${button}${!control.disabled ? " border-emerald-400/50 bg-emerald-400/10 text-emerald-200" : ""}`} disabled={control.disabled} onClick={control.run}><control.icon size={15} className="shrink-0"/>{control.done ? <Check size={13}/> : null}<span>{guided ? `${index + 1}. ` : ""}{control.label}</span></button>)}</div>
       </>}
       {shipping ? links("Pedido", shipping.tracking_code, shipping.tracking_url, shipping.label_url, true) : null}
       {parcels.map((parcel, index) => <div key={parcel.id} className="space-y-1 border-t border-zinc-800 pt-2"><p className="text-xs text-zinc-500">Volume {index + 1} · {statuses[parcel.status] ?? "Em acompanhamento"}</p>{links(`Volume ${index + 1}`, parcel.trackingCode, parcel.trackingUrl, parcel.labelUrl)}</div>)}

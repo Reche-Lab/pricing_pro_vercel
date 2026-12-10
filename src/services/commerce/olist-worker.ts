@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { olistInvoiceFiscal } from "@/domain/shipping/fiscal";
 import type { PoolClient } from "pg";
 import { getPool } from "@/lib/db/client";
 import { CommerceError } from "@/domain/commerce/commerce";
@@ -190,7 +191,7 @@ export async function processCommerceOlistOrder(tenantId: string, orderId: strin
           }
           if (!id(invoice.id)) throw uncertain();
           if (prospectiveConsent) boundEmailConsent = { ...prospectiveConsent, invoiceId: id(invoice.id) };
-          changes = { invoice_id: id(invoice.id), invoice_number: invoice.numero != null ? String(invoice.numero) : null, invoice_series: invoice.serie != null ? String(invoice.serie) : null, invoice_status: numeric(invoice.situacao) };
+          changes = { invoice_id: id(invoice.id), invoice_key: null, invoice_number: invoice.numero != null ? String(invoice.numero) : null, invoice_series: invoice.serie != null ? String(invoice.serie) : null, invoice_status: numeric(invoice.situacao) };
         } else if (stage === "invoice_authorize" || stage === "invoice_status") {
           let invoice = await request(`/notas/${job.invoice_id}`);
           let status = numeric(invoice.situacao);
@@ -210,7 +211,8 @@ export async function processCommerceOlistOrder(tenantId: string, orderId: strin
             if (settings.sendInvoiceEmail) changes.email_requested_at = new Date().toISOString();
           }
           if ([3, 5, 10].includes(status ?? 0)) throw new ReviewRequired("A autorização fiscal foi recusada. Revise a nota no Olist; não emitiremos outra nota automaticamente.", 409);
-          changes = { ...changes, invoice_status: status, invoice_link: safeLink(invoice.linkAcesso), invoice_number: invoice.numero != null ? String(invoice.numero) : job.invoice_number, invoice_series: invoice.serie != null ? String(invoice.serie) : job.invoice_series };
+          const authorizedKey = [6, 7].includes(status ?? 0) ? olistInvoiceFiscal(invoice).key : null;
+          changes = { ...changes, invoice_status: status, ...(authorizedKey ? { invoice_key: authorizedKey } : {}), invoice_link: safeLink(invoice.linkAcesso), invoice_number: invoice.numero != null ? String(invoice.numero) : job.invoice_number, invoice_series: invoice.serie != null ? String(invoice.serie) : job.invoice_series };
           if (![6, 7].includes(status ?? 0)) {
             await persistStage(client, tenantId, orderId, stage, debugId, { ...changes, status: "pending", next_attempt_at: new Date(Date.now() + 60000).toISOString() }); return;
           }
@@ -272,7 +274,7 @@ export async function processCommerceOlistOrder(tenantId: string, orderId: strin
   }
 }
 
-const patchColumns = new Set(["customer_id", "sales_order_id", "shipping_synced_at", "invoice_id", "invoice_number", "invoice_series", "invoice_status", "invoice_link", "authorization_requested_at", "email_requested_at", "expedition_id", "payment_kind", "status", "next_attempt_at"]);
+const patchColumns = new Set(["customer_id", "sales_order_id", "shipping_synced_at", "invoice_id", "invoice_number", "invoice_series", "invoice_status", "invoice_key", "invoice_link", "authorization_requested_at", "email_requested_at", "expedition_id", "payment_kind", "status", "next_attempt_at"]);
 async function persistStage(client: PoolClient, tenantId: string, orderId: string, stage: CommerceOlistStage, debugId: string, patch: Row, emailConsent?: OlistEmailConsent) {
   const entries = Object.entries(patch).filter(([key]) => patchColumns.has(key));
   await client.query("begin");

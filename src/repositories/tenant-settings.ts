@@ -11,6 +11,7 @@ export type TenantShippingProfile = {
   company_phone: string | null;
   company_site: string | null;
   company_document: string | null;
+  company_state_register?: string | null;
   postal_code: string | null;
   address_line: string | null;
   address_number: string | null;
@@ -30,6 +31,7 @@ export type UpdateTenantShippingProfileInput = {
   companyPhone?: string | null;
   companySite?: string | null;
   companyDocument?: string | null;
+  companyStateRegister?: string | null;
   postalCode?: string | null;
   addressLine?: string | null;
   addressNumber?: string | null;
@@ -57,6 +59,7 @@ export async function getTenantShippingProfile(
           company_phone,
           company_site,
           company_document,
+          company_state_register,
           postal_code,
           address_line,
           address_number,
@@ -104,6 +107,7 @@ export async function updateTenantShippingProfile(
             pix_key = $15,
             pix_beneficiary_name = $16,
             production_settings = coalesce($17::jsonb, production_settings),
+            company_state_register = case when $19::boolean then $18::text else company_state_register end,
             updated_at = now()
         where id = $1
         returning
@@ -114,6 +118,7 @@ export async function updateTenantShippingProfile(
           company_phone,
           company_site,
           company_document,
+          company_state_register,
           postal_code,
           address_line,
           address_number,
@@ -143,7 +148,9 @@ export async function updateTenantShippingProfile(
         input.pixKeyType ?? null,
         clean(input.pixKey),
         clean(input.pixBeneficiaryName),
-        input.productionSettings ? JSON.stringify(input.productionSettings) : null
+        input.productionSettings ? JSON.stringify(input.productionSettings) : null,
+        clean(input.companyStateRegister),
+        input.companyStateRegister !== undefined
       ]
     );
 

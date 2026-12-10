@@ -14,6 +14,7 @@ let fetcher: ReturnType<typeof vi.fn>;
 const response = (body: unknown, status = 200) => Response.json(body, { status });
 const next = (body: unknown, status = 200) => fetcher.mockResolvedValueOnce(response(body, status));
 const posts = () => fetcher.mock.calls.filter(([, options]) => options?.method === "POST").map(([, options]) => JSON.parse(options.body));
+function openFiscal() { const summary = screen.getByText("Documento fiscal e produção"); if (!summary.closest("details")?.open) fireEvent.click(summary); }
 async function mount(state: unknown = base, canManage = true) {
   next(state);
   const view = render(<CommerceOrderShipping orderId="order-1" canManage={canManage} />);
@@ -32,6 +33,36 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("CommerceOrderShipping", () => {
+  it("keeps all numbered shipping steps inside the guided shipping panel", async () => {
+    next({ ...base, fiscal: { ...base.fiscal, invoiceKey: "1".repeat(44), senderStateRegister: "110042490114", canLookup: true } });
+    render(<CommerceOrderShipping orderId="order-1" canManage guided/>);
+    const controls = await screen.findByRole("group", { name: "Etapas da etiqueta" });
+    expect(within(controls).getByRole("button", { name: "1. Revisar envio" })).toBeEnabled();
+    for (const name of ["2. Carrinho", "3. Pagar etiqueta", "4. Gerar etiqueta", "5. Imprimir etiqueta"]) expect(within(controls).getByRole("button", { name })).toBeDisabled();
+    openFiscal();
+    expect(screen.getByLabelText("Chave da NF-e")).toHaveValue("1".repeat(44));
+    expect(screen.getByLabelText("Inscrição estadual do remetente")).toHaveValue("110042490114");
+    expect(posts()).toEqual([]);
+  });
+  it("fetches the complete invoice key while preserving an edited sender registration", async () => {
+    await mount({ ...base, fiscal: { ...base.fiscal, canLookup: true } });
+    fireEvent.change(screen.getByLabelText("Chave da NF-e"), { target: { value: "000226" } });
+    fireEvent.change(screen.getByLabelText("Inscrição estadual do remetente"), { target: { value: "110042490114" } });
+    next({ ...base, fiscal: { ...base.fiscal, invoiceKey: "2".repeat(44), senderStateRegister: "ISENTO", canLookup: true } });
+    fireEvent.click(screen.getByRole("button", { name: "Buscar chave da NF-e no Olist" }));
+    await waitFor(() => expect(screen.getByLabelText("Chave da NF-e")).toHaveValue("2".repeat(44)));
+    expect(screen.getByLabelText("Inscrição estadual do remetente")).toHaveValue("110042490114");
+    expect(posts()).toEqual([{ action: "fiscal" }]);
+  });
+  it("uses the Olist key during review when the pasted number is incomplete, without sending it as a key", async () => {
+    await mount({ ...base, fiscal: { ...base.fiscal, canLookup: true } });
+    fireEvent.change(screen.getByLabelText("Chave da NF-e"), { target: { value: "000226" } });
+    next({ ...base, review, fiscal: { ...base.fiscal, invoiceKey: "3".repeat(44), canLookup: true } });
+    fireEvent.click(screen.getByRole("button", { name: "Revisar envio" }));
+    await screen.findByRole("dialog", { name: "Revisar envio" });
+    expect(posts()).toEqual([{ action: "review", productionReady: true }]);
+    expect(screen.getByLabelText("Chave da NF-e")).toHaveValue("3".repeat(44));
+  });
   it("keeps a direct print shortcut in the guided next-action area without requesting another print document", async () => {
     const target = document.createElement("div"); document.body.append(target);
     next({ ...base, shipping: { ...baseShipping, status: "label_ready", label_url: "https://label.test/saved" } });
@@ -112,7 +143,7 @@ describe("CommerceOrderShipping", () => {
   });
   it("does not expose a production override when the order's Olist production is pending", async () => {
     await mount({ ...base, shipping: null, readiness: { eligible: false, reason: "Conclua a produção no pedido." }, fiscal: { productionReady: false, productionManagedByOlist: true } });
-    fireEvent.click(screen.getByText("Documento fiscal e produção"));
+    openFiscal();
     expect(screen.queryByRole("checkbox", { name: /A produção está concluída/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Revisar envio" })).toBeDisabled();
     next(base); fireEvent.click(screen.getByRole("button", { name: "Atualizar envio" }));
@@ -183,7 +214,7 @@ describe("CommerceOrderShipping", () => {
   it("requires production confirmation and submits manual fiscal fields only on review and cart", async () => {
     await mount({ ...base, shipping: null, fiscal: { invoiceKey: null, senderStateRegister: null, productionReady: false } });
     expect(screen.getByRole("button", { name: "Revisar envio" })).toBeDisabled();
-    fireEvent.click(screen.getByText("Documento fiscal e produção"));
+    openFiscal();
     fireEvent.change(screen.getByLabelText("Chave da NF-e"), { target: { value: "1".repeat(44) } });
     fireEvent.change(screen.getByLabelText("Inscrição estadual do remetente"), { target: { value: "ISENTO" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "A produção está concluída e o pedido está pronto para embalar" }));
@@ -200,7 +231,7 @@ describe("CommerceOrderShipping", () => {
 
   it("validates a malformed invoice locally inside the modal", async () => {
     await mount();
-    fireEvent.click(screen.getByText("Documento fiscal e produção"));
+    openFiscal();
     fireEvent.change(screen.getByLabelText("Chave da NF-e"), { target: { value: "123" } });
     fireEvent.click(screen.getByRole("button", { name: "Revisar envio" }));
     expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("exatamente 44 dígitos");

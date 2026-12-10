@@ -19,7 +19,8 @@ export function buildCommerceShipmentPayload(order: CommerceOrder, tenant: Tenan
   const sender = { name: tenant.name, phone: digits(tenant.company_phone), postal_code: digits(tenant.postal_code), address: tenant.address_line, number: tenant.address_number, district: tenant.district, city: tenant.city, state_abbr: tenant.state?.toUpperCase(), country_id: "BR", complement: tenant.address_complement ?? undefined,
     ...documentFields(senderDocument), state_register: stateRegister };
   const recipient = { name: address.name, phone: digits(address.phone), postal_code: digits(address.postalCode), address: address.street, number: address.number, district: address.district, city: address.city, state_abbr: address.state, country_id: "BR", email: order.snapshot.customer.email,
-    complement: [address.complement, address.attention ? `A/C: ${address.attention}` : ""].filter(Boolean).join(" | ").slice(0, 120), ...documentFields(document) };
+    complement: [address.complement, address.attention ? `A/C: ${address.attention}` : ""].filter(Boolean).join(" | ").slice(0, 120), ...documentFields(document),
+    ...(document.length === 11 ? { state_register: "ISENTO" } : {}) };
   for (const [name, party] of [["remetente", sender], ["destinatário", recipient]] as const) {
     if (![party.name, party.phone, party.postal_code, party.address, party.number, party.district, party.city, party.state_abbr].every(value => typeof value === "string" && value.trim()) || !/^\d{10,15}$/.test(party.phone) || !/^[A-Z]{2}$/.test(party.state_abbr ?? ""))
       throw new CommerceError(`Complete nome, telefone com DDD e endereço do ${name} antes de gerar a etiqueta.`, 409);

@@ -129,6 +129,21 @@ describe.skipIf(!url)("commerce Olist durable workflow in isolated Postgres", ()
     expect(await getCommerceOlistJob(data.tenantId, data.orderId)).toMatchObject({ status: "blocked", error_code: "olist_email_update_required", attempt_stage: null, authorization_requested_at: null });
     return { ...data, api };
   }
+  it("caches the full NF-e key returned on authorization without issuing another invoice", async () => {
+    const { tenantId, orderId } = await fixture(), api = provider();
+    const fetcher = vi.mocked(fetch), delegate = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (...args) => {
+      const response = await delegate(...args);
+      if (new URL(String(args[0])).pathname.endsWith("/notas/33/emitir")) return Response.json({ ...await response.json(), chaveAcesso: "1".repeat(44) });
+      return response;
+    });
+    await processCommerceOlistOrder(tenantId, orderId);
+    await productionReady(tenantId, orderId);
+    await processCommerceOlistOrder(tenantId, orderId, 6);
+    expect(await getCommerceOlistJob(tenantId, orderId)).toMatchObject({ invoice_id: "33", invoice_status: 6, invoice_key: "1".repeat(44) });
+    expect(api.writes("/pedidos/22/gerar-nota-fiscal")).toHaveLength(1);
+    expect(api.writes("/notas/33/emitir")).toHaveLength(1);
+  });
   it("keeps the ERP recipients by explicit durable consent when updating the contact is rejected, without another PUT or invoice", async () => {
     const { tenantId, orderId, api } = await blockedEmailOrder({ rejectEmailUpdate: true, frozenInvoiceEmail: true });
     const before = (await (await emailAction(orderId, "email_review")).json()).emailReview;

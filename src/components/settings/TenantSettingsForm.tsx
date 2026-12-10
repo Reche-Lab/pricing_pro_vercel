@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImageUp, KeyRound, Save } from "lucide-react";
 import { PIX_KEY_TYPES, pixKeyTypeLabel } from "@/domain/payments/pix";
@@ -19,6 +19,7 @@ export function TenantSettingsForm({ tenant }: { tenant: TenantShippingProfile }
   const [city, setCity] = useState(tenant.city ?? "");
   const [state, setState] = useState(tenant.state ?? "");
   const [loading, setLoading] = useState(false);
+  const [stateRegister, setStateRegister] = useState(tenant.company_state_register ?? "");
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -36,6 +37,7 @@ export function TenantSettingsForm({ tenant }: { tenant: TenantShippingProfile }
         companyPhone: form.get("companyPhone"),
         companySite: form.get("companySite"),
         companyDocument: form.get("companyDocument"),
+        companyStateRegister: stateRegister,
         postalCode: form.get("postalCode"),
         addressLine: form.get("addressLine"),
         addressNumber: form.get("addressNumber"),
@@ -114,6 +116,11 @@ export function TenantSettingsForm({ tenant }: { tenant: TenantShippingProfile }
           <Input defaultValue={tenant.company_document} label="CPF/CNPJ" name="companyDocument" />
           <Input defaultValue={tenant.company_phone} label="Telefone" name="companyPhone" />
           <Input defaultValue={tenant.company_site} label="Site" name="companySite" type="url" />
+          <div className="min-w-0 md:col-span-2">
+            <Input label="Inscrição estadual do remetente" name="companyStateRegister" maxLength={30} value={stateRegister} onChange={value => setStateRegister(value.toUpperCase())} disabled={stateRegister === "ISENTO"}/>
+            <label className="mt-2 flex min-h-10 cursor-pointer items-center gap-2 text-sm text-zinc-300"><input type="checkbox" checked={stateRegister === "ISENTO"} onChange={event => setStateRegister(event.target.checked ? "ISENTO" : "")}/>Empresa isenta de inscrição estadual</label>
+            <p className="mt-1 text-xs leading-5 text-zinc-400">É a inscrição da sua empresa, não a do cliente. Será usada como padrão na etiqueta. Marque ISENTO somente se essa for a situação fiscal da empresa.</p>
+          </div>
         </section>
 
         <section className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-4">
@@ -226,6 +233,7 @@ function Input({
   type = "text",
   required = false,
   maxLength,
+  disabled,
   onBlur,
   onChange,
   value
@@ -236,6 +244,7 @@ function Input({
   type?: string;
   required?: boolean;
   maxLength?: number;
+  disabled?: boolean;
   onBlur?: () => void;
   onChange?: (value: string) => void;
   value?: string;
@@ -245,8 +254,9 @@ function Input({
       <span className="mb-1 block text-sm font-medium text-zinc-300">{label}</span>
       <input
         className="focus-ring w-full min-w-0 rounded-md border border-zinc-700 px-3 py-2"
-        defaultValue={defaultValue ?? ""}
+        defaultValue={value === undefined ? defaultValue ?? "" : undefined}
         maxLength={maxLength}
+        disabled={disabled}
         name={name}
         onBlur={onBlur}
         onChange={onChange ? (event) => onChange(event.target.value) : undefined}

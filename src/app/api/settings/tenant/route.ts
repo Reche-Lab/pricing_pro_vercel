@@ -7,6 +7,7 @@ import { isValidPixKey, normalizePixKey, PIX_KEY_TYPES, pixKeyTypeLabel } from "
 import { getTenantShippingProfile, updateTenantShippingProfile } from "@/repositories/tenant-settings";
 import { productionSettingsSchema } from "@/domain/shipping/production-lead-time";
 import { getSessionProfile } from "@/repositories/users";
+import { stateRegistrationSchema } from "@/domain/shipping/fiscal";
 
 const tenantSettingsSchema = z.object({
   productionSettings: productionSettingsSchema.optional(),
@@ -15,6 +16,7 @@ const tenantSettingsSchema = z.object({
   companyPhone: z.string().trim().optional().nullable(),
   companySite: z.string().trim().url().optional().or(z.literal("")).nullable(),
   companyDocument: z.string().trim().optional().nullable(),
+  companyStateRegister: stateRegistrationSchema.optional().nullable(),
   postalCode: z.string().trim().optional().nullable(),
   addressLine: z.string().trim().optional().nullable(),
   addressNumber: z.string().trim().optional().nullable(),

@@ -12,7 +12,7 @@ const { chromium } = require(process.env.COMMERCE_PLAYWRIGHT_PATH || "playwright
 const root = process.cwd();
 const output = "/tmp/commerce-shipping-browser";
 await mkdir(output, { recursive: true });
-const initial = () => ({ shipping: null, readiness: { eligible: true, reason: null }, contracted: { name: "Correios - SEDEX", priceCents: 1500 }, notifications: { pending: 0, failed: 0 }, fiscal: { invoiceKey: "1".repeat(44), senderStateRegister: "ISENTO", productionReady: true } });
+const initial = () => ({ shipping: null, readiness: { eligible: true, reason: null }, contracted: { name: "Correios - SEDEX", priceCents: 1500 }, notifications: { pending: 0, failed: 0 }, fiscal: { invoiceKey: "1".repeat(44), senderStateRegister: "110042490114", productionReady: true, canLookup: true } });
 let state = initial();
 let rejectReview = false;
 let actions = [];
@@ -21,9 +21,9 @@ const review = { serviceName: "Correios - SEDEX", contractedCents: 1500, current
   recipient: { name: "Cliente de demonstração", document: "52998224725", phone: "11999999999", postalCode: "01001000", address: "Praça da Sé", number: "100", complement: "A/C Recepção", district: "Sé", city: "São Paulo", state: "SP" }, volumes: [{ width: 15, height: 8, length: 20, weight: 0.5 }], warnings: [] };
 const tracking = { status: "posted", serviceName: "Correios - SEDEX", trackingCode: "AA123456789BR", trackingUrl: "https://www.melhorrastreio.com.br/rastreio/AA123456789BR", postedAt: "2026-11-23T12:00:00Z", deliveredAt: null, updatedAt: "2026-11-23T12:00:00Z", events: [{ status: "posted", occurredAt: "2026-11-23T12:00:00Z", description: "Pedido postado" }, { status: "label_ready", occurredAt: "2026-11-22T12:00:00Z", description: "Envio em preparação" }] };
 const bundle = await build({ stdin: { contents: `import React from 'react';import{createRoot}from'react-dom/client';import{CommerceOrderShipping}from'./src/components/commerce/CommerceOrderShipping';import{StoreOrderTracking}from'./src/components/commerce/StoreOrderTracking';
-const buyer=new URLSearchParams(location.search).has('buyer'),dark=!new URLSearchParams(location.search).has('light');
+const buyer=new URLSearchParams(location.search).has('buyer'),dark=!new URLSearchParams(location.search).has('light'),guided=new URLSearchParams(location.search).has('guided');
 document.body.style.background=dark?'#09090b':'#f7faf9';document.body.style.color=dark?'#f4f4f5':'#18181b';
-createRoot(document.getElementById('root')).render(<main data-theme={dark?'dark':'light'} style={{maxWidth:1000,margin:'auto',padding:20,'--line':dark?'#3f3f46':'#d7e3de','--ink':dark?'#f4f4f5':'#18181b','--muted':dark?'#a1a1aa':'#52525b','--surface':dark?'#18181b':'#fff','--soft':dark?'#202723':'#edf5f0','--highlight':dark?'#a3ebc9':'#17684b'}}><h1 style={{fontSize:22,marginBottom:20}}>{buyer?'Acompanhe seu pedido':'Expedição do pedido'}</h1>{buyer?<StoreOrderTracking shipping={${JSON.stringify(tracking)}}/>:<CommerceOrderShipping orderId="aaaaaaaa-0000-4000-8000-000000000001" canManage/>}</main>);`, resolveDir: root, loader: "tsx" }, bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", loader: { ".module.css": "local-css" }, alias: { "@": resolve(root, "src") }, define: { "process.env.NODE_ENV": '"production"' } });
+createRoot(document.getElementById('root')).render(<main data-theme={dark?'dark':'light'} style={{maxWidth:1000,margin:'auto',padding:20,'--line':dark?'#3f3f46':'#d7e3de','--ink':dark?'#f4f4f5':'#18181b','--muted':dark?'#a1a1aa':'#52525b','--surface':dark?'#18181b':'#fff','--soft':dark?'#202723':'#edf5f0','--highlight':dark?'#a3ebc9':'#17684b'}}><h1 style={{fontSize:22,marginBottom:20}}>{buyer?'Acompanhe seu pedido':'Expedição do pedido'}</h1>{buyer?<StoreOrderTracking shipping={${JSON.stringify(tracking)}}/>:<CommerceOrderShipping orderId="aaaaaaaa-0000-4000-8000-000000000001" canManage guided={guided}/>}</main>);`, resolveDir: root, loader: "tsx" }, bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", loader: { ".module.css": "local-css" }, alias: { "@": resolve(root, "src") }, define: { "process.env.NODE_ENV": '"production"' } });
 const assets = new Map(bundle.outputFiles.map(file => [`/${file.path.split("/").pop()}`, file.contents]));
 stop();
 const css = await postcss([tailwind({ content: [resolve(root, "src/components/commerce/CommerceOrderShipping.tsx")] })]).process("@tailwind base;@tailwind components;@tailwind utilities;", { from: undefined });
@@ -62,6 +62,19 @@ try {
     : new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   page.on("pageerror", error => errors.push(error.message));
   for (const width of [1440, 390, 320]) {
+    state = initial(); actions = []; await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${base}/?guided`);
+    const steps = page.getByRole("group", { name: "Etapas da etiqueta" });
+    await steps.getByRole("button", { name: "1. Revisar envio", exact: true }).waitFor();
+    assert(await steps.getByRole("button", { name: "1. Revisar envio", exact: true }).isEnabled());
+    assert(await steps.getByRole("button", { name: "2. Carrinho", exact: true }).isDisabled());
+    await page.getByText("Documento fiscal e produção", { exact: true }).click();
+    assert.equal(await page.getByLabel("Chave da NF-e", { exact: true }).inputValue(), "1".repeat(44));
+    assert.equal(await page.getByLabel("Inscrição estadual do remetente", { exact: true }).inputValue(), "110042490114");
+    await page.getByRole("button", { name: "Buscar chave da NF-e no Olist", exact: true }).waitFor();
+    assert.deepEqual(actions, [], "Autofilled fiscal fields must not create or purchase a label");
+    assert(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1));
+    await page.screenshot({ path: `${output}/admin-guided-fiscal-${width}.png`, fullPage: true });
     state = initial(); rejectReview = true; actions = []; await page.setViewportSize({ width, height: 900 });
     await page.goto(base); await page.getByRole("button", { name: "Revisar envio", exact: true }).click();
     const errorDialog = page.getByRole("dialog", { name: "Não foi possível concluir o envio", exact: true });

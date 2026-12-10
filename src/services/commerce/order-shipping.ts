@@ -17,6 +17,9 @@ import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
 import { getAdditionalDelivery } from "@/repositories/commerce-additional-delivery";
 import { effectiveDeliveryOrder } from "@/domain/commerce/additional-delivery";
 import { commerceOlistSettingsSchema, commerceOlistShippingBlock, type CommerceOlistJob } from "@/domain/commerce/olist";
+import { invoiceAccessKey, olistInvoiceFiscal } from "@/domain/shipping/fiscal";
+import { syncCommerceShippingInvoiceKey } from "./shipping-fiscal";
+import { isOlistReconnectRequired } from "@/lib/olist/oauth-errors";
 
 const preparesShipping = (action: string) => ["review", "cart", "checkout", "generate"].includes(action);
 async function olistShippingReadiness(tenantId: string, orderId: string, client: Pick<PoolClient, "query"> = getPool()) {
@@ -29,18 +32,31 @@ async function olistShippingReadiness(tenantId: string, orderId: string, client:
   return { managed: settings.enabled, reason };
 }
 
-export async function commerceOrderShippingState(tenantId: string, orderId: string) {
+export async function commerceOrderShippingState(tenantId: string, orderId: string, lookupInvoice = true) {
   const original = await authorizedCommerceOrder(tenantId, orderId, null), adjustment = await getAdditionalDelivery(tenantId, orderId);
   const order = effectiveDeliveryOrder(original, adjustment);
   const shipping = await getOrderShipment(tenantId, orderId);
   const olistJob = await getCommerceOlistJob(tenantId, orderId);
   const fiscalReadiness = await olistShippingReadiness(tenantId, orderId);
   const eligibility = shippingEligibility(order);
+  const sender = (await getPool().query<{ company_state_register: string | null }>("select company_state_register from tenants where id=$1", [tenantId])).rows[0];
+  const preparing = !shipping || canPrepareOrderShipment(shipping);
+  let key = preparing ? invoiceAccessKey(olistJob?.invoice_key) || invoiceAccessKey(shipping?.snapshot.invoiceKey) : invoiceAccessKey(shipping.snapshot.invoiceKey);
+  let fiscalLookupError: string | null = null;
+  if (lookupInvoice && !key && preparing && eligibility.eligible && !fiscalReadiness.reason && olistJob?.invoice_id && [6, 7].includes(olistJob.invoice_status ?? 0)) {
+    try { key = await syncCommerceShippingInvoiceKey(tenantId, orderId); }
+    catch (error) {
+      if (isOlistReconnectRequired(error)) throw error;
+      fiscalLookupError = error instanceof CommerceError ? error.message : "Não foi possível consultar a chave no Olist. Tente buscar os dados fiscais novamente.";
+      console.warn("Commerce shipping fiscal lookup deferred.", { tenantId, orderId, invoiceId: olistJob.invoice_id, message: fiscalLookupError });
+    }
+  }
   const notifications = (await getPool().query("select count(*) filter(where status in ('pending','sending'))::integer as pending,count(*) filter(where status='failed')::integer as failed from commerce_order_notifications where tenant_id=$1 and order_id=$2", [tenantId, orderId])).rows[0];
   return {
     contracted: order.snapshot.shippingOption ? { name: order.snapshot.shippingOption.name, priceCents: adjustment?.shipping_option.priceCents ?? order.shipping_cents } : null,
     readiness: adjustment?.payment_status === "pending" ? { eligible: false, reason: "Confirme o recebimento do frete adicional antes de preparar ou comprar a etiqueta." } : eligibility.eligible && fiscalReadiness.reason ? { eligible: false, reason: fiscalReadiness.reason } : eligibility, notifications,
-    fiscal: { invoiceKey: shipping?.snapshot.invoiceKey ?? null, senderStateRegister: shipping?.snapshot.senderStateRegister ?? null,
+    fiscal: { invoiceKey: key, senderStateRegister: preparing ? sender?.company_state_register || shipping?.snapshot.senderStateRegister || null : shipping.snapshot.senderStateRegister ?? null,
+      canLookup: Boolean(olistJob?.invoice_id), lookupError: fiscalLookupError,
       productionReady: fiscalReadiness.managed ? Boolean(olistJob?.production_completed_at) : Boolean(shipping?.production_ready_at || olistJob?.production_completed_at),
       productionSource: olistJob?.production_completed_at ? "olist" as const : !fiscalReadiness.managed && shipping?.production_ready_at ? "shipping" as const : null,
       productionManagedByOlist: fiscalReadiness.managed },
@@ -181,15 +197,16 @@ async function reviewShipping(order: CommerceOrder, shipment: OrderShipment, inp
   const tenant = (await getPool().query<TenantShippingProfile>("select * from tenants where id=$1 and status='active'", [tenantId])).rows[0];
   if (!tenant) throw new CommerceError("Remetente indisponível.", 409);
   let invoiceKey = input.invoiceKey || shipment.snapshot.invoiceKey || "";
-  let stateRegister = input.senderStateRegister || shipment.snapshot.senderStateRegister || "";
+  let stateRegister = input.senderStateRegister || tenant.company_state_register || shipment.snapshot.senderStateRegister || "";
   if (job?.invoice_id) {
     const invoice = await commerceOlistRequest(tenantId, `/notas/${job.invoice_id}`);
-    const data = invoice.nota && typeof invoice.nota === "object" ? invoice.nota as Record<string, unknown> : invoice;
+    const { data, key } = olistInvoiceFiscal(invoice);
+    if (data.id != null && String(data.id) !== job.invoice_id) throw new CommerceError("O Olist retornou uma nota diferente da vinculada ao pedido.", 409);
     if (![6, 7].includes(Number(data.situacao))) throw new CommerceError("A nota vinculada no Olist não está autorizada. Confira a situação fiscal antes de criar a etiqueta.", 409);
-    const key = String(data.chaveAcesso ?? data.chave ?? data.chaveNfe ?? "");
-    if (/^\d{44}$/.test(key)) {
+    if (key) {
       if (input.invoiceKey && input.invoiceKey !== key) throw new CommerceError("A chave informada difere da NF-e autorizada vinculada ao pedido Olist.", 409);
       invoiceKey = key;
+      await getPool().query("update commerce_olist_orders set invoice_key=$4 where tenant_id=$1 and order_id=$2 and invoice_id=$3", [tenantId, order.id, job.invoice_id, key]);
     }
     if (data.emitente && typeof data.emitente === "object") stateRegister ||= String((data.emitente as Record<string, unknown>).inscricaoEstadual ?? "");
   }

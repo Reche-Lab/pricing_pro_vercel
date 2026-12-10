@@ -9,6 +9,11 @@ import { CommerceError } from "@/domain/commerce/commerce";
 import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
 import { createHmac } from "node:crypto";
 import { OlistRequestError } from "@/services/olist/olist";
+import { syncCommerceShippingInvoiceKey } from "@/services/commerce/shipping-fiscal";
+import { authorizedCommerceOrder } from "@/services/commerce/order-artworks";
+import { scheduleCommerceOrderNotifications } from "@/services/commerce/order-notification-schedule";
+vi.mock("@/services/commerce/shipping-fiscal", () => ({ syncCommerceShippingInvoiceKey: vi.fn() }));
+vi.mock("@/services/commerce/order-artworks", () => ({ authorizedCommerceOrder: vi.fn() }));
 vi.mock("@/services/commerce/order-access", () => ({ requireCommerceOrderAccess: vi.fn() }));
 vi.mock("@/services/commerce/order-shipping", () => ({ commerceOrderShippingState: vi.fn(), performCommerceOrderShipping: vi.fn() }));
 vi.mock("@/services/commerce/shipping-webhook", async original => ({ ...await original<object>(), receiveShippingWebhook: vi.fn() }));
@@ -20,10 +25,29 @@ const request = (body: unknown, origin = "https://platform.example.test") => new
 beforeEach(() => {
   vi.resetAllMocks(); vi.stubEnv("COMMERCE_ENABLED", "true"); vi.stubEnv("APP_URL", "https://platform.example.test");
   vi.mocked(requireCommerceOrderAccess).mockResolvedValue({ session: { tenantId, userId: id } } as never);
-  vi.mocked(commerceOrderShippingState).mockResolvedValue({ shipping: null, readiness: { eligible: true, reason: null }, contracted: null, notifications: { pending: 0, failed: 0 }, fiscal: { invoiceKey: null, senderStateRegister: null, productionReady: false, productionSource: null, productionManagedByOlist: false } });
+  vi.mocked(commerceOrderShippingState).mockResolvedValue({ shipping: null, readiness: { eligible: true, reason: null }, contracted: null, notifications: { pending: 0, failed: 0 }, fiscal: { invoiceKey: null, senderStateRegister: null, productionReady: false, productionSource: null, productionManagedByOlist: false, canLookup: false, lookupError: null } });
   vi.mocked(performCommerceOrderShipping).mockResolvedValue({ review: undefined });
 });
 describe("commerce shipping API permissions", () => {
+  it("can consult the existing invoice without creating a shipment or scheduling emails", async () => {
+    vi.mocked(authorizedCommerceOrder).mockResolvedValue({ payment_status: "paid", payment_environment: "production", cancelled_at: null } as never);
+    expect((await POST(request({ action: "fiscal" }), context)).status).toBe(200);
+    expect(requireCommerceOrderAccess).toHaveBeenCalledWith("commerce:orders:manage");
+    expect(syncCommerceShippingInvoiceKey).toHaveBeenCalledWith(tenantId, id);
+    expect(performCommerceOrderShipping).not.toHaveBeenCalled();
+    expect(scheduleCommerceOrderNotifications).not.toHaveBeenCalled();
+  });
+  it("does not consult fiscal data for inactive or unpaid test orders", async () => {
+    vi.mocked(authorizedCommerceOrder).mockResolvedValue({ payment_status: "pending", payment_environment: "test" } as never);
+    expect((await POST(request({ action: "fiscal" }), context)).status).toBe(409);
+    expect(syncCommerceShippingInvoiceKey).not.toHaveBeenCalled();
+  });
+  it("requests Olist reconnection when automatic invoice lookup cannot authenticate", async () => {
+    vi.mocked(commerceOrderShippingState).mockRejectedValue(new OlistRequestError("Unauthenticated", 401, {}));
+    const response = await GET(new Request("https://platform.example.test"), context);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ provider: "olist", code: "olist_oauth_invalid", reconnectRequired: true });
+  });
   it("denies reads before touching another tenant's shipments", async () => {
     vi.mocked(requireCommerceOrderAccess).mockRejectedValue(new CommerceError("Entre na plataforma.", 401));
     expect((await GET(new Request("https://platform.example.test"), context)).status).toBe(401);

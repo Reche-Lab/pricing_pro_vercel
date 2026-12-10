@@ -10,6 +10,7 @@ import { getOrderShipment, buyerShippingForOrders } from "@/repositories/commerc
 import { testCommerceBilling } from "../fixtures/commerce-checkout";
 import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
 import { commerceOlistRequest } from "@/services/commerce/olist-client";
+import { getTenantShippingProfile, updateTenantShippingProfile } from "@/repositories/tenant-settings";
 vi.mock("@/services/commerce/olist-client", () => ({ commerceOlistRequest: vi.fn() }));
 
 vi.mock("@/services/commerce/shipping-client", async original => ({ ...await original<typeof import("@/services/commerce/shipping-client")>(), commerceShippingRequest: vi.fn() }));
@@ -70,6 +71,44 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     return { orders, calls: () => vi.mocked(commerceShippingRequest).mock.calls };
   }
   const fiscal = { invoiceKey: "1".repeat(44), senderStateRegister: "ISENTO", productionReady: true };
+  it("autofills and caches the linked authorized invoice and sender default, then keeps the cart fiscal snapshot frozen", async () => {
+    const f = await fixture(), api = provider();
+    await getPool().query("update tenants set company_state_register='110042490114' where id=$1", [f.tenantId]);
+    await getPool().query("insert into commerce_olist_orders(tenant_id,order_id,invoice_id,invoice_status,production_completed_at) values($1,$2,'33',6,now())", [f.tenantId, f.orderId]);
+    vi.mocked(commerceOlistRequest).mockResolvedValue({ id: 33, situacao: 6, chaveAcesso: fiscal.invoiceKey });
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).fiscal).toMatchObject({ invoiceKey: fiscal.invoiceKey, senderStateRegister: "110042490114", canLookup: true, lookupError: null });
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).fiscal.invoiceKey).toBe(fiscal.invoiceKey);
+    expect(commerceOlistRequest).toHaveBeenCalledTimes(1);
+    expect(commerceShippingRequest).not.toHaveBeenCalled();
+    expect(await getOrderShipment(f.tenantId, f.orderId)).toBeNull();
+    await run(f, "review");
+    await run(f, "cart", { expectedCostCents: 1500 });
+    expect(api.calls().find(call => call[1] === "/me/cart")?.[3]).toMatchObject({ from: { state_register: "110042490114" }, to: { state_register: "ISENTO", document: testCommerceBilling.document }, options: { invoice: { key: fiscal.invoiceKey } } });
+    await getPool().query("update tenants set company_state_register='ISENTO' where id=$1", [f.tenantId]);
+    expect((await commerceOrderShippingState(f.tenantId, f.orderId)).fiscal.senderStateRegister).toBe("110042490114");
+    expect(api.calls().filter(call => call[1] === "/me/shipment/checkout")).toHaveLength(0);
+  });
+  it("keeps incomplete Olist keys out of the cache and allows manual correction without inventing sender exemption", async () => {
+    const f = await fixture();
+    await getPool().query("insert into commerce_olist_orders(tenant_id,order_id,invoice_id,invoice_status,production_completed_at) values($1,$2,'33',6,now())", [f.tenantId, f.orderId]);
+    vi.mocked(commerceOlistRequest).mockResolvedValue({ id: 33, situacao: 6, chaveAcesso: "000226", numero: fiscal.invoiceKey });
+    const state = await commerceOrderShippingState(f.tenantId, f.orderId);
+    expect(state.fiscal).toMatchObject({ invoiceKey: null, senderStateRegister: null, canLookup: true, lookupError: expect.stringContaining("44 dígitos") });
+    expect((await getPool().query("select invoice_key from commerce_olist_orders where tenant_id=$1 and order_id=$2", [f.tenantId, f.orderId])).rows[0].invoice_key).toBeNull();
+    expect(commerceShippingRequest).not.toHaveBeenCalled();
+  });
+  it("stores the sender registration per tenant, preserves it when omitted, and allows explicitly clearing it", async () => {
+    const f = await fixture(), other = await fixture();
+    await updateTenantShippingProfile(actor, f.tenantId, { companyStateRegister: "110042490114" });
+    expect((await getTenantShippingProfile(actor, f.tenantId))?.company_state_register).toBe("110042490114");
+    expect((await getTenantShippingProfile(actor, other.tenantId))?.company_state_register).toBeNull();
+    await updateTenantShippingProfile(actor, f.tenantId, { name: "Updated name" });
+    expect((await getTenantShippingProfile(actor, f.tenantId))?.company_state_register).toBe("110042490114");
+    await updateTenantShippingProfile(actor, f.tenantId, { companyStateRegister: "ISENTO" });
+    expect((await getTenantShippingProfile(actor, f.tenantId))?.company_state_register).toBe("ISENTO");
+    await updateTenantShippingProfile(actor, f.tenantId, { companyStateRegister: "" });
+    expect((await getTenantShippingProfile(actor, f.tenantId))?.company_state_register).toBeNull();
+  });
   it("refreshes before creating a cart as a successful local check and preserves the review step", async () => {
     const f = await fixture(); provider();
     const result = await performCommerceOrderShipping(f.tenantId, f.orderId, actor, { action: "refresh" });

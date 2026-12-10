@@ -45,7 +45,7 @@ export type ShippingReview = {
   warnings: string[];
 };
 export const orderShippingActionSchema = z.object({
-  action: z.enum(["review", "cart", "checkout", "generate", "print", "refresh", "retry_notifications"]),
+  action: z.enum(["review", "cart", "checkout", "generate", "print", "refresh", "fiscal", "retry_notifications"]),
   invoiceKey: z.string().trim().regex(/^\d{44}$/, "Informe os 44 dígitos da chave da nota fiscal.").optional(),
   senderStateRegister: z.string().trim().min(2).max(30).optional(),
   productionReady: z.boolean().optional(), acceptCostChange: z.boolean().optional(),
