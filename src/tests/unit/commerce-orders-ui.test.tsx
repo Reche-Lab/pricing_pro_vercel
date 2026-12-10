@@ -154,6 +154,28 @@ describe("staff purchase and production UX", () => {
     expect(within(nav).getByRole("link", { name: "Concluídos: 7 pedidos" })).not.toHaveAttribute("data-attention");
     expect(within(nav).getByRole("link", { name: "Testes: 1 pedido" })).toHaveAttribute("href", "/commerce/orders?filter=test&page=1");
   });
+  it("keeps the exact count accessible while capping floating badge text, without changing the filter label", () => {
+    render(<CommerceOrdersWorkspace data={{ ...workspace, summary: { ...workspace.summary, total: 1234, unread: 104 } }} filter="all"/>);
+    const nav = screen.getByRole("navigation", { name: "Filtrar pedidos" });
+    const all = within(nav).getByRole("link", { name: "Todos: 1234 pedidos" });
+    expect(all.querySelector('[data-filter-count]')).toHaveTextContent("99+");
+    expect(all).toHaveAttribute("title", "Todos: 1234 pedidos");
+    expect(within(all).getByText("Todos")).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Pagamento pendente: 0 pedidos" }).querySelector('[data-filter-count]')).toHaveAttribute("data-empty", "true");
+  });
+  it("groups each order by customer and exposes artwork progress without adding production actions", () => {
+    const view = render(<CommerceOrdersWorkspace data={workspace} filter="ready"/>);
+    const card = screen.getByRole("article", { name: "Cliente teste" });
+    const progress = within(card).getByRole("progressbar", { name: "Artes aprovadas do pedido #11111111" });
+    expect(progress).toHaveAttribute("aria-valuenow", "2");
+    expect(progress).toHaveAttribute("aria-valuemax", "2");
+    expect(within(card).getByRole("heading", { name: "Cliente teste" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Abrir pedido" })).toHaveAttribute("href", `/commerce/orders/${order.id}`);
+    expect(screen.queryByRole("button", { name: "Iniciar produção" })).not.toBeInTheDocument();
+    view.rerender(<CommerceOrdersWorkspace data={{ ...workspace, orders: [{ ...order, required_artworks: 0, approved_artworks: 0, prepared_artworks: 0 }] }} filter="ready"/>);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Limpar filtro" })).toHaveAttribute("href", "/commerce/orders?filter=all&page=1");
+  });
   it("opens the overdue approval contact details without navigating away, with safe phone, WhatsApp and email links", () => {
     const waiting = { ...order, approved_artworks: 1, approval_overdue: true, approval_waiting_since: "2026-12-06T10:00:00Z", customer_phone: "(11) 99999-0000", customer_email: "buyer@example.test" };
     render(<CommerceOrdersWorkspace data={{ ...workspace, orders: [waiting], summary: { ...workspace.summary, approval: 1, ready: 0, approvalOverdue: 1 } }} filter="approval"/>);

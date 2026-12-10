@@ -17,7 +17,7 @@ const data = { orders: [order, { ...order, id: "22222222-2222-4222-8222-22222222
   summary: { total: 25, unread: 4, payment: 2, preparation: 3, approval: 5, ready: 5, production: 2, shipped: 3, completed: 5, test: 1, cancelled: 2, approvalOverdue: 2 } };
 const bundle = await build({ stdin: { resolveDir: root, loader: "tsx", contents: `
   import React from 'react';import{createRoot}from'react-dom/client';import{CommerceOrdersWorkspace}from'./src/components/commerce/CommerceOrdersWorkspace';
-  createRoot(document.getElementById('root')).render(<main><header><small>LOJA ONLINE</small><h1>Pedidos da loja</h1><p>Compras, aprovação das artes e produção.</p></header><CommerceOrdersWorkspace data={${JSON.stringify(data)}} filter="approval"/></main>);
+  createRoot(document.getElementById('root')).render(<main><header><small>LOJA ONLINE</small><h1>Pedidos da loja</h1><p>Compras, aprovação das artes e produção.</p></header><CommerceOrdersWorkspace data={${JSON.stringify(data)}} filter="all"/></main>);
 ` }, bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", alias: { "@": resolve(root, "src") }, loader: { ".module.css": "local-css" }, define: { "process.env.NODE_ENV": '"production"' },
   plugins: [{ name: "isolated-next", setup(builder) {
     builder.onResolve({ filter: /^next\/(link|navigation)$/ }, args => ({ path: args.path, namespace: "fixture" }));
@@ -53,6 +53,35 @@ try {
     assert.equal(await nav.getByRole("link").count(), 11);
     assert.equal(await nav.getByRole("link", { name: "Não vistos: 4 pedidos" }).getAttribute("data-attention"), "action");
     assert.equal(await nav.getByRole("link", { name: "Concluídos: 5 pedidos" }).getAttribute("data-attention"), null);
+    const filterGeometry = await nav.getByRole("link").evaluateAll(links => links.map(link => {
+      const badge = link.querySelector('[data-filter-count]');
+      const before = link.getBoundingClientRect();
+      const badgeBox = badge.getBoundingClientRect(), badgeStyle = getComputedStyle(badge);
+      badge.style.display = "none";
+      const withoutBadge = link.getBoundingClientRect();
+      badge.style.display = "";
+      return { label: link.getAttribute('aria-label'), position: badgeStyle.position, radius: badgeStyle.borderRadius,
+        circle: Math.abs(badgeBox.width - badgeBox.height) < 1, floatsAbove: badgeBox.y < before.y,
+        overlapsNeighbor: links.some(other => { if (other === link) return false; const box = other.getBoundingClientRect(); return badgeBox.left < box.right && badgeBox.right > box.left && badgeBox.top < box.bottom && badgeBox.bottom > box.top; }),
+        fixedButton: Math.abs(before.width - withoutBadge.width) < 1 && Math.abs(before.height - withoutBadge.height) < 1 };
+    }));
+    for (const item of filterGeometry) {
+      assert.equal(item.position, "absolute", `${item.label} counter must float outside layout`);
+      assert.equal(item.radius, "50%");
+      assert(item.circle && item.floatsAbove && item.fixedButton, `Filter badge changes geometry: ${JSON.stringify(item)}`);
+      assert.equal(item.overlapsNeighbor, false, `${item.label} counter overlaps another filter`);
+    }
+    const cards = page.getByRole("article");
+    assert.equal(await cards.count(), 2);
+    const cardGeometry = await cards.evaluateAll(elements => elements.map(element => ({ rect: element.getBoundingClientRect().toJSON(), background: getComputedStyle(element).backgroundColor, radius: getComputedStyle(element).borderRadius })));
+    assert(cardGeometry[1].rect.y >= cardGeometry[0].rect.bottom + 12, "Order cards need visible separation");
+    for (const card of cardGeometry) { assert.equal(card.radius, "8px"); assert.notEqual(card.background, "rgba(0, 0, 0, 0)"); }
+    await cards.first().hover();
+    assert.notEqual(await cards.first().evaluate(element => getComputedStyle(element).backgroundColor), cardGeometry[0].background, "Hover should visibly distinguish the order card");
+    await page.mouse.move(0, 0);
+    const progress = cards.first().getByRole("progressbar");
+    assert.equal(await progress.getAttribute("aria-valuenow"), "1");
+    assert.equal(await progress.getAttribute("aria-valuemax"), "2");
     assert(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), `Workspace overflow at ${width}px`);
     await page.screenshot({ path: `${output}/workspace-${width}.png`, fullPage: true });
     await page.getByRole("button", { name: `Contatar cliente do pedido #${id.slice(0, 8)}` }).click();
@@ -69,7 +98,7 @@ try {
     assert.equal(await page.evaluate(() => document.body.style.overflow), "");
   }
   assert.deepEqual(errors, []);
-  console.log("Order filters, counters, actionable queues, overdue approval contact, Escape dismissal and responsive layouts passed at 1440/390/320px. External requests blocked.");
+  console.log("Floating circular counters preserve filter button dimensions; separated order cards, artwork progress, overdue contact and responsive layouts passed at 1440/390/320px. External requests blocked.");
 } finally {
   if (browser) await browser.close();
   if (server.listening) await new Promise(done => server.close(done));
