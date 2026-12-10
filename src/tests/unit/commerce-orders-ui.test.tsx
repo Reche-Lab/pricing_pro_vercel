@@ -1,11 +1,12 @@
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommerceOrderProduction } from "@/components/commerce/CommerceOrderProduction";
 import { CommerceOrderAlerts, CommerceOrderSeen } from "@/components/commerce/CommerceOrderAlerts";
 import { CommerceOrdersWorkspace } from "@/components/commerce/CommerceOrdersWorkspace";
 import { storeRequest } from "@/components/commerce/store-http";
 import type { OrderWorkspaceItem } from "@/domain/commerce/order-workflow";
+import { COMMERCE_ORDER_SUMMARY_EVENT } from "@/components/commerce/order-workspace-events";
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("next/link", () => ({ default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a> }));
@@ -153,6 +154,80 @@ describe("staff purchase and production UX", () => {
     expect(within(nav).getByRole("link", { name: "Aguardando aprovação: 6 pedidos" })).toHaveAttribute("data-attention", "overdue");
     expect(within(nav).getByRole("link", { name: "Concluídos: 7 pedidos" })).not.toHaveAttribute("data-attention");
     expect(within(nav).getByRole("link", { name: "Testes: 1 pedido" })).toHaveAttribute("href", "/commerce/orders?filter=test&page=1");
+  });
+  it("pulses actionable filters once, then restarts only the increasing queue without replacing its focused link", () => {
+    const view = render(<CommerceOrdersWorkspace data={workspace} filter="all"/>);
+    const nav = screen.getByRole("navigation", { name: "Filtrar pedidos" });
+    const unread = within(nav).getByRole("link", { name: "Não vistos: 1 pedido" });
+    const badge = () => unread.querySelector('[data-filter-count]')!;
+    expect(badge()).toHaveAttribute("data-pulse", "1");
+    expect(within(nav).getByRole("link", { name: "Todos: 1 pedido" }).querySelector('[data-filter-count]')).not.toHaveAttribute("data-pulse");
+    expect(within(nav).getByRole("link", { name: "Preparar artes: 0 pedidos" }).querySelector('[data-filter-count]')).not.toHaveAttribute("data-pulse");
+    fireEvent.animationEnd(badge());
+    expect(badge()).not.toHaveAttribute("data-pulse");
+    expect(unread.querySelector('[data-attention-ring]')).toBeNull();
+    view.rerender(<CommerceOrdersWorkspace data={{ ...workspace }} filter="ready"/>);
+    expect(badge()).not.toHaveAttribute("data-pulse");
+    unread.focus();
+    view.rerender(<CommerceOrdersWorkspace data={{ ...workspace, summary: { ...workspace.summary, unread: 2 } }} filter="ready"/>);
+    expect(within(nav).getByRole("link", { name: "Não vistos: 2 pedidos" })).toBe(unread);
+    expect(unread).toHaveFocus();
+    expect(badge()).toHaveAttribute("data-pulse", "2");
+    fireEvent.animationEnd(badge());
+    view.rerender(<CommerceOrdersWorkspace data={workspace} filter="all"/>);
+    expect(badge()).not.toHaveAttribute("data-pulse");
+    view.rerender(<CommerceOrdersWorkspace data={{ ...workspace, summary: { ...workspace.summary, unread: 0 } }} filter="all"/>);
+    expect(badge()).not.toHaveAttribute("data-pulse");
+    expect(unread).not.toHaveAttribute("data-attention");
+  });
+  it("replays approval attention for newly overdue orders, not for fresh approvals", () => {
+    const summary = { ...workspace.summary, approval: 3, approvalOverdue: 0 };
+    const view = render(<CommerceOrdersWorkspace data={{ ...workspace, summary }} filter="approval"/>);
+    const filter = screen.getByRole("navigation", { name: "Filtrar pedidos" }).querySelector('a[href*="filter=approval"]')!;
+    const badge = () => filter.querySelector('[data-filter-count]')!;
+    expect(badge()).not.toHaveAttribute("data-pulse");
+    view.rerender(<CommerceOrdersWorkspace data={{ ...workspace, summary: { ...summary, approvalOverdue: 1 } }} filter="approval"/>);
+    expect(badge()).toHaveAttribute("data-pulse", "2");
+    expect(filter).toHaveAttribute("data-tone", "amber");
+    fireEvent.animationEnd(badge());
+    view.rerender(<CommerceOrdersWorkspace data={{ ...workspace, summary: { ...summary, approvalOverdue: 2 } }} filter="approval"/>);
+    expect(badge()).toHaveAttribute("data-pulse", "3");
+  });
+  it("refreshes from changed alert summaries without polling again or reacting twice to the same snapshot", () => {
+    const listener = vi.spyOn(window, "removeEventListener");
+    const view = render(<CommerceOrdersWorkspace data={workspace} filter="all"/>);
+    const publish = (detail: unknown) => act(() => { window.dispatchEvent(new CustomEvent(COMMERCE_ORDER_SUMMARY_EVENT, { detail })); });
+    publish(workspace.summary); publish(null); publish({ unread: 4 });
+    expect(refresh).not.toHaveBeenCalled();
+    const updated = { ...workspace.summary, total: 2, unread: 2 };
+    publish(updated); publish({ ...updated });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
+    view.rerender(<CommerceOrdersWorkspace data={{ ...workspace, summary: updated }} filter="all"/>);
+    publish(updated);
+    expect(refresh).toHaveBeenCalledOnce();
+    view.unmount();
+    expect(listener).toHaveBeenCalledWith(COMMERCE_ORDER_SUMMARY_EVENT, expect.any(Function));
+    publish({ ...updated, unread: 3 });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+  it("shares only changed counters from the existing alert query, without including buyer details", async () => {
+    const summaries: unknown[] = [];
+    const receive = (event: Event) => summaries.push((event as CustomEvent).detail);
+    window.addEventListener(COMMERCE_ORDER_SUMMARY_EVENT, receive);
+    try {
+      render(<CommerceOrderAlerts/>);
+      await screen.findByRole("button", { name: "Alertas da loja: 1 atualização não vista" });
+      expect(summaries).toEqual([workspace.summary]);
+      await act(async () => { window.dispatchEvent(new Event("commerce:orders-updated")); });
+      expect(summaries).toHaveLength(1);
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ...workspace, summary: { ...workspace.summary, unread: 2 } }));
+      await act(async () => { window.dispatchEvent(new Event("commerce:orders-updated")); });
+      await screen.findByRole("button", { name: "Alertas da loja: 2 atualizações não vistas" });
+      expect(summaries).toHaveLength(2);
+      expect(summaries[1]).toEqual({ ...workspace.summary, unread: 2 });
+      expect(JSON.stringify(summaries)).not.toContain("Cliente teste");
+    } finally { window.removeEventListener(COMMERCE_ORDER_SUMMARY_EVENT, receive); }
   });
   it("keeps the exact count accessible while capping floating badge text, without changing the filter label", () => {
     render(<CommerceOrdersWorkspace data={{ ...workspace, summary: { ...workspace.summary, total: 1234, unread: 104 } }} filter="all"/>);

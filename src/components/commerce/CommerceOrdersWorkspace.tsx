@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useTransition } from "react";
+import React, { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, BellDot, CalendarDays, CheckCircle2, Clock3, Eye, Layers3, PackageCheck, Paintbrush, Phone, RefreshCw, ShoppingBag, SlidersHorizontal, Truck, X } from "lucide-react";
@@ -8,6 +8,7 @@ import { DeleteCommerceOrderButton } from "./DeleteCommerceOrderButton";
 import { CommerceOrderApprovalContact } from "./CommerceOrderApprovalContact";
 import { storeMoney } from "./store-http";
 import s from "./orders-workspace.module.css";
+import { COMMERCE_ORDER_SUMMARY_EVENT, orderSummaryKey } from "./order-workspace-events";
 
 const filters: [OrderFilter, string][] = [["all", "Todos"], ["unread", "Não vistos"], ["payment", "Pagamento pendente"], ["preparation", "Preparar artes"], ["approval", "Aguardando aprovação"], ["ready", "Prontos para produção"], ["production", "Em produção"], ["shipped", "Enviados"], ["completed", "Concluídos"], ["test", "Testes"], ["cancelled", "Encerrados pelo cliente"]];
 
@@ -16,6 +17,19 @@ export function CommerceOrdersWorkspace({ data, filter, canDelete = false }: { d
   const [notice, setNotice] = useState("");
   const [contactOrder, setContactOrder] = useState<OrderWorkspaceItem | null>(null);
   const [refreshing, startRefresh] = useTransition();
+  const summaryKey = orderSummaryKey(data.summary);
+  const displayedSummary = useRef(summaryKey), lastSummaryEvent = useRef(summaryKey);
+  useEffect(() => { displayedSummary.current = summaryKey; }, [summaryKey]);
+  useEffect(() => {
+    function summaryUpdated(event: Event) {
+      const key = orderSummaryKey((event as CustomEvent<unknown>).detail);
+      if (!key || key === lastSummaryEvent.current) return;
+      lastSummaryEvent.current = key;
+      if (key !== displayedSummary.current) startRefresh(() => router.refresh());
+    }
+    window.addEventListener(COMMERCE_ORDER_SUMMARY_EVENT, summaryUpdated);
+    return () => window.removeEventListener(COMMERCE_ORDER_SUMMARY_EVENT, summaryUpdated);
+  }, [router]);
   const href = (next: OrderFilter, page = 1) => `/commerce/orders?filter=${next}&page=${page}`;
   const currentLabel = filter === "all" ? "Todos os pedidos" : filters.find(([value]) => value === filter)?.[1];
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
@@ -33,17 +47,7 @@ export function CommerceOrdersWorkspace({ data, filter, canDelete = false }: { d
     </div>
     <section className={s.filterSection} aria-label="Etapas dos pedidos">
       <div className={s.filterHeading}><SlidersHorizontal size={14}/><span>Filtrar por etapa</span></div>
-      <nav aria-label="Filtrar pedidos" className={s.filters}>{filters.map(([value, label]) => {
-        const count = value === "all" ? data.summary.total : data.summary[value];
-        const attention = count > 0 && ["unread", "preparation", "ready"].includes(value);
-        const overdue = value === "approval" && data.summary.approvalOverdue > 0;
-        const tone = overdue ? "amber" : attention ? value === "preparation" ? "cyan" : "mint" : "neutral";
-        return <Link key={value} href={href(value)} aria-label={`${label}: ${count} ${count === 1 ? "pedido" : "pedidos"}`} aria-current={filter === value ? "page" : undefined}
-          title={overdue ? `${count} pedidos · ${data.summary.approvalOverdue} aguardando há mais de 2 dias. Confira os contatos dos clientes.` : `${label}: ${count} ${count === 1 ? "pedido" : "pedidos"}`}
-          data-attention={overdue ? "overdue" : attention ? "action" : undefined} data-tone={tone} className={s.filter}>
-          <span>{label}</span><span aria-hidden="true" data-filter-count className={s.filterCount} data-empty={count === 0 || undefined}>{count > 99 ? "99+" : count}</span>
-        </Link>;
-      })}</nav>
+      <nav aria-label="Filtrar pedidos" className={s.filters}>{filters.map(([value, label]) => <OrderFilterLink key={value} value={value} label={label} count={value === "all" ? data.summary.total : data.summary[value]} overdueCount={value === "approval" ? data.summary.approvalOverdue : 0} href={href(value)} active={filter === value}/>)}</nav>
     </section>
     <div className={s.listHeading}><div><h2>{currentLabel}</h2><span>{data.total} {data.total === 1 ? "pedido" : "pedidos"}</span></div>{filter !== "all" ? <Link href={href("all")} className={s.clearFilter} title="Ver todos os pedidos" aria-label="Limpar filtro"><X size={14}/></Link> : null}</div>
     <div className={s.orderList}>{data.orders.map(order => {
@@ -77,6 +81,28 @@ export function CommerceOrdersWorkspace({ data, filter, canDelete = false }: { d
     <div className={s.pagination}><span>{data.total} resultados · Página {data.page} de {pages}</span><div>{data.page > 1 ? <Link aria-label="Página anterior" title="Página anterior" className={s.pageButton} href={href(filter, data.page - 1)}><ArrowLeft size={16}/></Link> : null}{data.page * data.pageSize < data.total ? <Link aria-label="Próxima página" title="Próxima página" className={s.pageButton} href={href(filter, data.page + 1)}><ArrowRight size={16}/></Link> : null}</div></div>
     {contactOrder ? <CommerceOrderApprovalContact key={contactOrder.id} order={contactOrder} onClose={() => setContactOrder(null)}/> : null}
   </div>;
+}
+
+function OrderFilterLink({ value, label, count, overdueCount, href, active }: { value: OrderFilter; label: string; count: number; overdueCount: number; href: string; active: boolean }) {
+  const attention = count > 0 && ["unread", "preparation", "ready"].includes(value);
+  const overdue = count > 0 && overdueCount > 0;
+  const priorityCount = attention ? count : overdue ? overdueCount : 0;
+  const previousCount = useRef(priorityCount), sequence = useRef(1);
+  const [pulse, setPulse] = useState(priorityCount > 0 ? 1 : 0);
+  useEffect(() => {
+    if (priorityCount > previousCount.current) setPulse(++sequence.current);
+    else if (!priorityCount) setPulse(0);
+    previousCount.current = priorityCount;
+  }, [priorityCount]);
+  const animate = priorityCount > 0 && pulse > 0;
+  const tone = overdue ? "amber" : attention ? value === "preparation" ? "cyan" : "mint" : "neutral";
+  return <Link href={href} aria-label={`${label}: ${count} ${count === 1 ? "pedido" : "pedidos"}`} aria-current={active ? "page" : undefined}
+    title={overdue ? `${count} pedidos · ${overdueCount} aguardando há mais de 2 dias. Confira os contatos dos clientes.` : `${label}: ${count} ${count === 1 ? "pedido" : "pedidos"}`}
+    data-attention={overdue ? "overdue" : attention ? "action" : undefined} data-tone={tone} className={s.filter}>
+    {animate ? <span key={`ring-${pulse}`} aria-hidden="true" data-attention-ring className={s.attentionRing}/> : null}
+    <span>{label}</span><span key={`count-${pulse}`} aria-hidden="true" data-filter-count data-pulse={animate ? pulse : undefined} className={`${s.filterCount}${animate ? ` ${s.attentionCount}` : ""}`} data-empty={count === 0 || undefined}
+      onAnimationEnd={event => { if (event.target === event.currentTarget) setPulse(current => current === pulse ? 0 : current); }}>{count > 99 ? "99+" : count}</span>
+  </Link>;
 }
 
 function Summary({ href, icon, count, label, tone, overdue = 0 }: { href: string; icon: React.ReactNode; count: number; label: string; tone: string; overdue?: number }) {

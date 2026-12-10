@@ -35,6 +35,10 @@
 .filterCount { position:absolute;top:-11px;right:-9px;z-index:1;display:grid;place-items:center;width:26px;height:26px;border:2px solid #09090b;border-radius:50%;background:#444b59;color:#f2f4f8;box-shadow:0 2px 5px #0006;font-size:10px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;pointer-events:none; }
 .filter[data-attention] .filterCount { background:var(--accent);color:#12191d; }
 .filterCount[data-empty="true"] { background:#292e38;color:#8993a1;box-shadow:none; }
+.attentionRing { position:absolute;inset:-2px;border:1px solid var(--accent);border-radius:10px;box-shadow:0 0 0 2px #ffffff08;opacity:0;pointer-events:none;animation:filter-ring-pulse 1.5s ease-in-out 3; }
+.attentionCount { animation:filter-count-pulse 1.5s ease-in-out 3; }
+@keyframes filter-ring-pulse { 0%,100% { opacity:0; } 50% { opacity:.8; } }
+@keyframes filter-count-pulse { 0%,100% { transform:scale(1); } 50% { transform:scale(1.1); } }
 .listHeading { display:flex;justify-content:space-between;align-items:center;gap:12px;margin:4px 0 16px; }
 .listHeading > div { display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-width:0; }
 .listHeading h2 { font-size:15px;font-weight:600;color:#e2e6ec; }

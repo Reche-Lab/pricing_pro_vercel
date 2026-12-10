@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Bell, CheckCheck, CircleAlert, RefreshCw, ShoppingBag } from "lucide-react";
 import type { OrderWorkspace } from "@/domain/commerce/order-workflow";
 import { orderProductionState } from "@/domain/commerce/order-workflow";
+import { COMMERCE_ORDER_SUMMARY_EVENT, orderSummaryKey } from "./order-workspace-events";
 
 export function CommerceOrderAlerts() {
   const [enabled, setEnabled] = useState(false), [open, setOpen] = useState(false);
@@ -18,7 +19,7 @@ export function CommerceOrderAlerts() {
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    let loading = false;
+    let loading = false, previousSummary: string | null = null;
     async function refresh() {
       if (document.hidden || loading) return;
       loading = true;
@@ -26,7 +27,14 @@ export function CommerceOrderAlerts() {
         const response = await fetch("/api/commerce/admin/orders?summary=1&filter=unread", { cache: "no-store", signal: controller.signal });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error ?? "Não foi possível consultar os pedidos.");
-        if (!controller.signal.aborted) { setData(result); setError(""); }
+        if (!controller.signal.aborted) {
+          setData(result); setError("");
+          const key = orderSummaryKey(result.summary);
+          if (key && key !== previousSummary) {
+            previousSummary = key;
+            window.dispatchEvent(new CustomEvent(COMMERCE_ORDER_SUMMARY_EVENT, { detail: result.summary }));
+          }
+        }
       } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Avisos indisponíveis."); }
       finally { loading = false; }
     }

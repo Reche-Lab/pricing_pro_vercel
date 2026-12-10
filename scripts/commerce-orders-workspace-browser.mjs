@@ -17,13 +17,18 @@ const data = { orders: [order, { ...order, id: "22222222-2222-4222-8222-22222222
   summary: { total: 25, unread: 4, payment: 2, preparation: 3, approval: 5, ready: 5, production: 2, shipped: 3, completed: 5, test: 1, cancelled: 2, approvalOverdue: 2 } };
 const bundle = await build({ stdin: { resolveDir: root, loader: "tsx", contents: `
   import React from 'react';import{createRoot}from'react-dom/client';import{CommerceOrdersWorkspace}from'./src/components/commerce/CommerceOrdersWorkspace';
-  createRoot(document.getElementById('root')).render(<main><header><small>LOJA ONLINE</small><h1>Pedidos da loja</h1><p>Compras, aprovação das artes e produção.</p></header><CommerceOrdersWorkspace data={${JSON.stringify(data)}} filter="all"/></main>);
+  import{COMMERCE_ORDER_SUMMARY_EVENT}from'./src/components/commerce/order-workspace-events';
+  const root=createRoot(document.getElementById('root'));let workspace=${JSON.stringify(data)};
+  const show=()=>root.render(<main><header><small>LOJA ONLINE</small><h1>Pedidos da loja</h1><p>Compras, aprovação das artes e produção.</p></header><CommerceOrdersWorkspace data={workspace} filter="all"/></main>);
+  window.__workspaceRefreshes=0;window.__refreshOrders=()=>{window.__workspaceRefreshes++;show()};
+  window.__publishOrderSummary=patch=>{workspace={...workspace,summary:{...workspace.summary,...patch}};window.dispatchEvent(new CustomEvent(COMMERCE_ORDER_SUMMARY_EVENT,{detail:workspace.summary}))};
+  show();
 ` }, bundle: true, write: false, outfile: "app.js", format: "iife", jsx: "automatic", alias: { "@": resolve(root, "src") }, loader: { ".module.css": "local-css" }, define: { "process.env.NODE_ENV": '"production"' },
   plugins: [{ name: "isolated-next", setup(builder) {
     builder.onResolve({ filter: /^next\/(link|navigation)$/ }, args => ({ path: args.path, namespace: "fixture" }));
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ resolveDir: root, loader: "js", contents: args.path === "next/link"
       ? "import React from'react';export default function Link({children,prefetch,...props}){return React.createElement('a',props,children)}"
-      : "export const useRouter=()=>({refresh:()=>{}})" }));
+      : "export const useRouter=()=>({refresh:()=>window.__refreshOrders?.()})" }));
   } }] });
 stop();
 const css = await postcss([tailwind({ content: ["CommerceOrdersWorkspace", "CommerceOrderApprovalContact", "LibraryUI"].map(name => resolve(root, `src/components/commerce/${name}.tsx`)) })]).process("@tailwind base;@tailwind components;@tailwind utilities;", { from: undefined });
@@ -53,6 +58,7 @@ try {
     assert.equal(await nav.getByRole("link").count(), 11);
     assert.equal(await nav.getByRole("link", { name: "Não vistos: 4 pedidos" }).getAttribute("data-attention"), "action");
     assert.equal(await nav.getByRole("link", { name: "Concluídos: 5 pedidos" }).getAttribute("data-attention"), null);
+    assert.equal(await nav.locator('[data-filter-count]').evaluateAll(elements => elements.flatMap(element => element.getAnimations()).length), 0, "Reduced motion must disable attention animations");
     const filterGeometry = await nav.getByRole("link").evaluateAll(links => links.map(link => {
       const badge = link.querySelector('[data-filter-count]');
       const before = link.getBoundingClientRect();
@@ -101,8 +107,38 @@ try {
     await dialog.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => document.body.style.overflow), "");
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(base);
+  const nav = page.getByRole("navigation", { name: "Filtrar pedidos" });
+  await nav.getByRole("link", { name: "Não vistos: 4 pedidos" }).waitFor();
+  const initialPulses = await nav.locator('[data-filter-count][data-pulse]').evaluateAll(elements => elements.map(element => ({ iterations: getComputedStyle(element).animationIterationCount, duration: getComputedStyle(element).animationDuration, animations: element.getAnimations().length })));
+  assert.equal(initialPulses.length, 4);
+  for (const pulse of initialPulses) { assert.equal(pulse.iterations, "3"); assert.equal(pulse.duration, "1.5s"); assert.equal(pulse.animations, 1); }
+  assert.equal(await nav.getByRole("link", { name: "Pagamento pendente: 2 pedidos" }).locator('[data-filter-count]').evaluate(element => element.getAnimations().length), 0);
+  await page.screenshot({ path: `${output}/attention-desktop.png`, fullPage: true });
+  await page.waitForFunction(() => document.querySelectorAll('[data-filter-count][data-pulse]').length === 0);
+  const unread = nav.getByRole("link", { name: "Não vistos: 4 pedidos" });
+  const unreadElement = await unread.elementHandle();
+  await unread.focus();
+  await page.evaluate(() => window.__publishOrderSummary({ total: 26, unread: 5 }));
+  const updatedUnread = nav.getByRole("link", { name: "Não vistos: 5 pedidos" });
+  await page.waitForFunction(() => document.querySelector('a[href*="filter=unread"] [data-filter-count]')?.dataset.pulse === "2");
+  assert.equal(await page.evaluate(element => document.activeElement === element, unreadElement), true, "Pulsing must not replace the focused filter link");
+  assert.equal(await nav.locator('[data-filter-count][data-pulse]').count(), 1, "Only the increasing queue should pulse again");
+  const refreshes = await page.evaluate(() => window.__workspaceRefreshes);
+  await page.evaluate(() => window.__publishOrderSummary({ total: 26, unread: 5 }));
+  assert.equal(await page.evaluate(() => window.__workspaceRefreshes), refreshes, "Unchanged alerts must not refresh the workspace again");
+  await updatedUnread.locator('[data-filter-count]').evaluate(element => element.getAnimations().forEach(animation => animation.finish()));
+  await page.waitForFunction(() => document.querySelectorAll('[data-filter-count][data-pulse]').length === 0);
+  await page.evaluate(() => window.__publishOrderSummary({ unread: 0 }));
+  await nav.getByRole("link", { name: "Não vistos: 0 pedidos" }).waitFor();
+  assert.equal(await nav.locator('[data-filter-count][data-pulse]').count(), 0);
+  await page.evaluate(() => window.__publishOrderSummary({ approvalOverdue: 3 }));
+  await page.waitForFunction(() => Boolean(document.querySelector('a[href*="filter=approval"] [data-filter-count][data-pulse]')));
+  assert.equal(await nav.locator('[data-filter-count][data-pulse]').count(), 1);
   assert.deepEqual(errors, []);
-  console.log("Compact card heights, floating filter badges, artwork progress, overdue contact and responsive layouts passed at 1440/900/680/390/320px. External requests blocked.");
+  console.log("Compact layouts passed at 1440/900/680/390/320px. Three finite attention pulses, reduced motion, changed-summary refresh, isolated replay and focus retention passed. External requests blocked.");
 } finally {
   if (browser) await browser.close();
   if (server.listening) await new Promise(done => server.close(done));
