@@ -45,7 +45,7 @@ try {
   await context.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   const page = await context.newPage(), errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  for (const width of [1440, 390, 320]) {
+  for (const width of [1440, 900, 680, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(base);
     const nav = page.getByRole("navigation", { name: "Filtrar pedidos" });
@@ -75,7 +75,11 @@ try {
     assert.equal(await cards.count(), 2);
     const cardGeometry = await cards.evaluateAll(elements => elements.map(element => ({ rect: element.getBoundingClientRect().toJSON(), background: getComputedStyle(element).backgroundColor, radius: getComputedStyle(element).borderRadius })));
     assert(cardGeometry[1].rect.y >= cardGeometry[0].rect.bottom + 12, "Order cards need visible separation");
-    for (const card of cardGeometry) { assert.equal(card.radius, "8px"); assert.notEqual(card.background, "rgba(0, 0, 0, 0)"); }
+    for (const card of cardGeometry) {
+      assert.equal(card.radius, "8px"); assert.notEqual(card.background, "rgba(0, 0, 0, 0)");
+      const maximumHeight = width >= 1000 ? 140 : width >= 680 ? 220 : width >= 390 ? 280 : 330;
+      assert(card.rect.height <= maximumHeight, `Order card is not compact at ${width}px: ${card.rect.height}px`);
+    }
     await cards.first().hover();
     assert.notEqual(await cards.first().evaluate(element => getComputedStyle(element).backgroundColor), cardGeometry[0].background, "Hover should visibly distinguish the order card");
     await page.mouse.move(0, 0);
@@ -98,7 +102,7 @@ try {
     assert.equal(await page.evaluate(() => document.body.style.overflow), "");
   }
   assert.deepEqual(errors, []);
-  console.log("Floating circular counters preserve filter button dimensions; separated order cards, artwork progress, overdue contact and responsive layouts passed at 1440/390/320px. External requests blocked.");
+  console.log("Compact card heights, floating filter badges, artwork progress, overdue contact and responsive layouts passed at 1440/900/680/390/320px. External requests blocked.");
 } finally {
   if (browser) await browser.close();
   if (server.listening) await new Promise(done => server.close(done));
