@@ -17,7 +17,9 @@ export async function renderPdfProductMockup(source: string, geometry: PrintGeom
   const x = Math.min(width - w, Math.round(width * face.x)), y = Math.min(height - h, Math.round(height * face.y));
   const dimensions = calculatePrintGuideDimensions({ safeWidthMm: geometry.widthMm, safeHeightMm: geometry.heightMm, sangriaIncrementMm: margins.safeMarginMm, cutIncrementMm: margins.bleedMm });
   let artwork: Buffer;
-  if (geometry.shape === "circle") {
+  if (side === "back" && model.hideBackArtwork && !model.doubleSided) {
+    artwork = await sharp({ create: { width: w, height: h, channels: 4, background: "transparent" } }).png().toBuffer();
+  } else if (geometry.shape === "circle") {
     const sample = await sharp(bytes, options).resize(1024, 1024, { fit: "fill" }).ensureAlpha().raw().toBuffer();
     const pixels = Buffer.alloc(w * h * 4);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
@@ -43,7 +45,7 @@ export async function renderPdfProductMockup(source: string, geometry: PrintGeom
   let layer = await sharp(transparent).composite([{ input: artwork, left: x, top: y }]).png().toBuffer();
   const mask = await loadPdfImageBytes(face.maskUrl);
   if (mask) layer = await sharp(layer).composite([{ input: await sharp(mask, options).resize(width, height, { fit: "fill" }).png().toBuffer(), blend: "dest-in" }]).png().toBuffer();
-  const background = base && (side === "back" || geometry.shape !== "circle") ? await sharp(base, options).resize(width, height, { fit: "fill" }).png().toBuffer() : await sharp(transparent).png().toBuffer();
+  const background = base && (side === "back" || geometry.shape !== "circle" || model.showFrontBase) ? await sharp(base, options).resize(width, height, { fit: "fill" }).png().toBuffer() : await sharp(transparent).png().toBuffer();
   let result = await sharp(background).composite([{ input: layer }]).png().toBuffer();
   // Never add the bright front rim; on the back, the finish covers only the opening.
   const overlay = geometry.shape === "circle" && side === "front" ? null : await loadPdfImageBytes(face.overlayUrl);

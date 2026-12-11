@@ -6,6 +6,9 @@ const safeMockupMediaUrl = z.union([safeCommerceMediaUrl, z.enum([
   "/mockups/botton-25mm-v1/mascara-frente.png", "/mockups/botton-25mm-v1/mascara-verso.png",
   "/mockups/botton-25mm-v1/acabamento-frente.png", "/mockups/botton-25mm-v1/acabamento-verso.png",
   "/mockups/ima-redondo-v1/base-verso.png", "/mockups/espelho-redondo-v1/base-verso.png", "/mockups/abridor-redondo-v1/base-verso.png",
+  "/mockups/chaveiro-uma-face-v1/base-frente.png", "/mockups/chaveiro-uma-face-v1/base-verso.png",
+  "/mockups/chaveiro-uma-face-v1/mascara-frente.png", "/mockups/chaveiro-uma-face-v1/mascara-verso.png",
+  "/mockups/chaveiro-uma-face-v1/acabamento-frente.png", "/mockups/chaveiro-uma-face-v1/acabamento-verso.png",
 ])]);
 export const mockupSideSchema = z.object({
   baseUrl: safeMockupMediaUrl,
@@ -25,6 +28,8 @@ export const commerceArtworkOptionsSchema = z.object({
     frontFaceRatio: z.number().min(0.5).max(0.99),
     backOpeningRatio: z.number().min(0.2).max(0.95),
     frontWrapFraction: z.number().min(0).max(1),
+    showFrontBase: z.boolean().optional(),
+    hideBackArtwork: z.boolean().optional(),
   }).strict().optional(),
 }).strict();
 export type CommerceArtworkOptions = z.infer<typeof commerceArtworkOptionsSchema>;
@@ -38,6 +43,7 @@ export const defaultMockup = (): ProductMockup => ({
 
 /** Coordinates in the prepared print file. Back folds continue the outer artwork band, mirrored horizontally. */
 export function mockupSourcePoint(x: number, y: number, side: "front" | "back", visibleRatio: number, model: ProductMockup) {
+  if (side === "back" && model.hideBackArtwork && !model.doubleSided) return null;
   const radius = Math.hypot(x, y);
   if (radius > 1 || !model.doubleSided && side === "back" && radius < model.backOpeningRatio) return null;
   const visible = Math.max(0.01, Math.min(1, visibleRatio));

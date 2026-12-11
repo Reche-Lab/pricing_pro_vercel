@@ -1,0 +1,9 @@
+Chaveiro de uma face
+
+Frente com arte, argola e corrente. Verso metalico sem personalizacao.
+O fundo transparente e as ferragens pertencem somente a simulacao.
+As dimensoes de seguranca, sangria e corte continuam sendo as do produto.
+Mantenha Duas faces personalizadas desmarcado: cada unidade imprime uma arte.
+As fotografias foram recriadas com image_gen a partir da referencia da loja.
+Modelo ilustrativo: confira o acabamento com uma peca fisica.
+Para reproduzir as mascaras, execute scripts/build-single-face-keychain-masks.mjs.

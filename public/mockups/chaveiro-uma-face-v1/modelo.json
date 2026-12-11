@@ -1,0 +1,25 @@
+{
+  "front": {
+    "baseUrl": "/mockups/chaveiro-uma-face-v1/base-frente.png",
+    "maskUrl": "/mockups/chaveiro-uma-face-v1/mascara-frente.png",
+    "overlayUrl": "/mockups/chaveiro-uma-face-v1/acabamento-frente.png",
+    "x": 0.3748006379585327,
+    "y": 0.532695374800638,
+    "width": 0.42424242424242425,
+    "height": 0.42424242424242425
+  },
+  "back": {
+    "baseUrl": "/mockups/chaveiro-uma-face-v1/base-verso.png",
+    "maskUrl": "/mockups/chaveiro-uma-face-v1/mascara-verso.png",
+    "overlayUrl": "/mockups/chaveiro-uma-face-v1/acabamento-verso.png",
+    "x": 0.361244019138756,
+    "y": 0.518341307814992,
+    "width": 0.43859649122807015,
+    "height": 0.43859649122807015
+  },
+  "frontFaceRatio": 0.9,
+  "backOpeningRatio": 0.94,
+  "frontWrapFraction": 0.35,
+  "showFrontBase": true,
+  "hideBackArtwork": true
+}

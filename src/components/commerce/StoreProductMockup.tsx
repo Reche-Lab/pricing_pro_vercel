@@ -21,8 +21,9 @@ export async function drawProductMockup(canvas: HTMLCanvasElement, sourceUrl: st
   const loaded = await loadImage(sourceUrl);
   const base = model.doubleSided ? null : await loadImage(face.baseUrl), mask = model.doubleSided ? null : await loadImage(face.maskUrl), overlay = model.doubleSided || geometry.shape === "circle" && side === "front" ? null : await loadImage(face.overlayUrl);
   if (!loaded) throw new Error("Enquadre a arte para visualizar o produto.");
+  const artworkVisible = !(side === "back" && model.hideBackArtwork && !model.doubleSided);
   let source: HTMLImageElement | HTMLCanvasElement = loaded;
-  if (frame) {
+  if (frame && artworkVisible) {
     const framed = document.createElement("canvas");
     const dimensions = calculatePrintGuideDimensions({ safeWidthMm: geometry.widthMm, safeHeightMm: geometry.heightMm, sangriaIncrementMm: margins.safeMarginMm, cutIncrementMm: margins.bleedMm });
     framed.width = 640; framed.height = Math.max(1, Math.round(640 * dimensions.cutHeightMm / dimensions.cutWidthMm));
@@ -30,11 +31,11 @@ export async function drawProductMockup(canvas: HTMLCanvasElement, sourceUrl: st
     drawArtworkFrame(framedContext, loaded, loaded.width, loaded.height, framed.width, framed.height, frame); source = framed;
   }
   const aspect = base ? base.width / base.height : geometry.widthMm / geometry.heightMm;
-  const resolution = thumbnailSize ? Math.max(80, Math.min(256, Math.round(thumbnailSize))) : highResolution ? 640 : frame ? 256 : 640;
+  const resolution = thumbnailSize ? Math.max(80, Math.min(256, Math.round(thumbnailSize))) : highResolution || model.showFrontBase ? 640 : frame ? 256 : 640;
   canvas.width = Math.round(resolution * Math.min(1, aspect)); canvas.height = Math.round(resolution / Math.max(1, aspect));
   const context = canvas.getContext("2d")!; context.clearRect(0, 0, canvas.width, canvas.height);
-  // Front photo highlights create a white rim. The artwork itself defines the front edge.
-  if (base && (side === "back" || geometry.shape !== "circle")) context.drawImage(base, 0, 0, canvas.width, canvas.height);
+  // Plain buttons omit the front photo's bright rim; keychains retain their hardware.
+  if (base && (side === "back" || geometry.shape !== "circle" || model.showFrontBase)) context.drawImage(base, 0, 0, canvas.width, canvas.height);
   const layer = document.createElement("canvas"); layer.width = canvas.width; layer.height = canvas.height;
   const ctx = layer.getContext("2d")!;
   const width = Math.round(canvas.width * face.width), height = Math.round(canvas.height * face.height);
@@ -66,7 +67,7 @@ export async function drawProductMockup(canvas: HTMLCanvasElement, sourceUrl: st
     }
     context.restore();
   }
-  if (geometry.shape === "circle") {
+  if (geometry.shape === "circle" && artworkVisible) {
     const sample = document.createElement("canvas"); sample.width = 1024; sample.height = 1024;
     const sampleCtx = sample.getContext("2d")!; sampleCtx.drawImage(source, 0, 0, 1024, 1024);
     const pixels = sampleCtx.getImageData(0, 0, 1024, 1024).data;
@@ -84,14 +85,14 @@ export async function drawProductMockup(canvas: HTMLCanvasElement, sourceUrl: st
     }
     const warped = document.createElement("canvas"); warped.width = width; warped.height = height; warped.getContext("2d")!.putImageData(image, 0, 0);
     ctx.drawImage(warped, x, y);
-  } else {
+  } else if (artworkVisible) {
     const inset = model.doubleSided ? 0.03 : 0;
     const faceWidth = width * (1 - inset * 2), faceHeight = height * (1 - inset * 2);
     ctx.save(); ctx.translate(x + width * inset, y + height * inset);
     ctx.clip(new Path2D(createShapePath({ shape: geometry.shape, width: faceWidth, height: faceHeight, cornerRadius: geometry.cornerRadiusMm / geometry.widthMm * faceWidth, rotationDegrees: geometry.rotationDegrees })));
     const cropX = source.width * margins.bleedMm / dimensions.cutWidthMm;
     const cropY = source.height * margins.bleedMm / dimensions.cutHeightMm;
-    if (side === "front" || mask || model.doubleSided) {
+    if ((side === "front" || mask || model.doubleSided) && !(side === "back" && model.hideBackArtwork && !model.doubleSided)) {
       if (side === "back" && !model.doubleSided) { ctx.translate(width, 0); ctx.scale(-1, 1); }
       ctx.drawImage(source, cropX, cropY, source.width - cropX * 2, source.height - cropY * 2, 0, 0, faceWidth, faceHeight);
     }
@@ -170,14 +171,14 @@ export function StoreProductMockup({ sourceUrl, backSourceUrl, doubleSided = fal
     <div className="flex flex-wrap items-center justify-between gap-2"><strong className="inline-flex items-center gap-2 text-sm">{compact ? fixedSide === "back" ? "Verso" : "Frente" : <><Eye size={16} />{model ? "Produto acabado" : "Prévia geométrica"}</>}</strong>
       {!compact || expandable ? <div className="flex items-center gap-2">{fixedSide ? !compact ? <span className="text-xs font-semibold">{fixedSide === "front" ? "Frente" : "Verso"}</span> : null : <div className="inline-flex rounded-md border border-current/25 p-1" role="group" aria-label="Face do produto">{(["front", "back"] as const).map(value => <button type="button" key={value} aria-pressed={side === value} onClick={() => setSide(value)} title={value === "front" ? "Visualizar frente" : "Visualizar verso e faixa dobrada"} className={`min-h-9 rounded px-3 text-xs ${side === value ? "bg-emerald-500 text-zinc-950" : "hover:bg-current/10"}`}>{value === "front" ? "Frente" : "Verso"}</button>)}</div>}<button ref={zoomButton} type="button" title={zoomLabel} aria-label={zoomLabel} onClick={() => setExpanded(!expanded)} className="grid h-10 w-10 place-items-center rounded-md border border-current/25">{expanded ? <X size={18} /> : <ZoomIn size={18} />}</button></div> : null}</div>
     <div className="relative mx-auto mt-3 grid w-full max-w-xl min-w-0 place-items-center overflow-hidden rounded-lg bg-zinc-500/10" style={{ aspectRatio: "1" }}>
-      <canvas ref={canvas} aria-describedby={compact && !expanded ? undefined : disclaimerId} aria-label={`${name}: ${(fixedSide ?? side) === "front" ? "frente" : "verso"} com a arte enquadrada`} className="max-h-full max-w-full object-contain" />
+      <canvas ref={canvas} aria-describedby={compact && !expanded ? undefined : disclaimerId} aria-label={`${name}: ${(fixedSide ?? side) === "front" ? "frente" : "verso"} ${!doubleSided && model?.hideBackArtwork && (fixedSide ?? side) === "back" ? "metálico sem personalização" : "com a arte enquadrada"}`} className={`max-h-full max-w-full object-contain${model?.showFrontBase ? " h-full w-full" : ""}`} />
       {selection && !expanded ? <button type="button" aria-label={`Editar arte ${fixedSide === "back" ? "do verso" : "da frente"}`} aria-pressed={selection.active} title={selection.active ? "Esta face está em edição" : `Trocar para a arte ${fixedSide === "back" ? "do verso" : "da frente"}`} disabled={selection.disabled} onClick={selection.onSelect} className="absolute inset-0 rounded-lg transition hover:bg-cyan-400/5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cyan-300 disabled:cursor-wait"/> : null}
       {busy && (!painted.current || transitionMs <= 0) ? <Loader2 className="absolute animate-spin" size={22} /> : null}
       {error ? <p role="alert" className="absolute inset-x-3 rounded-md bg-zinc-950 p-3 text-sm text-rose-200">{error}<button title="Alternar face" type="button" onClick={() => setSide(side === "front" ? "back" : "front")}><RotateCw size={16} /></button></p> : null}
     </div>
     {selection && !expanded ? <p className={`mt-2 text-center text-xs ${selection.active ? "font-semibold text-cyan-200" : "text-zinc-400"}`}>{selection.active ? "Em edição" : "Toque para editar esta face"}</p> : null}
     {!compact || expanded ? <><p id={disclaimerId} className="mt-3 flex items-start gap-2 text-xs leading-5"><Info size={15} aria-hidden="true" className="mt-0.5 shrink-0" /><span><strong className="font-semibold">Imagem meramente ilustrativa.</strong> Cores, acabamento e curvatura podem variar no produto final, principalmente na parte traseira e no modelo do fecho.</span></p>
-    <p className="mt-2 text-xs leading-5 opacity-70">{doubleSided ? `Duas faces personalizadas, com aro ${rimColor === "white" ? "branco" : "preto"}. O modelo não altera o arquivo de impressão.` : <>{!model ? "Visualização esquemática, sem foto do acabamento. " : ""}{geometry.shape !== "circle" ? "Este formato usa uma projeção plana por máscara, sem simular a dobra física." : (fixedSide ?? side) === "back" ? "A faixa externa da arte dobra para o verso; o acabamento deve cobrir a região central." : "Textos e detalhes importantes devem permanecer na área de segurança."}</>}</p></> : null}
+    <p className="mt-2 text-xs leading-5 opacity-70">{doubleSided ? `Duas faces personalizadas, com aro ${rimColor === "white" ? "branco" : "preto"}. O modelo não altera o arquivo de impressão.` : <>{!model ? "Visualização esquemática, sem foto do acabamento. " : ""}{model?.hideBackArtwork && (fixedSide ?? side) === "back" ? "Verso metálico sem personalização. A sua arte aparece somente na frente." : geometry.shape !== "circle" ? "Este formato usa uma projeção plana por máscara, sem simular a dobra física." : (fixedSide ?? side) === "back" ? "A faixa externa da arte dobra para o verso; o acabamento deve cobrir a região central." : "Textos e detalhes importantes devem permanecer na área de segurança."}</>}</p></> : null}
   </section>;
   return expanded ? createPortal(content, document.body) : content;
 }
