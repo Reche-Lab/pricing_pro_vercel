@@ -22,14 +22,17 @@ describe("campaign library rules", () => {
   });
   it("includes optional library and campaign pages without changing non-library stores", () => {
     const origin = "https://example.test";
-    expect(commerceSitemapEntries("sample", [], origin)).toHaveLength(2);
+    const withoutLibrary = commerceSitemapEntries("sample", [], origin);
+    expect(withoutLibrary.some(entry => entry.url.includes("/campanhas") || entry.url.endsWith("/artes"))).toBe(false);
     const entries = commerceSitemapEntries("sample", [], origin, {
       campaigns: ["outubro-rosa"],
     });
     expect(entries.map((entry) => entry.url)).toContain(
       `${origin}/loja/sample/campanhas/outubro-rosa`,
     );
-    expect(entries).toHaveLength(5);
+    expect(entries.filter(entry => !withoutLibrary.some(existing => existing.url === entry.url)).map(entry => entry.url)).toEqual([
+      `${origin}/loja/sample/artes`, `${origin}/loja/sample/campanhas`, `${origin}/loja/sample/campanhas/outubro-rosa`,
+    ]);
   });
   it("compares campaign dates chronologically with different ISO precision", () => {
     expect(

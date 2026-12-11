@@ -1,0 +1,133 @@
+{
+  "id": "ground-shop-health-safety-v1",
+  "categories": [
+    { "slug": "conscientizacao", "name": "Conscientização", "parent": null },
+    { "slug": "saude", "name": "Saúde", "parent": "conscientizacao" },
+    { "slug": "seguranca-trabalho", "name": "Segurança do trabalho", "parent": null },
+    { "slug": "cipa-sipat", "name": "CIPA e SIPAT", "parent": "seguranca-trabalho" },
+    { "slug": "brigadas-emergencias", "name": "Brigadas e emergências", "parent": "seguranca-trabalho" },
+    { "slug": "primeiros-socorros", "name": "Primeiros socorros", "parent": "seguranca-trabalho" },
+    { "slug": "treinamento-equipes", "name": "Treinamento de equipes", "parent": "seguranca-trabalho" }
+  ],
+  "campaigns": [
+    {
+      "slug": "janeiro-branco",
+      "name": "Janeiro Branco: artes para saúde mental",
+      "description": "Artes de Janeiro Branco para bottons e brindes personalizados em ações de saúde mental nas empresas. Escolha a mensagem, selecione um produto disponível e confira o enquadramento antes de comprar. Uma coleção para campanhas de RH, encontros de equipes e eventos de conscientização.",
+      "cover": "janeiro-branco"
+    },
+    {
+      "slug": "saude-mental",
+      "name": "Saúde mental: cuidar da mente é cuidar da vida",
+      "description": "Mensagens de cuidado e acolhimento para campanhas de saúde mental durante todo o ano. Escolha artes para bottons e outros brindes disponíveis na Ground Shop, personalize o enquadramento e prepare sua ação de conscientização, encontro de equipe ou evento de bem-estar.",
+      "cover": "cuidar-da-mente"
+    },
+    {
+      "slug": "cipa-sipat",
+      "name": "CIPA e SIPAT: bottons e artes de segurança",
+      "description": "Artes de CIPA e segurança do trabalho para bottons, brindes de SIPAT e ações internas de prevenção. Escolha um produto disponível, consulte as quantidades e confira a aplicação da arte. Os itens são materiais de comunicação visual e não substituem treinamento, EPI ou certificação.",
+      "cover": "cipa-seguranca"
+    },
+    {
+      "slug": "brigadas-emergencias",
+      "name": "Brigadas, bombeiro civil e emergências",
+      "description": "Artes de brigada de incêndio, brigada de emergência e bombeiro profissional civil para produtos personalizados em eventos e ações de equipes. Compare os modelos e confira o enquadramento da arte. Os emblemas são ilustrativos: não representam credenciamento, certificação ou vínculo com órgão oficial.",
+      "cover": "brigada-incendio"
+    },
+    {
+      "slug": "primeiros-socorros",
+      "name": "Primeiros socorros: artes para ações e treinamentos",
+      "description": "Artes temáticas de primeiros socorros para materiais de comunicação em ações de equipes, eventos e treinamentos. Escolha entre os produtos disponíveis e confira a aplicação da imagem. São itens de comunicação visual, não equipamentos médicos, certificados ou materiais de instrução para atendimento.",
+      "cover": "primeiros-socorros"
+    },
+    {
+      "slug": "treinamento-equipes",
+      "name": "Em treinamento: artes para equipes",
+      "description": "Artes com a mensagem Em treinamento para bottons e produtos personalizados de equipes em integração ou capacitação. Uma opção de comunicação para lojas, recepções, eventos e ações de RH. Escolha o produto, consulte as quantidades e confira a leitura da mensagem no tamanho final.",
+      "cover": "em-treinamento"
+    }
+  ],
+  "artworks": [
+    {
+      "key": "cuidar-da-mente",
+      "file": "cuidar-da-mente-flat-sangria.png",
+      "title": "Cuidar da mente é cuidar da vida: saúde mental",
+      "description": "Arte redonda com laço claro e a frase Cuidar da mente é cuidar da vida. Uma mensagem de acolhimento para bottons e brindes de Janeiro Branco, campanhas de saúde mental, ações de RH e eventos de bem-estar. Escolha um produto disponível e confira o enquadramento e a leitura antes de aprovar.",
+      "tags": ["saúde mental", "janeiro branco", "cuidar da mente", "cuidar da vida", "bem-estar", "acolhimento", "campanha de RH", "botton saúde mental", "brindes corporativos"],
+      "category": "saude",
+      "campaigns": ["janeiro-branco", "saude-mental"],
+      "reviewRequired": false
+    },
+    {
+      "key": "janeiro-branco",
+      "file": "janeiro-branco-flat-sangria.png",
+      "title": "Janeiro Branco: saúde mental é fundamental",
+      "description": "Arte de Janeiro Branco com laço branco, fundo cinza e a mensagem Saúde mental é fundamental. Para bottons e produtos personalizados em campanhas de conscientização, palestras e ações de saúde mental nas empresas. Selecione o modelo disponível e revise o enquadramento da arte antes de comprar.",
+      "tags": ["janeiro branco", "saúde mental", "saúde mental é fundamental", "laço branco", "botton janeiro branco", "brindes janeiro branco", "conscientização", "bem-estar no trabalho", "campanha empresarial"],
+      "category": "saude",
+      "campaigns": ["janeiro-branco", "saude-mental"],
+      "reviewRequired": false
+    },
+    {
+      "key": "primeiros-socorros",
+      "file": "primeiros-socorros-flat-sangria.png",
+      "title": "Primeiros socorros: arte para equipes e treinamentos",
+      "description": "Arte circular vermelha e branca com a inscrição Primeiros socorros. Composição temática para comunicação visual em eventos e ações de equipes, nos produtos disponíveis da loja. Não representa equipamento médico, credenciamento ou instrução de atendimento. O símbolo desta versão precisa de revisão de uso antes da publicação.",
+      "tags": ["primeiros socorros", "equipe de apoio", "treinamento de equipes", "botton primeiros socorros", "comunicação visual", "ações de segurança"],
+      "category": "primeiros-socorros",
+      "campaigns": ["primeiros-socorros"],
+      "reviewRequired": true,
+      "reviewNote": "A imagem apresenta cruz vermelha sobre fundo branco. Conferir autorização de uso do emblema ou substituir por composição adequada antes de publicar; manter em rascunho."
+    },
+    {
+      "key": "em-treinamento",
+      "file": "em-treinamento-flat-sangria.png",
+      "title": "Em treinamento: arte de identificação para equipes",
+      "description": "Mensagem Em treinamento em letras brancas sobre fundo preto. Uma opção para bottons e produtos de comunicação visual usados por equipes em integração, atendimento ou capacitação. Confira o tamanho do texto no produto escolhido e ajuste a arte antes de aprovar o pedido.",
+      "tags": ["em treinamento", "botton em treinamento", "equipe em treinamento", "integração de equipes", "onboarding", "atendimento", "capacitação", "identificação de equipe", "recursos humanos"],
+      "category": "treinamento-equipes",
+      "campaigns": ["treinamento-equipes"],
+      "reviewRequired": false
+    },
+    {
+      "key": "cipa-seguranca",
+      "file": "cipa-seguranca-flat-sangria.png",
+      "title": "CIPA Segurança: arte para bottons e ações de SIPAT",
+      "description": "Arte verde e branca com a inscrição CIPA Segurança. Para bottons e brindes de ações internas, encontros de equipes e SIPAT. Selecione um produto disponível e confira a aplicação da imagem. Item de comunicação visual: não substitui EPI, treinamento ou comprovação de participação na CIPA.",
+      "tags": ["CIPA", "SIPAT", "segurança do trabalho", "botton CIPA", "brindes SIPAT", "prevenção de acidentes", "campanha de segurança", "comunicação interna", "equipe de segurança"],
+      "category": "cipa-sipat",
+      "campaigns": ["cipa-sipat"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bombeiro-civil",
+      "file": "bombeiro-profissional-civil-flat-sangria.png",
+      "title": "Bombeiro profissional civil: arte para produtos personalizados",
+      "description": "Arte em vermelho e amarelo com a inscrição Bombeiro profissional civil e ilustração temática de equipamentos. Para comunicação visual de equipes, encontros e eventos nos produtos disponíveis da Ground Shop. Emblema ilustrativo, sem caráter de certificação, credencial ou vínculo com órgão oficial.",
+      "tags": ["bombeiro civil", "bombeiro profissional civil", "botton bombeiro civil", "brigadista", "equipe de emergência", "segurança", "produtos personalizados", "emblema ilustrativo"],
+      "category": "brigadas-emergencias",
+      "campaigns": ["brigadas-emergencias"],
+      "reviewRequired": false
+    },
+    {
+      "key": "brigada-emergencia",
+      "file": "brigada-de-emergencia-flat-sangria.png",
+      "title": "Brigada de emergência: arte para bottons e equipes",
+      "description": "Arte redonda vermelha com a inscrição Brigada de emergência e composição temática em amarelo, branco e preto. Para bottons e produtos de comunicação visual em encontros, campanhas e eventos de equipes. Não representa certificação profissional, treinamento concluído ou autorização para atendimento.",
+      "tags": ["brigada de emergência", "brigadista", "botton brigada de emergência", "equipe de emergência", "segurança do trabalho", "prevenção", "simulado de emergência", "emblema ilustrativo"],
+      "category": "brigadas-emergencias",
+      "campaigns": ["brigadas-emergencias"],
+      "reviewRequired": false
+    },
+    {
+      "key": "brigada-incendio",
+      "file": "Emblema da Brigada de Incêndio.png",
+      "title": "Brigada de incêndio: emblema para produtos personalizados",
+      "description": "Emblema redondo de Brigada de incêndio em vermelho, com capacete, machados e mangueiras ilustrados. Uma opção para bottons e produtos de comunicação visual em eventos e ações de equipes. Arte ilustrativa, sem caráter oficial, credenciamento profissional ou certificação de segurança.",
+      "tags": ["brigada de incêndio", "brigadista", "botton brigada de incêndio", "emblema brigada de incêndio", "prevenção de incêndios", "equipe de segurança", "simulado de emergência", "produtos personalizados"],
+      "category": "brigadas-emergencias",
+      "campaigns": ["brigadas-emergencias"],
+      "reviewRequired": false
+    }
+  ]
+}
