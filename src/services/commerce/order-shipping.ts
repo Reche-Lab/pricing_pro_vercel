@@ -148,7 +148,7 @@ export async function performCommerceOrderShipping(tenantId: string, orderId: st
         await getPool().query("update commerce_order_shipments set status='quoted',last_error=null,updated_at=now() where tenant_id=$1 and id=$2 and operation_token=$3::uuid", [tenantId, shipment.id, token]);
         message = "A etiqueta ainda não foi adicionada ao carrinho. Clique em Revisar envio para conferir os dados e preparar a etiqueta. Nenhuma compra foi realizada nesta atualização.";
         console.info("Commerce shipping awaiting cart preparation.", { debugId, tenantId, orderId, shipmentId: shipment.id, previousStatus: shipment.status, parcelCount: 0, providerRequests: 0 });
-      } else await reconcileShipping(shipment);
+      } else await reconcileShipping(shipment, true);
     }
     await getPool().query("update commerce_order_shipments set last_error=null,updated_at=now() where tenant_id=$1 and id=$2", [tenantId, shipment.id]);
     await getPool().query("insert into audit_logs(tenant_id,actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,$3,'commerce_order',$4,$5)", [tenantId, actorId, `commerce.shipping.${input.action}`, orderId, JSON.stringify({ debugId, shipmentId: shipment.id })]);
@@ -280,7 +280,7 @@ async function createCartParcels(shipment: OrderShipment, order: CommerceOrder, 
   await getPool().query("update commerce_order_shipments set status='cart',purchase_cents=$3,updated_at=now() where tenant_id=$1 and id=$2", [order.tenant_id, shipment.id, actualTotal]);
 }
 
-async function reconcileShipping(shipment: OrderShipment) {
+async function reconcileShipping(shipment: OrderShipment, includeTracking = false) {
   if (!shipment.parcels.length) throw new CommerceError("O envio possui registros de uma operação anterior, mas os volumes não estão disponíveis. Confira as etiquetas no Melhor Envio e solicite revisão à administração antes de criar ou comprar outra etiqueta.", 409);
   assertCompleteParcels(shipment);
   for (const parcel of shipment.parcels) {
@@ -296,6 +296,21 @@ async function reconcileShipping(shipment: OrderShipment) {
     if (status === "cart") {
       await getPool().query("update commerce_order_shipment_parcels set price_cents=$3 where tenant_id=$1 and id=$2", [shipment.tenant_id, parcel.id, amount]);
       if (amount === null) throw new CommerceError("O Melhor Envio não confirmou o custo atual de um volume. A compra está bloqueada até a conferência.", 409);
+    }
+  }
+  if (includeTracking) {
+    const response = await commerceShippingRequest<Record<string, unknown>>(shipment.tenant_id, "/me/shipment/tracking", "POST", { orders: shipment.parcels.map(parcel => parcel.provider_id) });
+    for (const parcel of shipment.parcels) {
+      const entry = response?.[parcel.provider_id!];
+      if (!entry || typeof entry !== "object" || Array.isArray(entry) || (entry as Record<string, unknown>).error || String((entry as Record<string, unknown>).id) !== parcel.provider_id)
+        throw new CommerceError("O Melhor Envio não retornou a situação da etiqueta esperada. Atualize o envio; nenhuma etiqueta ou cobrança será repetida.", 409);
+      const data = entry as Record<string, unknown>, status = normalizedShipmentStatus(data);
+      console.info("Commerce shipping tracking checked.", { tenantId: shipment.tenant_id, orderId: shipment.order_id, shipmentId: shipment.id, parcelId: parcel.id, providerId: parcel.provider_id, providerStatus: typeof data.status === "string" ? data.status : null, status });
+      // A cached label-generation response must not reverse a confirmed charge or posting.
+      if (!["posted", "delivered", "exception", "cancelled"].includes(status)) continue;
+      const at = isoUnknown(data.updated_at) ?? isoUnknown(data.delivered_at) ?? isoUnknown(data.posted_at) ?? new Date().toISOString();
+      const key = `tracking:${parcel.provider_id}:${createHash("sha256").update(JSON.stringify(data)).digest("hex")}`;
+      await persistShippingParcel(shipment.tenant_id, shipment.id, parcel.id, data, key, at, true);
     }
   }
   // Identical provider reads are deduplicated. Still clear a local ambiguous state

@@ -7,6 +7,7 @@ import { CommerceOrdersWorkspace } from "@/components/commerce/CommerceOrdersWor
 import { storeRequest } from "@/components/commerce/store-http";
 import type { OrderWorkspaceItem } from "@/domain/commerce/order-workflow";
 import { COMMERCE_ORDER_SUMMARY_EVENT } from "@/components/commerce/order-workspace-events";
+import { MELHOR_ENVIO_CONNECTED_EVENT, MELHOR_ENVIO_RECONNECT_EVENT } from "@/lib/melhor-envio/browser-request";
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("next/link", () => ({ default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a> }));
@@ -16,9 +17,10 @@ const workspace = { orders: [order], total: 1, page: 1, pageSize: 20, summary: {
 beforeEach(() => {
   vi.stubGlobal("React", React);
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: function(this: HTMLDialogElement) { this.setAttribute("open", ""); } });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value: function(this: HTMLDialogElement) { this.removeAttribute("open"); } });
   vi.stubGlobal("fetch", vi.fn().mockImplementation(async url => new Response(JSON.stringify(url === "/api/me" ? { commerce: { read: true } } : workspace), { headers: { "content-type": "application/json" } })));
 });
-afterEach(() => { cleanup(); Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); Reflect.deleteProperty(HTMLDialogElement.prototype, "close"); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 describe("staff purchase and production UX", () => {
   it("provides print controls to read-only users without payment or workflow buttons", () => {
     render(<CommerceOrderProduction order={order} canManage={false} />);
@@ -98,6 +100,32 @@ describe("staff purchase and production UX", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Produção e impressão" })).not.toHaveAttribute("data-print-guidance");
     expect(storeRequest).not.toHaveBeenCalled();
+  });
+  it("refreshes the order after the server confirms the carrier posting", async () => {
+    vi.mocked(fetch).mockResolvedValue(Response.json({ ok: true, alreadyCompleted: true }));
+    render(<CommerceOrderProduction order={{ ...order, fulfillment_status: "production" }} canManage/>);
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar postagem" }));
+    fireEvent.change(screen.getByLabelText("Observação"), { target: { value: "Postagem conferida" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(fetch).toHaveBeenCalledWith(`/api/commerce/admin/orders/${order.id}`, expect.objectContaining({ method: "POST", body: JSON.stringify({ action: "shipped", note: "Postagem conferida" }) }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  it("opens reconnection outside the native modal, preserving the note without replaying posting", async () => {
+    vi.mocked(fetch).mockResolvedValue(Response.json({ provider: "melhor_envio", code: "melhor_envio_oauth_invalid", reconnectRequired: true, error: "Reconecte o Melhor Envio." }, { status: 409 }));
+    const reconnect = vi.fn(); window.addEventListener(MELHOR_ENVIO_RECONNECT_EVENT, reconnect);
+    try {
+      render(<CommerceOrderProduction order={{ ...order, fulfillment_status: "production" }} canManage/>);
+      fireEvent.click(screen.getByRole("button", { name: "Confirmar postagem" }));
+      fireEvent.change(screen.getByLabelText("Observação"), { target: { value: "Postagem conferida" } });
+      fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+      await waitFor(() => expect(reconnect).toHaveBeenCalledOnce());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      act(() => window.dispatchEvent(new Event(MELHOR_ENVIO_CONNECTED_EVENT)));
+      expect(fetch).toHaveBeenCalledOnce(); expect(refresh).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Confirmar postagem" }));
+      expect(screen.getByLabelText("Observação")).toHaveValue("Postagem conferida");
+    } finally { window.removeEventListener(MELHOR_ENVIO_RECONNECT_EVENT, reconnect); }
   });
   it("focuses the production section without inventing a PDF when the order has no artwork", async () => {
     vi.mocked(storeRequest).mockResolvedValue({ ok: true });

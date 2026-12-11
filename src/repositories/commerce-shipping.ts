@@ -41,7 +41,10 @@ export async function persistShippingParcel(tenantId: string, shipmentId: string
     if (!parcel) return false;
     const status = normalizedShipmentStatus(data);
     const stale = parcel.provider_updated_at && parcel.provider_updated_at.getTime() > new Date(occurredAt).getTime();
-    if (stale) return false;
+    // Metadata can change after the carrier scan. A verified forward transport
+    // milestone remains valid even when its event date precedes that metadata.
+    const forwardTransport = authoritative && ["posted", "delivered"].includes(status) && status !== parcel.status && nextShipmentStatus(parcel.status, status) === status;
+    if (stale && !forwardTransport) return false;
     const recorded = await client.query(`insert into commerce_shipment_events(tenant_id,shipment_id,parcel_id,event_key,status,occurred_at) values($1,$2,$3,$4,$5,$6::timestamptz)
       on conflict(event_key) do nothing returning id`, [tenantId, shipmentId, parcelId, eventKey, status, occurredAt]);
     if (!recorded.rowCount) return false;

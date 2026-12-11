@@ -11,7 +11,13 @@ import { testCommerceBilling } from "../fixtures/commerce-checkout";
 import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
 import { commerceOlistRequest } from "@/services/commerce/olist-client";
 import { getTenantShippingProfile, updateTenantShippingProfile } from "@/repositories/tenant-settings";
+import { POST as changeOrder } from "@/app/api/commerce/admin/orders/[orderId]/route";
+import { requireCommerceOrderAccess } from "@/services/commerce/order-access";
+import { scheduleCommerceOrderNotifications } from "@/services/commerce/order-notification-schedule";
 vi.mock("@/services/commerce/olist-client", () => ({ commerceOlistRequest: vi.fn() }));
+vi.mock("@/services/commerce/order-access", () => ({ requireCommerceOrderAccess: vi.fn() }));
+vi.mock("@/services/commerce/order-notification-schedule", () => ({ scheduleCommerceOrderNotifications: vi.fn() }));
+vi.mock("@/services/commerce/olist-schedule", () => ({ scheduleCommerceOlist: vi.fn() }));
 
 vi.mock("@/services/commerce/shipping-client", async original => ({ ...await original<typeof import("@/services/commerce/shipping-client")>(), commerceShippingRequest: vi.fn() }));
 const url = process.env.COMMERCE_TEST_DATABASE_URL;
@@ -19,11 +25,11 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
   let actor: string;
   beforeAll(async () => {
     if (!url || new URL(url).hostname !== "127.0.0.1" || !new URL(url).pathname.startsWith("/commerce_test_")) throw new Error("Isolated local database required");
-    vi.stubEnv("DATABASE_URL", url); vi.stubEnv("DATABASE_SSL", "false"); vi.stubEnv("COMMERCE_ENABLED", "true");
+    vi.stubEnv("DATABASE_URL", url); vi.stubEnv("DATABASE_SSL", "false"); vi.stubEnv("COMMERCE_ENABLED", "true"); vi.stubEnv("APP_URL", "https://panel.example.test");
     actor = (await getPool().query("insert into app_users(email,name,password_hash,status) values($1,'Shipping tester','fake','active') returning id", [`shipping-${randomUUID()}@example.test`])).rows[0].id;
   });
   afterAll(async () => { await getPool().end(); globalThis.__pricingPool = undefined; vi.unstubAllEnvs(); });
-  afterEach(() => { vi.mocked(commerceShippingRequest).mockReset(); vi.mocked(commerceOlistRequest).mockReset(); });
+  afterEach(() => { vi.mocked(commerceShippingRequest).mockReset(); vi.mocked(commerceOlistRequest).mockReset(); vi.mocked(requireCommerceOrderAccess).mockReset(); vi.mocked(scheduleCommerceOrderNotifications).mockClear(); });
   async function fixture(count = 1) {
     const pool = getPool();
     const tenantId = (await pool.query(`insert into tenants(name,slug,company_phone,company_document,postal_code,address_line,address_number,district,city,state)
@@ -43,9 +49,11 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     await pool.query("insert into integration_connections(tenant_id,provider,status,settings,credentials_encrypted) values($1,'melhor_envio','active','{}',$2)", [tenantId, encryptTenantSecret({ accessToken: "fake", clientSecret: "webhook-test-secret" })]);
     return { tenantId, orderId, customer, snapshot };
   }
-  function provider(options: { quoteResponse?: unknown; loseCart?: boolean; losePurchase?: boolean; loseAfterFirst?: boolean; omitPrice?: boolean; rejectCart?: boolean; delayedGeneration?: boolean; loseGeneration?: boolean } = {}) {
+  function provider(options: { quoteResponse?: unknown; trackingResponse?: unknown; loseCart?: boolean; losePurchase?: boolean; loseAfterFirst?: boolean; omitPrice?: boolean; rejectCart?: boolean; delayedGeneration?: boolean; loseGeneration?: boolean } = {}) {
     const orders = new Map<string, Record<string, unknown>>();
+    const tracking = new Map<string, Record<string, unknown>>();
     vi.mocked(commerceShippingRequest).mockImplementation(async (_tenant, path, method, body) => {
+      if (path === "/me/shipment/tracking") return (Object.hasOwn(options, "trackingResponse") ? options.trackingResponse : Object.fromEntries((body as { orders: string[] }).orders.map(id => [id, tracking.get(id) ?? orders.get(id)]))) as never;
       if (path === "/me/shipment/calculate") return (Object.hasOwn(options, "quoteResponse") ? options.quoteResponse : [{ id: 2, price: "15.00" }]) as never;
       if (path === "/me/cart") {
         if (options.rejectCart) throw new MelhorEnvioRequestError("Unauthenticated.", 401, {});
@@ -68,7 +76,11 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
       if (path.startsWith("/me/orders/") && (!method || method === "GET")) return orders.get(path.split("/").pop()!) as never;
       throw new Error(`Unexpected provider request ${method} ${path}`);
     });
-    return { orders, calls: () => vi.mocked(commerceShippingRequest).mock.calls };
+    return { orders, tracking, calls: () => vi.mocked(commerceShippingRequest).mock.calls };
+  }
+  async function confirmPosting(f: { tenantId: string; orderId: string }) {
+    vi.mocked(requireCommerceOrderAccess).mockResolvedValue({ session: { tenantId: f.tenantId, userId: actor } } as never);
+    return changeOrder(new Request(`https://panel.example.test/api/commerce/admin/orders/${f.orderId}`, { method: "POST", headers: { origin: "https://panel.example.test", "content-type": "application/json" }, body: JSON.stringify({ action: "shipped", note: "Pacote conferido no Melhor Envio" }) }), { params: Promise.resolve({ orderId: f.orderId }) });
   }
   const fiscal = { invoiceKey: "1".repeat(44), senderStateRegister: "ISENTO", productionReady: true };
   it.each([
@@ -196,6 +208,94 @@ describe.skipIf(!url)("commerce shipping in isolated PostgreSQL", () => {
     await run(f, "review", fiscal);
     await run(f, "cart", { ...fiscal, expectedCostCents: count * 1500 });
   }
+  async function issue(f: { tenantId: string; orderId: string }, count = 1) {
+    await cart(f, count); await run(f, "checkout", { expectedCostCents: count * 1500 }); await run(f, "generate");
+  }
+  it("checks the documented tracking endpoint before confirming posting, preserving old carrier dates and updating the buyer without another label or charge", async () => {
+    const f = await fixture(), api = provider();
+    await issue(f);
+    const id = [...api.orders.keys()][0], postedAt = new Date(Date.now() - 86400000).toISOString();
+    api.tracking.set(id, { id, status: "posted", posted_at: postedAt, tracking: "AA123456789BR" });
+    const result = await confirmPosting(f);
+    expect(result.status).toBe(200); expect(await result.json()).toMatchObject({ ok: true, alreadyCompleted: true });
+    expect((await getPool().query("select fulfillment_status from commerce_orders where tenant_id=$1 and id=$2", [f.tenantId, f.orderId])).rows[0].fulfillment_status).toBe("shipped");
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.status).toBe("posted");
+    expect((await buyerShippingForOrders(f.tenantId, [f.orderId])).get(f.orderId)).toMatchObject({ status: "posted", postedAt, trackingCode: "AA123456789BR" });
+    expect(api.calls().filter(call => call[1] === "/me/shipment/tracking")).toEqual([[f.tenantId, "/me/shipment/tracking", "POST", { orders: [id] }]]);
+    expect(scheduleCommerceOrderNotifications).toHaveBeenCalledWith(f.tenantId, f.orderId);
+    expect((await confirmPosting(f)).status).toBe(200);
+    expect(api.calls().filter(call => call[1] === "/me/cart")).toHaveLength(1);
+    expect(api.calls().filter(call => call[1] === "/me/shipment/checkout")).toHaveLength(1);
+    expect(api.calls().filter(call => call[1] === "/me/shipment/generate")).toHaveLength(1);
+    expect((await getPool().query("select type from commerce_order_events where tenant_id=$1 and order_id=$2 and type in ('shipping.posted','shipped')", [f.tenantId, f.orderId])).rows.map(row => row.type)).toEqual(["shipping.posted"]);
+    expect((await getPool().query("select event_key from commerce_order_notifications where tenant_id=$1 and order_id=$2 and event_key='fulfillment.shipped'", [f.tenantId, f.orderId])).rows).toHaveLength(1);
+  });
+  it("still blocks a generated label that has no confirmed posting in either provider response", async () => {
+    const f = await fixture(), api = provider(); await issue(f);
+    const result = await confirmPosting(f);
+    expect(result.status).toBe(409); expect((await result.json()).error).toContain("todos os volumes");
+    expect((await getPool().query("select fulfillment_status from commerce_orders where id=$1", [f.orderId])).rows[0].fulfillment_status).toBe("production");
+    expect(api.calls().filter(call => call[1] === "/me/shipment/tracking")).toHaveLength(1);
+  });
+  it("requires every parcel to be posted before advancing a multiple-volume order", async () => {
+    const f = await fixture(2), api = provider(); await issue(f, 2);
+    const ids = [...api.orders.keys()], at = new Date(Date.now() - 86400000).toISOString();
+    api.tracking.set(ids[0], { id: ids[0], status: "posted", posted_at: at });
+    expect((await confirmPosting(f)).status).toBe(409);
+    expect((await getPool().query("select fulfillment_status from commerce_orders where id=$1", [f.orderId])).rows[0].fulfillment_status).toBe("production");
+    api.tracking.set(ids[1], { id: ids[1], status: "posted", posted_at: at });
+    expect((await confirmPosting(f)).status).toBe(200);
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.status).toBe("posted");
+  });
+  it("reconciles an already delivered shipment without regressing it back to shipped", async () => {
+    const f = await fixture(), api = provider(); await issue(f);
+    const id = [...api.orders.keys()][0];
+    api.tracking.set(id, { id, status: "delivered", posted_at: new Date(Date.now() - 86400000).toISOString(), delivered_at: new Date(Date.now() - 3600000).toISOString() });
+    expect((await confirmPosting(f)).status).toBe(200);
+    expect((await getPool().query("select fulfillment_status from commerce_orders where id=$1", [f.orderId])).rows[0].fulfillment_status).toBe("completed");
+    expect((await buyerShippingForOrders(f.tenantId, [f.orderId])).get(f.orderId)?.status).toBe("delivered");
+  });
+  it("never accepts a tracking response for another label", async () => {
+    const f = await fixture(), api = provider({ trackingResponse: {} }); await issue(f);
+    const result = await confirmPosting(f);
+    expect(result.status).toBe(409); expect((await result.json()).error).toContain("etiqueta esperada");
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.status).toBe("label_ready");
+    expect(api.calls().filter(call => call[1] === "/me/shipment/checkout")).toHaveLength(1);
+  });
+  it("rejects a mismatched label ID even when the response key matches", async () => {
+    const f = await fixture(), api = provider(); await issue(f);
+    const id = [...api.orders.keys()][0];
+    api.tracking.set(id, { id: randomUUID(), status: "posted", posted_at: new Date().toISOString() });
+    expect((await confirmPosting(f)).status).toBe(409);
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.status).toBe("label_ready");
+  });
+  it("returns the reconnect response without advancing the order when tracking is unauthenticated", async () => {
+    const f = await fixture(), api = provider(); await issue(f);
+    const original = vi.mocked(commerceShippingRequest).getMockImplementation()!;
+    vi.mocked(commerceShippingRequest).mockImplementation(async (...args) => {
+      if (args[1] === "/me/shipment/tracking") throw new MelhorEnvioRequestError("Unauthenticated.", 401, {});
+      return original(...args);
+    });
+    const result = await confirmPosting(f);
+    expect(result.status).toBe(409);
+    expect(await result.json()).toMatchObject({ provider: "melhor_envio", code: "melhor_envio_oauth_invalid", reconnectRequired: true });
+    expect((await getOrderShipment(f.tenantId, f.orderId))?.status).toBe("label_ready");
+    expect(api.calls().filter(call => call[1] === "/me/shipment/checkout")).toHaveLength(1);
+  });
+  it("does not query another tenant's shipment before confirming posting", async () => {
+    const f = await fixture(), other = await fixture(), api = provider(); await issue(f);
+    vi.mocked(commerceShippingRequest).mockClear();
+    expect((await confirmPosting({ tenantId: other.tenantId, orderId: f.orderId })).status).toBe(404);
+    expect(api.calls()).toHaveLength(0);
+  });
+  it.each(["pending", "test", "cancelled"])("does not query tracking for an ineligible %s order", async reason => {
+    const f = await fixture(), api = provider(); await issue(f);
+    const update = reason === "pending" ? "payment_status='pending'" : reason === "test" ? "payment_environment='test'" : "cancelled_at=now()";
+    await getPool().query(`update commerce_orders set ${update} where id=$1`, [f.orderId]);
+    vi.mocked(commerceShippingRequest).mockClear();
+    expect((await confirmPosting(f)).status).toBe(409);
+    expect(api.calls()).toHaveLength(0);
+  });
   function webhook(data: Record<string, unknown>, event: string, secret = "webhook-test-secret") {
     const body = JSON.stringify({ event, data });
     return new Request("https://platform.example.test/api/commerce/webhooks/melhor-envio", { method: "POST", headers: { "x-me-signature": createHmac("sha256", secret).update(body).digest("base64") }, body });

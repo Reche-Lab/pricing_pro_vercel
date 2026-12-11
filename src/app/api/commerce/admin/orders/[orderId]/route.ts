@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { commerceTransaction } from "@/repositories/commerce";
 import { CommerceError } from "@/domain/commerce/commerce";
-import { assertCommerceProofsReady } from "@/services/commerce/order-artworks";
+import { assertCommerceProofsReady, authorizedCommerceOrder } from "@/services/commerce/order-artworks";
 import {
   checkCommerceOrigin,
   readCommerceBody,
@@ -17,6 +17,10 @@ import { scheduleCommerceOlist } from "@/services/commerce/olist-schedule";
 import { commerceOlistSettingsSchema, commerceOlistShippingBlock } from "@/domain/commerce/olist";
 import { getAdditionalDelivery } from "@/repositories/commerce-additional-delivery";
 import { effectiveDeliveryOrder } from "@/domain/commerce/additional-delivery";
+import { getOrderShipment } from "@/repositories/commerce-shipping";
+import { performCommerceOrderShipping } from "@/services/commerce/order-shipping";
+import { MelhorEnvioRequestError } from "@/services/melhor-envio/melhor-envio";
+import { melhorEnvioErrorPayload } from "@/services/melhor-envio/errors";
 export const maxDuration = 60;
 const schema = z
   .object({
@@ -36,7 +40,19 @@ export async function POST(
       .uuid()
       .parse((await params).orderId);
     const input = await readCommerceBody(request, schema);
-    await commerceTransaction(async (client) => {
+    if (input.action === "shipped") {
+      const order = await authorizedCommerceOrder(session.tenantId, orderId, null);
+      const adjustment = await getAdditionalDelivery(session.tenantId, orderId);
+      const deliveryOrder = effectiveDeliveryOrder(order, adjustment);
+      if (order.payment_status === "paid" && order.payment_environment !== "test" && !order.cancelled_at && adjustment?.payment_status !== "pending" &&
+          ["production", "shipped", "completed"].includes(order.fulfillment_status) && deliveryOrder.snapshot.delivery !== "pickup" && deliveryOrder.snapshot.shippingOption?.id?.startsWith("melhor_envio:")) {
+        const shipment = await getOrderShipment(session.tenantId, orderId);
+        // Reconciliation locks the order independently; never call it while
+        // holding the action transaction's order lock.
+        if (shipment && !["posted", "delivered"].includes(shipment.status)) await performCommerceOrderShipping(session.tenantId, orderId, session.userId, { action: "refresh" });
+      }
+    }
+    const result = await commerceTransaction(async (client) => {
       const order = (
         await client.query(
           "select * from commerce_orders where tenant_id=$1 and id=$2 and deleted_at is null for update",
@@ -62,6 +78,10 @@ export async function POST(
             "Confirme o pagamento antes de iniciar a produção.",
             409,
           );
+        if (input.action === "shipped" && ["shipped", "completed"].includes(order.fulfillment_status)) {
+          const shipment = (await client.query("select status from commerce_order_shipments where tenant_id=$1 and order_id=$2", [session.tenantId, orderId])).rows[0];
+          if (shipment && ["posted", "delivered"].includes(shipment.status)) return { alreadyCompleted: true };
+        }
         const previous = {
           production: "received",
           shipped: "production",
@@ -76,7 +96,7 @@ export async function POST(
           const deliveryOrder = effectiveDeliveryOrder(order, adjustment);
           if (deliveryOrder.snapshot.shippingOption?.id?.startsWith("melhor_envio:") && deliveryOrder.snapshot.delivery !== "pickup") {
             const shipment = (await client.query("select status from commerce_order_shipments where tenant_id=$1 and order_id=$2", [session.tenantId, orderId])).rows[0];
-            if ((!shipment && adjustment) || shipment && !["posted", "delivered"].includes(shipment.status)) throw new CommerceError("Aguarde a confirmação de postagem do Melhor Envio. Etiqueta emitida ainda não significa pedido postado.", 409);
+            if ((!shipment && adjustment) || shipment && !["posted", "delivered"].includes(shipment.status)) throw new CommerceError("A consulta do envio ainda não confirmou a postagem de todos os volumes. Clique em Atualizar envio e confira o rastreio. Nenhuma etiqueta ou cobrança será repetida.", 409);
           }
           const config = (await client.query("select c.settings from commerce_olist_settings c join integration_connections i on i.tenant_id=c.tenant_id and i.provider='olist' and i.status<>'disabled' and i.credentials_encrypted is not null where c.tenant_id=$1", [session.tenantId])).rows[0]?.settings;
           if (config?.enabled && config.autoInvoice !== false) {
@@ -103,8 +123,9 @@ export async function POST(
     console.info("Commerce order state updated.", { tenantId: session.tenantId, orderId, actorId: session.userId, action: input.action });
     if (input.action === "confirm_manual") scheduleCommerceOlist(session.tenantId, orderId);
     scheduleCommerceOrderNotifications(session.tenantId, orderId);
-    return commerceJson({ ok: true });
+    return commerceJson({ ok: true, ...result });
   } catch (error) {
+    if (error instanceof MelhorEnvioRequestError) return commerceJson(melhorEnvioErrorPayload(error), error.status === 401 ? 409 : 502);
     return commerceFailure(error, "order.admin_action");
   }
 }

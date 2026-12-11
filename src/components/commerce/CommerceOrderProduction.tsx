@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, CircleAlert, Download, Eye, Loader2, PackageCheck, Printer, Truck, X } from "lucide-react";
 import { orderProductionState, type OrderWorkspaceItem } from "@/domain/commerce/order-workflow";
 import { storeRequest } from "./store-http";
+import { requestMelhorEnvioReconnect } from "@/lib/melhor-envio/browser-request";
+import { isMelhorEnvioReconnectRequired } from "@/lib/melhor-envio/oauth-errors";
 import s from "./order-progress.module.css";
 
 export function CommerceOrderProduction({ order, canManage, shippingBlockedReason, guided = false, actionTarget, pickup = false }: { order: OrderWorkspaceItem; canManage: boolean; shippingBlockedReason?: string | null; guided?: boolean; actionTarget?: HTMLElement | null; pickup?: boolean }) {
@@ -14,6 +16,7 @@ export function CommerceOrderProduction({ order, canManage, shippingBlockedReaso
   const [printGuidance, setPrintGuidance] = useState(false);
   const productionPanel = useRef<HTMLElement>(null), printPreview = useRef<HTMLAnchorElement>(null);
   const pendingPrintFocus = useRef(false);
+  const preserveNote = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { const refresh = () => router.refresh(); window.addEventListener("commerce:artworks-updated", refresh); return () => window.removeEventListener("commerce:artworks-updated", refresh); }, [router]);
   useEffect(() => { if (!action) return; const overflow = document.body.style.overflow; document.body.style.overflow = "hidden"; dialog.current?.showModal?.(); return () => { document.body.style.overflow = overflow; }; }, [action]);
@@ -34,7 +37,7 @@ export function CommerceOrderProduction({ order, canManage, shippingBlockedReaso
   const ready = order.approved_artworks >= order.required_artworks;
   const printQuery = new URLSearchParams({ pdf: "1", cutLines: cutLines ? "1" : "0", orderSheet: orderSheet ? "1" : "0", includeContact: orderSheet && includeContact ? "1" : "0", includeValues: orderSheet && includeValues ? "1" : "0", identifySheets: identifySheets ? "1" : "0" });
   const pdf = `/api/commerce/admin/orders/${order.id}/files?${printQuery}`;
-  const nextAction = canManage && next ? <button type="button" disabled={busy || (next === "production" && !ready) || (next === "shipped" && Boolean(shippingBlockedReason))} title={next === "shipped" && shippingBlockedReason ? shippingBlockedReason : next === "production" && !ready ? "Aguarde a aprovação do cliente ou a liberação interna das artes." : labels[next]} className={`focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${guided ? "bg-emerald-400 text-zinc-950 hover:bg-emerald-300" : "w-full border border-zinc-700 hover:bg-zinc-900"}`} onClick={() => { setAction(next); setNote(""); setError(""); }}>{next === "shipped" ? <Truck size={16}/> : <PackageCheck size={16}/>}{labels[next]}</button> : null;
+  const nextAction = canManage && next ? <button type="button" disabled={busy || (next === "production" && !ready) || (next === "shipped" && Boolean(shippingBlockedReason))} title={next === "shipped" && shippingBlockedReason ? shippingBlockedReason : next === "production" && !ready ? "Aguarde a aprovação do cliente ou a liberação interna das artes." : labels[next]} className={`focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${guided ? "bg-emerald-400 text-zinc-950 hover:bg-emerald-300" : "w-full border border-zinc-700 hover:bg-zinc-900"}`} onClick={() => { setAction(next); if (!preserveNote.current) setNote(""); preserveNote.current = false; setError(""); }}>{next === "shipped" ? <Truck size={16}/> : <PackageCheck size={16}/>}{labels[next]}</button> : null;
   return <section ref={productionPanel} tabIndex={-1} aria-label="Produção e impressão" data-print-guidance={printGuidance || undefined} className={`${s.printPanel} ${guided ? `${s.panel} ${s.production} space-y-4` : "min-w-0 space-y-4 border-y border-zinc-800 py-5"}`}>
     <div className={guided ? s.sectionHeading : "flex items-center gap-2"}><span className={guided ? s.sectionIcon : undefined}><Printer size={18} className="text-emerald-400" /></span><div><h2 className="font-semibold">Produção e impressão</h2>{guided ? <small>Folhas A4 e ficha do pedido</small> : null}</div>{guided ? <span className={s.statusBadge} data-ready={state.printable} data-neutral={!order.required_artworks}>{state.printable ? "Impressão liberada" : order.required_artworks ? `${order.approved_artworks}/${order.required_artworks} artes` : "Sem artes"}</span> : null}</div>
     {!guided ? <><p role="status" className={`flex items-center gap-2 text-sm ${state.key === "ready" ? "text-emerald-300" : "text-amber-200"}`}>{state.key === "ready" ? <PackageCheck size={17} /> : <CircleAlert size={17} />}{state.label}</p>
@@ -51,7 +54,19 @@ export function CommerceOrderProduction({ order, canManage, shippingBlockedReaso
     {action ? <dialog ref={dialog} aria-labelledby="commerce-order-action" className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/75" onCancel={event => { if (busy) event.preventDefault(); else setAction(null); }}>
       <form onSubmit={async event => {
         event.preventDefault(); if (busy) return; setBusy(true); setError("");
-        try { await storeRequest(`/api/commerce/admin/orders/${order.id}`, "POST", { action, note }); if (action === "production") { pendingPrintFocus.current = true; setPrintGuidance(true); } setAction(null); router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }
+        try {
+          if (action === "shipped") {
+            const response = await fetch(`/api/commerce/admin/orders/${order.id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, note }), cache: "no-store" });
+            const data = await response.json().catch(() => null);
+            if (isMelhorEnvioReconnectRequired(data)) {
+              // A native modal would otherwise hide the reconnection dialog.
+              dialog.current?.close(); setAction(null); preserveNote.current = true;
+              requestMelhorEnvioReconnect();
+            }
+            if (!response.ok) throw new Error(data?.error ?? "Não foi possível consultar a postagem. Atualize o envio e tente novamente.");
+          } else await storeRequest(`/api/commerce/admin/orders/${order.id}`, "POST", { action, note });
+          if (action === "production") { pendingPrintFocus.current = true; setPrintGuidance(true); } setAction(null); router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated"));
+        }
         catch (e) { setError(e instanceof Error ? e.message : "Não foi possível atualizar o pedido."); }
         finally { setBusy(false); }
       }} className="space-y-4"><header className="flex items-start justify-between gap-3"><h2 id="commerce-order-action" className="font-semibold">{labels[action]}</h2><button className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-md border border-zinc-700" aria-label="Fechar confirmação" disabled={busy} type="button" onClick={() => setAction(null)}><X size={17} /></button></header><p className="text-sm leading-6 text-zinc-400">{action === "confirm_manual" ? "Confirme somente se o valor realmente foi recebido. Esta ação não realiza uma cobrança." : action === "production" ? "As artes ficarão bloqueadas para edição ao iniciar a produção. Confira a aprovação do cliente antes de continuar." : "A mudança ficará registrada no histórico do pedido."}</p><label className="grid gap-2 text-sm">Observação<textarea autoFocus className="min-h-24 w-full rounded-md border border-zinc-700 bg-zinc-900 p-3" required minLength={5} maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>{error ? <p role="alert" className="rounded-md bg-rose-400/10 p-3 text-sm text-rose-200">{error}</p> : null}<div className="flex flex-wrap justify-end gap-2"><button type="button" className="min-h-10 rounded-md border border-zinc-700 px-3 text-sm" disabled={busy} onClick={() => setAction(null)}>Voltar</button><button className="inline-flex min-h-10 items-center gap-2 rounded-md bg-emerald-400 px-4 text-sm font-semibold text-zinc-950 disabled:opacity-40" disabled={busy || note.trim().length < 5}>{busy ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}Confirmar</button></div></form>
