@@ -81,9 +81,23 @@ mantém essa jornada e oferece o retorno ao orçamento.
 
 As cópias são privadas e independentes por produto. Em modelos dupla face, a
 mesma imagem é vinculada à frente e ao verso, com aviso na seleção. A prévia é
-ilustrativa: enquadramento e aprovação continuam no carrinho; não são concedidos
+ilustrativa: a aprovação continua no carrinho; não são concedidos
 descontos de arte aprovada antes dessa conferência. Itens já presentes são
 preservados; seleções idênticas ainda sem edição podem somar quantidades.
+
+A janela inclui **Ajuste a imagem ao produto** logo abaixo da simulação. O tamanho
+pode ser alterado por controle deslizante ou pelos botões de aumentar e diminuir;
+o botão de restaurar retorna ao encaixe centralizado sugerido. Cada produto mantém
+seu próprio ajuste, mesmo ao alternar entre os itens do kit. A sugestão considera
+as proporções do original e o limite visível (sangria) configurado no produto,
+sem cortar ou modificar o arquivo original. Não há análise semântica de textos ou
+símbolos: as bordas e a leitura ainda precisam ser conferidas no carrinho.
+
+O enquadramento é salvo em `initial_crop` na cópia privada, com o hash da geometria,
+tanto na loja quanto na prévia. Não aprova a arte, não gera arquivo de impressão e
+não concede desconto antecipadamente. Cópias com enquadramentos diferentes não
+são somadas no mesmo grupo. O ajuste não refaz preços ou requisições de frete.
+Esta melhoria reutiliza as colunas existentes e não exige uma nova migration.
 
 Antes do deploy, aplique
 `supabase/migrations/0104_commerce_library_cart_requests.sql`. Essa tabela guarda

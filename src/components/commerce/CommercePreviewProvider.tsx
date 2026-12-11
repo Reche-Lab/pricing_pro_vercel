@@ -155,7 +155,7 @@ export function CommercePreviewProvider({
               const result = await storeRequest(`${api}/library/select`, "POST", { artworkId: input.artworkId, productId: item.productId });
               if (result.version && result.version !== input.artworkVersion) throw new Error("A arte foi atualizada. Reabra a galeria.");
               const id = crypto.randomUUID();
-              staged.push({ id, product_id: product.id, file_name: result.fileName, approved_at: null, crop: null, initial_crop: result.initialCrop, editing_allowed: result.editingAllowed, source: { fileName: result.fileName, mimeType: result.mimeType, fileSize: result.fileSize, dataUrl: result.dataUrl } });
+              staged.push({ id, product_id: product.id, file_name: result.fileName, approved_at: null, crop: null, initial_crop: item.crop ?? result.initialCrop, editing_allowed: result.editingAllowed, source: { fileName: result.fileName, mimeType: result.mimeType, fileSize: result.fileSize, dataUrl: result.dataUrl } });
               additions.push(libraryKitLine(product, item.quantity, title, crypto.randomUUID(), id));
             }
             const artworks = [...snapshot.artworks, ...staged], next = appendLibraryKit(snapshot.lines, additions);

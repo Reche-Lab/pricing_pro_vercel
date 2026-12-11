@@ -24,6 +24,7 @@ import {
 import { addLibraryKit } from "@/services/commerce/library-cart";
 import { discoverySource } from "../fixtures/commerce-discovery";
 import type { LibraryKitInput } from "@/domain/commerce/library-cart";
+import { geometryHash } from "@/repositories/commerce";
 const memory = vi.hoisted(() => ({
   files: new Map<string, { bytes: Uint8Array; contentType: string }>(),
   uploads: 0,
@@ -350,6 +351,68 @@ describe.skipIf(!url)("atomic campaign kit in isolated Postgres", () => {
         path.includes(`/${session.id}/`),
       ),
     ).toHaveLength(2);
+  });
+  it("persists each product frame without approval, only merges identical frames and reconciles retries", async () => {
+    const frame = {
+      scale: 0.87,
+      offsetX: 0,
+      offsetY: 0,
+      rotationDegrees: 0,
+      backgroundColor: null,
+    };
+    input.items = input.items.map((item, index) => ({
+      ...item,
+      crop: { ...frame, scale: index ? 1.2 : 0.87 },
+    }));
+    const first = await addLibraryKit(store, session, input);
+    let arts = await copies();
+    for (const item of input.items) {
+      const art = arts.find((row) => row.product_id === item.productId);
+      expect(art.initial_crop).toEqual({
+        ...item.crop,
+        geometryHash: geometryHash(
+          products.find((p) => p.id === item.productId)!,
+        ),
+      });
+      expect(art.approved_at).toBeNull();
+      expect(art.prepared_path).toBeNull();
+      expect(art.crop).toBeNull();
+    }
+    expect(await addLibraryKit(store, session, input)).toEqual({
+      ...first,
+      alreadyAdded: true,
+    });
+    await expect(
+      addLibraryKit(store, session, {
+        ...input,
+        items: [{ ...input.items[0], crop: { ...frame, scale: 1.4 } }],
+      }),
+    ).rejects.toThrow("outros itens");
+    session = await current();
+    await addLibraryKit(store, session, {
+      ...input,
+      requestId: randomUUID(),
+      revision: session.revision,
+    });
+    expect((await current()).cart).toHaveLength(2);
+    expect(await copies()).toHaveLength(2);
+    session = await current();
+    await addLibraryKit(store, session, {
+      ...input,
+      requestId: randomUUID(),
+      revision: session.revision,
+      items: [{ ...input.items[0], crop: { ...frame, scale: 1.4 } }],
+    });
+    arts = await copies();
+    expect((await current()).cart).toHaveLength(3);
+    expect(arts).toHaveLength(3);
+    expect(arts.find((row) => row.initial_crop.scale === 1.4)).toBeTruthy();
+    expect(
+      arts
+        .filter((row) => row.product_id === products[0].id)
+        .map((row) => row.initial_crop.scale)
+        .sort(),
+    ).toEqual([0.87, 1.4]);
   });
   it("does not merge a customized selection carrying production instructions", async () => {
     await addLibraryKit(store, session, input);

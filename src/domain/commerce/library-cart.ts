@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CommerceError, type PriceProduct } from "./commerce";
 import type { CartLine } from "./schemas";
+import { libraryCropSchema } from "./library";
 
 export const libraryKitSchema = z
   .object({
@@ -15,6 +16,7 @@ export const libraryKitSchema = z
           .object({
             productId: z.string().uuid(),
             quantity: z.number().int().min(1).max(50000),
+            crop: libraryCropSchema.optional(),
           })
           .strict(),
       )

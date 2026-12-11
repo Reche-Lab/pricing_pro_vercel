@@ -10,12 +10,14 @@ import {
   Loader2,
   Minus,
   Plus,
+  RotateCcw,
   ShoppingBag,
   Trash2,
   WandSparkles,
 } from "lucide-react";
 import type { publicCommerceProduct } from "@/repositories/commerce";
-import type { LibraryArtwork } from "@/domain/commerce/library";
+import type { LibraryArtwork, LibraryCrop } from "@/domain/commerce/library";
+import { suggestLibraryFrame } from "@/domain/commerce/library-framing";
 import {
   libraryKitLine,
   type LibraryKitInput,
@@ -30,7 +32,12 @@ import { storeMoney, storeRequest } from "./store-http";
 import styles from "./library.module.css";
 
 type Product = ReturnType<typeof publicCommerceProduct>;
-type Selection = { id: string; productId: string; quantity: string };
+type Selection = {
+  id: string;
+  productId: string;
+  quantity: string;
+  crop?: LibraryCrop;
+};
 type KitFlight = {
   id: number;
   image: string;
@@ -40,7 +47,6 @@ type KitFlight = {
   dx: number;
   dy: number;
 };
-const defaultFrame = { scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 };
 export function StoreLibraryQuickBuy({
   artwork,
   products,
@@ -126,16 +132,39 @@ export function StoreLibraryQuickBuy({
   const key = JSON.stringify(lines),
     currentQuote = quote?.key === key ? quote : null;
   const selected = compatible.find((p) => p.id === activeProduct);
-  const chosenProducts = compatible.filter((product) =>
-    selections.some((row) => row.productId === product.id),
+  const activeSelection = selections.find(
+    (row) => row.productId === activeProduct,
   );
-  const teamAvailable = chosenProducts.length
-    ? chosenProducts.every(
-        (product) => product.artworkOptions?.allowTeamPreparation,
-      )
-    : compatible.some(
-        (product) => product.artworkOptions?.allowTeamPreparation,
-      );
+  const initialFrame = useMemo(
+    () =>
+      selected?.geometry
+        ? suggestLibraryFrame(
+            artwork.width,
+            artwork.height,
+            selected.geometry,
+            selected.margins,
+          )
+        : undefined,
+    [selected, artwork.width, artwork.height],
+  );
+  const frame = activeSelection?.crop ?? initialFrame;
+  const teamAvailable = Boolean(selected?.artworkOptions?.allowTeamPreparation);
+  const kitItems = lines.map((line) => {
+    const product = compatible.find((p) => p.id === line.productId)!;
+    return {
+      productId: line.productId,
+      quantity: line.quantity,
+      crop:
+        selections.find((row) => row.id === line.id)?.crop ??
+        suggestLibraryFrame(
+          artwork.width,
+          artwork.height,
+          product.geometry!,
+          product.margins,
+        ),
+    };
+  });
+  const requestKey = JSON.stringify({ key, items: kitItems });
   useEffect(() => {
     if (!lines.length || result) return;
     let active = true;
@@ -238,6 +267,17 @@ export function StoreLibraryQuickBuy({
     setError("");
     setPriceError("");
   }
+  function adjustFrame(crop: LibraryCrop) {
+    if (locked.current || !activeSelection) return;
+    setSelections((rows) =>
+      rows.map((row) =>
+        row.id === activeSelection.id ? { ...row, crop } : row,
+      ),
+    );
+    attempt.current = null;
+    frozenKey.current = null;
+    setError("");
+  }
   async function add(event: React.FormEvent) {
     event.preventDefault();
     if (locked.current || invalid || !currentQuote) return;
@@ -245,7 +285,7 @@ export function StoreLibraryQuickBuy({
     setBusy(true);
     setError("");
     try {
-      if (!attempt.current || frozenKey.current !== key) {
+      if (!attempt.current || frozenKey.current !== requestKey) {
         const cart = preview
           ? simulation?.cart
           : await storeRequest(`${api}/cart`);
@@ -256,12 +296,9 @@ export function StoreLibraryQuickBuy({
           artworkVersion: artwork.version,
           revision: cart.revision,
           intent: quoting ? "quote" : "purchase",
-          items: lines.map((line) => ({
-            productId: line.productId,
-            quantity: line.quantity,
-          })),
+          items: kitItems,
         };
-        frozenKey.current = key;
+        frozenKey.current = requestKey;
       }
       const response: LibraryKitResult = preview
         ? await simulation!.addLibraryKit(
@@ -393,6 +430,9 @@ export function StoreLibraryQuickBuy({
                 aria-label={`Prévia de ${selected.name}`}
               >
                 <strong>Como fica no produto</strong>
+                <span className={styles.quickPreviewProduct}>
+                  {selected.name}
+                </span>
                 <div className={styles.quickMockups}>
                   {(["front", "back"] as const).map((side) => (
                     <div key={side}>
@@ -403,7 +443,7 @@ export function StoreLibraryQuickBuy({
                         model={selected.artworkOptions?.mockup}
                         doubleSided={selected.artworkOptions?.doubleSided}
                         rimColor={selected.artworkOptions?.rimColor}
-                        frame={defaultFrame}
+                        frame={frame}
                         name={selected.name}
                         fixedSide={side}
                         compact
@@ -411,9 +451,108 @@ export function StoreLibraryQuickBuy({
                     </div>
                   ))}
                 </div>
+                {frame && initialFrame ? (
+                  <fieldset className={styles.quickFrame} disabled={busy}>
+                    <legend>Ajuste a imagem ao produto</legend>
+                    <div className={styles.quickFrameHeading}>
+                      <label htmlFor={`${inputId}-scale`}>
+                        Tamanho da imagem
+                      </label>
+                      <span aria-hidden="true">
+                        {Math.round(frame.scale * 100)}%
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.iconButton}
+                        title="Restaurar o enquadramento centralizado sugerido para este produto"
+                        aria-label="Centralizar e ajustar imagem"
+                        onClick={() => adjustFrame(initialFrame)}
+                      >
+                        <RotateCcw size={16} />
+                      </button>
+                    </div>
+                    <div className={styles.quickFrameScale}>
+                      <button
+                        type="button"
+                        className={styles.iconButton}
+                        title="Diminuir a imagem no produto"
+                        aria-label="Diminuir imagem"
+                        disabled={busy || frame.scale <= 0.1}
+                        onClick={() =>
+                          adjustFrame({
+                            ...frame,
+                            scale: Math.max(
+                              0.1,
+                              Math.round((frame.scale - 0.05) * 100) / 100,
+                            ),
+                          })
+                        }
+                      >
+                        <Minus size={16} />
+                      </button>
+                      <input
+                        id={`${inputId}-scale`}
+                        type="range"
+                        min="0.1"
+                        max="5"
+                        step="any"
+                        value={frame.scale}
+                        aria-valuetext={`${Math.round(frame.scale * 100)}%`}
+                        title="Ajustar o tamanho da imagem no produto"
+                        onChange={(event) =>
+                          adjustFrame({
+                            ...frame,
+                            scale: Number(event.target.value),
+                          })
+                        }
+                      />
+                      <button
+                        type="button"
+                        className={styles.iconButton}
+                        title="Aumentar a imagem no produto"
+                        aria-label="Aumentar imagem"
+                        disabled={busy || frame.scale >= 5}
+                        onClick={() =>
+                          adjustFrame({
+                            ...frame,
+                            scale: Math.min(
+                              5,
+                              Math.round((frame.scale + 0.05) * 100) / 100,
+                            ),
+                          })
+                        }
+                      >
+                        <Plus size={16} />
+                      </button>
+                    </div>
+                    <small>
+                      Encaixe centralizado sugerido. Confira textos e bordas; a
+                      aprovação será feita no carrinho.
+                    </small>
+                  </fieldset>
+                ) : null}
                 <small>
                   Simulação ilustrativa com a mesma arte no produto.
                 </small>
+                <div className={styles.quickPending}>
+                  <WandSparkles size={18} aria-hidden="true" />
+                  <p>
+                    No carrinho, você pode{" "}
+                    <strong>ajustar o tamanho da imagem ao produto</strong>
+                    {teamAvailable ? (
+                      <>
+                        {" "}
+                        ou deixar os ajustes finais com{" "}
+                        {storeName
+                          ? `a equipe da ${storeName}`
+                          : "a nossa equipe"}
+                        .
+                      </>
+                    ) : (
+                      <> e conferir o enquadramento antes de aprovar.</>
+                    )}
+                  </p>
+                </div>
               </div>
             ) : null}
             <div className={styles.quickProducts}>
@@ -485,6 +624,7 @@ export function StoreLibraryQuickBuy({
                             change(row.id, {
                               productId: event.target.value,
                               quantity: next ? String(next.minQuantity) : "",
+                              crop: undefined,
                             });
                             setActiveProduct(event.target.value);
                           }}
@@ -677,25 +817,6 @@ export function StoreLibraryQuickBuy({
                   ) : null}
                 </button>
               ) : null}
-              <div className={styles.quickPending}>
-                <WandSparkles size={18} aria-hidden="true" />
-                <p>
-                  No carrinho, você pode{" "}
-                  <strong>ajustar o tamanho da imagem ao produto</strong>
-                  {teamAvailable ? (
-                    <>
-                      {" "}
-                      ou deixar os ajustes finais com{" "}
-                      {storeName
-                        ? `a equipe da ${storeName}`
-                        : "a nossa equipe"}
-                      .
-                    </>
-                  ) : (
-                    <> e conferir o enquadramento antes de aprovar.</>
-                  )}
-                </p>
-              </div>
             </div>
           </div>
           <footer className={styles.quickFooter}>

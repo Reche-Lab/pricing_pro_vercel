@@ -54,6 +54,36 @@ describe("campaign quick purchase public boundary", () => {
     expect(buyerContext).toHaveBeenCalledWith("shop", true);
     expect(addLibraryKit).toHaveBeenCalledWith(store, session, input);
   });
+  it("accepts a bounded pending frame without allowing a forged geometry or approval", async () => {
+    const crop = {
+      scale: 0.85,
+      offsetX: 0,
+      offsetY: 0,
+      rotationDegrees: 0,
+      backgroundColor: null,
+    };
+    const framed = { ...input, items: [{ ...input.items[0], crop }] };
+    expect((await call(framed)).status).toBe(200);
+    expect(addLibraryKit).toHaveBeenCalledWith(store, session, framed);
+    expect(
+      (
+        await call({
+          ...input,
+          items: [
+            { ...input.items[0], crop: { ...crop, geometryHash: "forged" } },
+          ],
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await call({
+          ...input,
+          items: [{ ...input.items[0], crop: { ...crop, approved: true } }],
+        })
+      ).status,
+    ).toBe(400);
+  });
   it("rejects cross-origin requests before reading or creating a buyer session", async () => {
     expect((await call(input, "https://attacker.test")).status).toBe(403);
     expect(buyerContext).not.toHaveBeenCalled();

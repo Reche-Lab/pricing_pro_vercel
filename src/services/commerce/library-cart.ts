@@ -22,6 +22,8 @@ import {
   deleteArtworkObject,
 } from "@/services/storage/artwork-storage";
 import { librarySelectionSource } from "./library";
+import { sameLibraryFrame } from "@/domain/commerce/library-framing";
+import type { LibraryCrop } from "@/domain/commerce/library";
 
 export async function addLibraryKit(
   store: CommerceStore,
@@ -144,8 +146,12 @@ export async function addLibraryKit(
       );
     const freshProducts = await commerceProducts(store.tenant_id, client);
     const originals = (
-      await client.query<{ id: string; product_id: string }>(
-        `select id,product_id from commerce_artworks where tenant_id=$1 and session_id=$2 and library_artwork_id=$3 and library_version=$4
+      await client.query<{
+        id: string;
+        product_id: string;
+        initial_crop: (LibraryCrop & { geometryHash?: string }) | null;
+      }>(
+        `select id,product_id,initial_crop from commerce_artworks where tenant_id=$1 and session_id=$2 and library_artwork_id=$3 and library_version=$4
       and content_hash=$5 and crop is null and prepared_path is null and approved_at is null`,
         [store.tenant_id, session.id, art.id, art.version, art.content_hash],
       )
@@ -170,7 +176,12 @@ export async function addLibraryKit(
         (line) =>
           line.productId === product.id &&
           originals.some(
-            (a) => a.id === line.artworkId && a.product_id === product.id,
+            (a) =>
+              a.id === line.artworkId &&
+              a.product_id === product.id &&
+              (!item.crop ||
+                a.initial_crop?.geometryHash === geometryHash(product)) &&
+              sameLibraryFrame(a.initial_crop, item.crop),
           ) &&
           (!line.backArtworkId || line.backArtworkId === line.artworkId) &&
           !line.productionNotes?.trim() &&
@@ -180,8 +191,9 @@ export async function addLibraryKit(
       let artworkId = reusable?.artworkId;
       if (!artworkId) {
         const path = staged.find((s) => s.productId === product.id)!.path;
-        const crop =
-          binding.initial_crop?.geometryHash === geometryHash(product)
+        const crop = item.crop
+          ? { ...item.crop, geometryHash: geometryHash(product) }
+          : binding.initial_crop?.geometryHash === geometryHash(product)
             ? binding.initial_crop
             : null;
         artworkId = (

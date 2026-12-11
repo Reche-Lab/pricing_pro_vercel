@@ -27,15 +27,18 @@ vi.mock("@/components/commerce/StoreProductMockup", () => ({
     name,
     fixedSide,
     doubleSided,
+    frame,
   }: {
     name: string;
     fixedSide: string;
     doubleSided: boolean;
+    frame: { scale: number };
   }) => (
     <div
       role="img"
       aria-label={`${name} ${fixedSide}`}
       data-double-sided={doubleSided}
+      data-scale={frame.scale}
     />
   ),
 }));
@@ -167,6 +170,87 @@ async function select(index = 0, productId = products[index].id) {
   );
 }
 describe("campaign quick purchase", () => {
+  it("adjusts the live preview per product, preserves it in the cart and keeps approval pending", async () => {
+    mount(true);
+    await select();
+    const scale = screen.getByRole("slider", { name: "Tamanho da imagem" });
+    expect(Number((scale as HTMLInputElement).value)).toBeLessThan(1);
+    fireEvent.change(scale, { target: { value: "1.35" } });
+    expect(
+      screen.getByRole("img", { name: `${discoveryProduct.name} front` }),
+    ).toHaveAttribute("data-scale", "1.35");
+    expect(
+      screen
+        .getByText(/No carrinho, você pode/)
+        .closest('[aria-label^="Prévia de"]'),
+    ).toContainElement(
+      screen.getByText("Simulação ilustrativa com a mesma arte no produto."),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Adicionar outro produto com esta arte",
+      }),
+    );
+    await select(1);
+    fireEvent.change(
+      screen.getByRole("slider", { name: "Tamanho da imagem" }),
+      { target: { value: "0.65" } },
+    );
+    fireEvent.focus(screen.getAllByRole("combobox", { name: "Modelo" })[0]);
+    expect(
+      screen.getByRole("slider", { name: "Tamanho da imagem" }),
+    ).toHaveValue("1.35");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Adicionar ao carrinho" }),
+    );
+    await screen.findByRole("region", { name: "Produtos adicionados" });
+    const state = JSON.parse(
+      screen.getByLabelText("Itens simulados").textContent!,
+    );
+    expect(
+      state.artworks.map(
+        (item: { initial_crop: { scale: number } }) => item.initial_crop.scale,
+      ),
+    ).toEqual([1.35, 0.65]);
+    expect(
+      state.artworks.every(
+        (item: { approved_at: unknown; crop: unknown }) =>
+          !item.approved_at && !item.crop,
+      ),
+    ).toBe(true);
+  });
+  it("resets the suggested frame without repricing or changing quantities", async () => {
+    mount();
+    await select();
+    const priceCalls = () =>
+      vi
+        .mocked(storeRequest)
+        .mock.calls.filter(([url]) => url.endsWith("/price")).length;
+    const count = priceCalls();
+    const initial = (
+      screen.getByRole("slider", {
+        name: "Tamanho da imagem",
+      }) as HTMLInputElement
+    ).value;
+    fireEvent.click(screen.getByRole("button", { name: "Aumentar imagem" }));
+    expect(
+      (
+        screen.getByRole("slider", {
+          name: "Tamanho da imagem",
+        }) as HTMLInputElement
+      ).value,
+    ).not.toBe(initial);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Centralizar e ajustar imagem" }),
+    );
+    expect(
+      screen.getByRole("slider", { name: "Tamanho da imagem" }),
+    ).toHaveValue(initial);
+    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue(
+      "10",
+    );
+    expect(priceCalls()).toBe(count);
+  });
   it("celebrates a valid quantity as a kit selection without submitting the cart", async () => {
     mount();
     await select();
@@ -310,7 +394,13 @@ describe("campaign quick purchase", () => {
         artworkId: art.id,
         artworkVersion: art.version,
         revision: 4,
-        items: [{ productId: discoveryProduct.id, quantity: 50 }],
+        items: [
+          expect.objectContaining({
+            productId: discoveryProduct.id,
+            quantity: 50,
+            crop: expect.objectContaining({ offsetX: 0, offsetY: 0 }),
+          }),
+        ],
       }),
     );
     expect(

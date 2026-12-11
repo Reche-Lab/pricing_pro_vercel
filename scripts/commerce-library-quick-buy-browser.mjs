@@ -53,6 +53,8 @@ const art = {
   version: "00000000-0000-4000-8000-000000000011",
   title: "CIPA · Segurança no trabalho",
   description: "Uma campanha de prevenção para sua equipe.",
+  width: 480,
+  height: 480,
   product_ids: products.map((p) => p.id),
 };
 const bundle = await build({
@@ -281,6 +283,35 @@ try {
                 .data.some((value, i) => i % 4 === 3 && value > 0),
           ),
       );
+      const slider = page.getByRole("slider", { name: "Tamanho da imagem" });
+      const before = await page
+        .locator("canvas")
+        .first()
+        .evaluate((canvas) => canvas.toDataURL());
+      await page
+        .getByRole("button", { name: "Aumentar imagem", exact: true })
+        .click();
+      const chosenScale = Number(await slider.inputValue());
+      await page.waitForFunction(
+        (before) => document.querySelector("canvas").toDataURL() !== before,
+        before,
+      );
+      const preview = page.locator('[aria-label^="Prévia de"]');
+      const layout = await preview.evaluate((element) => {
+        const mockups = element.querySelector("canvas").getBoundingClientRect();
+        const controls = element
+          .querySelector("fieldset")
+          .getBoundingClientRect();
+        const text = [...element.querySelectorAll("small")]
+          .find((item) => item.textContent.includes("Simulação ilustrativa"))
+          .getBoundingClientRect();
+        const guidance = element.querySelector("p").getBoundingClientRect();
+        return controls.y >= mockups.bottom && guidance.y >= text.bottom;
+      });
+      assert.ok(
+        layout,
+        "Frame controls and cart guidance must follow the simulation",
+      );
       assert.equal(
         await dialog.evaluate(
           (element) => element.scrollWidth > element.clientWidth + 1,
@@ -289,7 +320,7 @@ try {
         `Dialog overflow ${width} ${theme}`,
       );
       await page.waitForTimeout(900);
-      await add.scrollIntoViewIfNeeded();
+      await slider.scrollIntoViewIfNeeded();
       const bounds = await add.boundingBox();
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
       assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 900);
@@ -306,6 +337,14 @@ try {
       assert.deepEqual(
         submissions.at(-1).items.map((item) => item.quantity),
         [50, 20],
+      );
+      assert.equal(submissions.at(-1).items[1].crop.scale, chosenScale);
+      assert.ok(
+        submissions
+          .at(-1)
+          .items.every(
+            (item) => item.crop.offsetX === 0 && item.crop.offsetY === 0,
+          ),
       );
       assert.equal(
         await page
