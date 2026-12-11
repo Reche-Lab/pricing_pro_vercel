@@ -135,7 +135,7 @@ export async function uploadLibraryArtwork(
   }
 }
 
-async function selectionSource(
+export async function librarySelectionSource(
   tenantId: string,
   artworkId: string,
   productId: string,
@@ -181,7 +181,7 @@ export async function previewLibrarySelection(
   artworkId: string,
   productId: string,
 ) {
-  const { art, file, crop } = await selectionSource(
+  const { art, file, crop } = await librarySelectionSource(
     tenantId,
     artworkId,
     productId,
@@ -195,10 +195,11 @@ export async function previewLibrarySelection(
     initialCrop: crop as LibraryCrop | null,
     editingAllowed: art.editable,
     title: art.title,
+    version: art.version,
   };
 }
 export async function studioLibrarySelection(tenantId: string, artworkId: string, productId: string, preview = false) {
-  const { art, file } = await selectionSource(tenantId, artworkId, productId, preview);
+  const { art, file } = await librarySelectionSource(tenantId, artworkId, productId, preview);
   if (!art.editable) throw new CommerceError("Esta arte não foi liberada para edição no Estúdio. Escolha outra arte pronta.", 403);
   return { fileName: art.file_name, mimeType: "image/webp", fileSize: file.bytes.length, dataUrl: encodeDataUrl("image/webp", file.bytes), title: art.title, version: art.version };
 }
@@ -208,7 +209,7 @@ export async function selectLibraryArtwork(
   artworkId: string,
   productId: string,
 ) {
-  const { art, file } = await selectionSource(
+  const { art, file } = await librarySelectionSource(
     tenantId,
     artworkId,
     productId,

@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 import React, { useState } from "react";
 import Link from "next/link";
-import { commerceProductPath } from "@/domain/commerce/product-urls";
+import { StoreLibraryQuickBuy } from "./StoreLibraryQuickBuy";
 import { ArrowLeft, ArrowRight, Images, Search, Sparkles } from "lucide-react";
 import {
   libraryQuerySchema,
@@ -290,6 +290,8 @@ export function StoreLibrary({
   campaignsOnly = false,
   initialCategoryId,
   initialArtworkId,
+  quoting = false,
+  onAdded,
 }: {
   slug: string;
   preview?: boolean;
@@ -300,6 +302,8 @@ export function StoreLibrary({
   campaignsOnly?: boolean;
   initialCategoryId?: string;
   initialArtworkId?: string;
+  quoting?: boolean;
+  onAdded?: () => Promise<void>;
 }) {
   const [selected, setSelected] = useState<LibraryArtwork | null>(null);
   const campaign = initial.campaigns.find((c) => c.slug === campaignSlug);
@@ -353,42 +357,7 @@ export function StoreLibrary({
           onInspect={setSelected}
         />
       )}
-      {selected ? (
-        <LibraryDialog
-          title={selected.title}
-          onClose={() => setSelected(null)}
-          wide
-        >
-          <div className={styles.inspector}>
-            <LibraryPicture
-              src={`${libraryApi(slug, preview)}/thumbnail/${selected.id}?v=${selected.version}`}
-              alt={selected.title}
-            />
-            <div>
-              <h3>Em qual produto vamos usar?</h3>
-              <p>
-                {selected.description ||
-                  "Escolha um produto compatível para conferir o enquadramento da sua arte."}
-              </p>
-              {products
-                .filter((p) => selected.product_ids.includes(p.id))
-                .map((p) => (
-                  <Link
-                    key={p.id}
-                    href={`${commerceProductPath(base, p)}?arte=${encodeURIComponent(selected.id)}`}
-                    className={styles.productChoice}
-                  >
-                    {p.imageUrl ? (
-                      <img src={p.imageUrl} alt="" width={56} height={56} />
-                    ) : null}
-                    <span>{p.name}</span>
-                    <ArrowRight size={17} />
-                  </Link>
-                ))}
-            </div>
-          </div>
-        </LibraryDialog>
-      ) : null}
+      {selected ? <StoreLibraryQuickBuy key={selected.id} artwork={selected} products={products} slug={slug} base={base} preview={preview} quoting={quoting} onAdded={onAdded} onClose={() => setSelected(null)}/> : null}
     </section>
   );
 }

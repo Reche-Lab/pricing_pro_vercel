@@ -6,6 +6,8 @@ import type { CartLine } from "@/domain/commerce/schemas";
 import type { StoreArtwork } from "./StoreArtworkTools";
 import { storeRequest } from "./store-http";
 import { artworkDiscountForLines } from "@/domain/commerce/artwork-benefit";
+import { appendLibraryKit, libraryKitFingerprint, libraryKitLine, type LibraryKitInput, type LibraryKitResult } from "@/domain/commerce/library-cart";
+import type { publicCommerceProduct } from "@/repositories/commerce";
 
 export type PreviewFile = {
   fileName: string;
@@ -26,6 +28,7 @@ type PreviewSession = {
   update: (lines: CartLine[]) => Promise<void>;
   upload: (productId: string, file: PreviewFile) => Promise<string>;
   chooseLibrary: (artworkId: string, productId: string) => Promise<string>;
+  addLibraryKit: (input: LibraryKitInput, products: ReturnType<typeof publicCommerceProduct>[], title: string) => Promise<LibraryKitResult>;
   prepare: (id: string, crop: PreviewCrop) => Promise<void>;
   approve: (id: string, lines?: CartLine[]) => Promise<{ newlyApproved: boolean; artworkDiscountCents: number | null }>;
   getArtwork: (id: string) => PreviewArtwork;
@@ -57,6 +60,8 @@ export function CommercePreviewProvider({
   const [cart, setCart] = useState<Cart>(emptyCart);
   const current = useRef(cart);
   const epoch = useRef(0);
+  const libraryRequests = useRef(new Map<string, { fingerprint: string; result: LibraryKitResult }>());
+  const kitBusy = useRef(false);
   const api = `/api/commerce/${slug}/preview`;
   function commit(next: Cart) {
     current.current = next;
@@ -99,6 +104,7 @@ export function CommercePreviewProvider({
         getArtwork: getArt,
         reset() {
           epoch.current++;
+          libraryRequests.current.clear();
           commit(emptyCart());
         },
         async update(lines) {
@@ -129,6 +135,40 @@ export function CommercePreviewProvider({
           const id = crypto.randomUUID();
           saveArt({ id, product_id: productId, file_name: result.fileName, approved_at: null, crop: null, initial_crop: result.initialCrop, editing_allowed: result.editingAllowed, source: { fileName: result.fileName, mimeType: result.mimeType, fileSize: result.fileSize, dataUrl: result.dataUrl } });
           return id;
+        },
+        async addLibraryKit(input, products, title) {
+          const fingerprint = libraryKitFingerprint(input), receipt = libraryRequests.current.get(input.requestId);
+          if (receipt) {
+            if (receipt.fingerprint !== fingerprint) throw new Error("Esta tentativa já foi utilizada com outros itens.");
+            return { ...receipt.result, alreadyAdded: true };
+          }
+          if (kitBusy.current) throw new Error("Aguarde a inclusão em andamento.");
+          if (libraryRequests.current.size >= 100) throw new Error("Reinicie a simulação para continuar.");
+          kitBusy.current = true;
+          try {
+            const version = epoch.current, snapshot = current.current;
+            if (snapshot.revision !== input.revision) throw new Error("O carrinho mudou. Confira a seleção e tente novamente.");
+            const staged: PreviewArtwork[] = [], additions: CartLine[] = [];
+            for (const item of input.items) {
+              const product = products.find(p => p.id === item.productId && p.personalized && p.geometry);
+              if (!product) throw new Error("Produto indisponível para esta arte.");
+              const result = await storeRequest(`${api}/library/select`, "POST", { artworkId: input.artworkId, productId: item.productId });
+              if (result.version && result.version !== input.artworkVersion) throw new Error("A arte foi atualizada. Reabra a galeria.");
+              const id = crypto.randomUUID();
+              staged.push({ id, product_id: product.id, file_name: result.fileName, approved_at: null, crop: null, initial_crop: result.initialCrop, editing_allowed: result.editingAllowed, source: { fileName: result.fileName, mimeType: result.mimeType, fileSize: result.fileSize, dataUrl: result.dataUrl } });
+              additions.push(libraryKitLine(product, item.quantity, title, crypto.randomUUID(), id));
+            }
+            const artworks = [...snapshot.artworks, ...staged], next = appendLibraryKit(snapshot.lines, additions);
+            if (artworks.length > 20 || next.lines.length > 40 || artworks.reduce((sum, art) => sum + art.source.dataUrl.length + (art.preparedUrl?.length ?? 0), 0) > 24 * 1024 * 1024) throw new Error("Limite de memória da prévia atingido. Reinicie a simulação.");
+            const calculation = await storeRequest(`${api}/price`, "POST", { lines: next.lines, readyArtworkIds: snapshot.artworks.filter(a => a.approved_at && a.preparedUrl).map(a => a.id) });
+            if (epoch.current !== version || current.current !== snapshot) throw new Error("A simulação mudou durante a inclusão. Tente novamente.");
+            const quote = await storeRequest(`${api}/price`, "POST", { lines: additions, readyArtworkIds: [] });
+            if (epoch.current !== version || current.current !== snapshot) throw new Error("A simulação mudou durante a inclusão. Tente novamente.");
+            const result: LibraryKitResult = { lineIds: next.lineIds, quantity: input.items.reduce((sum, item) => sum + item.quantity, 0), models: input.items.length, items: quote.items.map((item: LibraryKitResult["items"][number]) => ({ productId: item.productId, name: item.name, quantity: item.quantity, totalCents: item.totalCents })), environment: "test" };
+            commit({ ...snapshot, artworks, lines: next.lines, calculation, revision: snapshot.revision + 1 });
+            libraryRequests.current.set(input.requestId, { fingerprint, result });
+            return result;
+          } finally { kitBusy.current = false; }
         },
         async upload(productId, file) {
           const version = epoch.current;

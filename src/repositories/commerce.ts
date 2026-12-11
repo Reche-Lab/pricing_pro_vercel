@@ -489,8 +489,9 @@ export async function replaceCart(
   revision: number,
   lines: CartLine[],
   intent?: "purchase" | "quote",
+  transactionClient?: PoolClient,
 ) {
-  await commerceTransaction(async (client) => {
+  const work = async (client: PoolClient) => {
     const current = (await client.query<BuyerSession>("select * from commerce_sessions where tenant_id=$1 and id=$2 and revision=$3 and expires_at>now() for update", [store.tenant_id, session.id, revision])).rows[0];
     if (!current) throw new CommerceError("O carrinho mudou em outra aba. Atualize antes de continuar.", 409);
     const pending = (await client.query("select id from commerce_orders where tenant_id=$1 and session_id=$2 and cart_revision=$3 and cancelled_at is null and deleted_at is null and payment_status='pending'", [store.tenant_id, session.id, revision])).rows[0];
@@ -523,7 +524,9 @@ export async function replaceCart(
     if (intent) await client.query("update commerce_sessions set cart_intent=$3 where tenant_id=$1 and id=$2", [store.tenant_id, session.id, intent]);
     if (imported && lines.length) await client.query(`update commerce_buyer_quotes set session_id=$4,snapshot=jsonb_set(snapshot,'{lines}',$5::jsonb)
       where tenant_id=$1 and customer_id=$2 and id=$3`, [store.tenant_id, current.customer_id, imported.buyerQuoteId, session.id, JSON.stringify(lines)]);
-  });
+  };
+  if (transactionClient) await work(transactionClient);
+  else await commerceTransaction(work);
 }
 export async function createCommerceOrder(
   store: CommerceStore,

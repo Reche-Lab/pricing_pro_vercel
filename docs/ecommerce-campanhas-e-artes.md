@@ -70,3 +70,32 @@ O caso de produto desativado foi reproduzido antes da correção: vínculos anti
 podem ser mantidos/arquivados, mas novos vínculos continuam exigindo produto
 personalizado disponível. Testes focados de interface/regras foram repetidos após
 os ajustes finais. O build usa um worker e heap limitado a 1 GB.
+
+## Compra rápida e kits com a mesma arte
+
+A partir da galeria, abrir uma arte permite escolher modelo e quantidade sem
+passar pela página do produto. O comprador pode adicionar até dez modelos
+compatíveis, cada um com sua quantidade e preço por volume, e enviar toda a
+seleção ao carrinho em uma ação. Se estiver montando um orçamento, a janela
+mantém essa jornada e oferece o retorno ao orçamento.
+
+As cópias são privadas e independentes por produto. Em modelos dupla face, a
+mesma imagem é vinculada à frente e ao verso, com aviso na seleção. A prévia é
+ilustrativa: enquadramento e aprovação continuam no carrinho; não são concedidos
+descontos de arte aprovada antes dessa conferência. Itens já presentes são
+preservados; seleções idênticas ainda sem edição podem somar quantidades.
+
+Antes do deploy, aplique
+`supabase/migrations/0104_commerce_library_cart_requests.sql`. Essa tabela guarda
+o recibo da inclusão por sessão e tentativa: repetir uma solicitação após uma
+falha de conexão não duplica o kit. Arquivos, vínculos e atualização do carrinho
+são confirmados juntos; mudanças em outra aba, no acervo ou no catálogo não
+podem sobrescrever silenciosamente a seleção. Pedidos aguardando pagamento
+continuam exigindo a ação de editar itens do fluxo existente.
+
+A prévia privada usa apenas memória e as rotas de simulação, sem escrever no
+carrinho real nem aprovar a arte automaticamente. A verificação visual isolada
+pode ser repetida com `node scripts/commerce-library-quick-buy-browser.mjs`
+(Playwright disponível localmente; `PLAYWRIGHT_MODULE` pode indicar o módulo).
+Os testes de banco exigem uma base PostgreSQL local descartável com nome
+`commerce_test_*`, todas as migrations e `COMMERCE_TEST_DATABASE_URL`.

@@ -18,7 +18,7 @@ import {
 } from "@/components/commerce/CommercePreviewProvider";
 import { storeRequest } from "@/components/commerce/store-http";
 import type { LibraryResult } from "@/domain/commerce/library";
-vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn() }));
+vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn(), storeMoney: (value: number) => `R$ ${(value / 100).toFixed(2)}` }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 const artId = "11111111-1111-4111-8111-111111111111",
   productId = "22222222-2222-4222-8222-222222222222";
@@ -154,7 +154,7 @@ describe("art library customer and administration UX", () => {
       ).searchParams.has("artwork"),
     ).toBe(false);
   });
-  it("keeps product links inside the private preview and never approves automatically", async () => {
+  it("opens quick selection inside the private preview without copying or approving automatically", async () => {
     render(
       <StoreLibrary
         slug="test"
@@ -180,17 +180,16 @@ describe("art library customer and administration UX", () => {
             maxArtworks: 10,
             personalized: true,
             pricingRule: "per_art",
-            geometry: null,
+            geometry: { shape: "circle", widthMm: 35, heightMm: 35, cornerStyle: "sharp", cornerRadiusMm: 0, rotationDegrees: 0, allowPrintRotation: true },
             margins: { bleedMm: 2, safeMarginMm: 2 },
           },
         ]}
       />,
     );
     fireEvent.click(screen.getByTitle("Ver Flores da campanha"));
-    expect(screen.getByRole("link", { name: "Botton 35 mm" })).toHaveAttribute(
-      "href",
-      `/commerce/test/preview/produto/${productId}?arte=${artId}`,
-    );
+    expect(screen.getByRole("option", { name: "Botton 35 mm" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog").querySelector("img")).toHaveAttribute("src", expect.stringContaining(`/api/commerce/test/preview/library/thumbnail/${artId}`));
+    expect(screen.getByRole("button", { name: "Adicionar ao carrinho" })).toBeDisabled();
     expect(
       vi.mocked(storeRequest).mock.calls.some((call) => call[1] === "POST"),
     ).toBe(false);
