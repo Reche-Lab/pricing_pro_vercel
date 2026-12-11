@@ -9,11 +9,12 @@ import tailwind from "tailwindcss";
 
 const root = process.cwd();
 const merchantOnly = process.argv.includes("--merchant-only");
-const commercialOnly = process.argv.includes("--commercial-only") || merchantOnly;
+const productLayoutOnly = process.argv.includes("--product-layout-only");
+const commercialOnly = process.argv.includes("--commercial-only") || merchantOnly || productLayoutOnly;
 const models = [["Botton", "2,5", "botton-2-5-cm"], ["Botton", "3,5", "botton-3-5-cm"], ["Botton", "4,5", "botton-4-5-cm"], ["Botton", "5,5", "botton-5-5-cm"], ["Espelho", "5,5", "espelho"], ["Chaveiro", "3,5", "chaveiro"], ["Imã", "5,5", "ima-5-5cm-redondo"]];
 const rows = [1, 10, 100, 1000].map(quantity => ({ quantity, unitCents: quantity < 10 ? 500 : quantity < 100 ? 400 : quantity < 1000 ? 300 : 200, totalCents: quantity * (quantity < 10 ? 500 : quantity < 100 ? 400 : quantity < 1000 ? 300 : 200), savingsCents: quantity * (quantity < 10 ? 0 : quantity < 100 ? 100 : quantity < 1000 ? 200 : 300), discountPercent: quantity < 10 ? 0 : quantity < 100 ? 20 : quantity < 1000 ? 40 : 60 }));
 const products = models.map(([category, size, slug], index) => ({
-  id: `00000000-0000-4000-8000-00000000000${index + 1}`, slug, category, name: `${category} - ${size} cm`, description: "Produto personalizado.",
+  id: `00000000-0000-4000-8000-00000000000${index + 1}`, slug, category, name: `${category} - ${size} cm`, description: productLayoutOnly ? "Botton personalizado para empresas, eventos e campanhas.\n\nEscolha sua imagem e mantenha as informações importantes dentro da área de segurança. Confira o enquadramento e a simulação antes de aprovar a arte.\n\nCompare as quantidades, distribua suas artes e consulte a entrega. Você também pode montar um orçamento antes de concluir a compra." : "Produto personalizado.",
   imageUrl: `/mockups/${category === "Espelho" ? "espelho-redondo-v1" : category === "Imã" ? "ima-redondo-v1" : "botton-25mm-v1"}/base-verso.png`, personalized: true, unitCents: 500, minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, geometry: null, margins: { bleedMm: 2, safeMarginMm: 2 },
   offer: { originalUnitCents: 500, minimumUnitCents: 200, maxDiscountPercent: 60, discountQuantity: 1000 },
   quantityPricing: { originalUnitCents: 500, mode: "step", minimumPurchase: rows[0], bestPrice: rows.at(-1), rows },
@@ -76,6 +77,35 @@ try {
   async function loadImages() {
     for (const image of await page.locator("img").all()) await image.evaluate(async image => { image.loading = "eager"; await image.decode(); });
   }
+  if (productLayoutOnly) {
+    for (const [width, theme] of [[1440, "light"], [1024, "dark"], [851, "light"], [850, "dark"], [390, "light"], [320, "dark"]]) {
+      await page.setViewportSize({ width, height: 950 });
+      await page.goto(`${base}/produto/botton-3-5-cm?theme=${theme}`, { waitUntil: "networkidle" });
+      await loadImages();
+      const gallery = page.getByRole("region", { name: "Galeria: Botton - 3,5 cm", exact: true });
+      const description = page.getByRole("region", { name: "Descrição do produto", exact: true });
+      const purchase = page.getByRole("heading", { level: 1 }).locator("..");
+      const mediaBox = await gallery.boundingBox(), copyBox = await description.boundingBox(), purchaseBox = await purchase.boundingBox();
+      assert.equal(await description.locator("p").count(), 4);
+      assert.equal(await purchase.getByRole("region", { name: "Preços por quantidade", exact: true }).count(), 1);
+      assert.equal(await purchase.getByRole("region", { name: "Consultar frete do produto", exact: true }).count(), 1);
+      if (width > 850) {
+        assert.ok(Math.abs(copyBox.x - mediaBox.x) < 1, "Description aligns with the left media column");
+        assert.ok(Math.abs(copyBox.y - (mediaBox.y + mediaBox.height + 24)) < 2, "Description starts directly below the gallery");
+        assert.ok(purchaseBox.x >= mediaBox.x + mediaBox.width + 39, "Purchase controls stay in the right column");
+      } else {
+        assert.ok(purchaseBox.y >= mediaBox.y + mediaBox.height, "Mobile purchase controls follow the gallery");
+        assert.ok(copyBox.y >= purchaseBox.y + purchaseBox.height, "Mobile description follows purchase controls");
+      }
+      await page.getByLabel("Quantidade de produtos", { exact: true }).fill("50");
+      await page.waitForTimeout(450);
+      assert.equal(await page.getByLabel("Quantidade de produtos", { exact: true }).inputValue(), "50");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `Product layout overflow at ${width}`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: `/tmp/commerce-product-layout-${theme}-${width}.png`, fullPage: true });
+    }
+    console.log("Product description verified below the gallery on desktop and after purchase controls on mobile: light/dark, 1440/1024/851/850/390/320px, loaded images, quantity changes and no overflow. Fixtures only; no purchases or database access.");
+  }
   if (merchantOnly) {
     for (const [width, theme] of [[1280, "light"], [390, "dark"], [320, "light"]]) {
       await page.setViewportSize({ width, height: 950 });
@@ -98,7 +128,7 @@ try {
     }
     console.log("Contact/footer and Merchant settings checked at 1280/390/320px: General profile, scoped navigation, real contact links, disclosure interaction, account checklist, no overflow or browser errors. Fixtures only, no database or external requests.");
   }
-  if (commercialOnly && !merchantOnly) {
+  if (commercialOnly && !merchantOnly && !productLayoutOnly) {
     for (const [width, theme] of [[1280, "light"], [390, "light"], [320, "dark"]]) {
       await page.setViewportSize({ width, height: 950 }); await page.goto(`${base}/?category=magnet&theme=${theme}`, { waitUntil: "networkidle" });
       assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), "Ímãs de geladeira personalizados");

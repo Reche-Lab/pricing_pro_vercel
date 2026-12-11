@@ -1021,6 +1021,16 @@ div.desktopUtility { display: contents; }
   gap: 40px;
   align-items: start;
 }
+.productLayout {
+  grid-template-areas: "media purchase" "description purchase";
+  grid-template-rows: max-content 1fr;
+  row-gap: 24px;
+}
+.productMediaColumn { grid-area: media; min-width: 0; }
+.productPurchase { grid-area: purchase; min-width: 0; }
+.productDescription { grid-area: description; min-width: 0; border-top: 1px solid var(--line); padding-top: 24px; }
+.productDescription h2 { color: var(--ink); font-size: 18px; font-weight: 650; line-height: 1.5; }
+.productDescription p { margin-top: 14px; color: var(--muted); font-size: 15px; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
 .payment { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 20px; min-width: 0; }
 .testNotice { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; padding: 12px 16px; background: #fef3c7; color: #78350f; border-block: 1px solid #f3ce77; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .store[data-theme="dark"] .testNotice { background: #342b16; color: #fde68a; border-color: #665024; }
@@ -1265,6 +1275,7 @@ div.desktopUtility { display: contents; }
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
+  .productLayout { grid-template-areas: "media" "purchase" "description"; grid-template-rows: auto auto auto; }
   .summary {
     position: static;
   }

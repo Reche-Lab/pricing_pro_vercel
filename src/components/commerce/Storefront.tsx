@@ -875,21 +875,16 @@ function ProductDetail({
         Todos os produtos
       </Link>
       {studioArtworkId && !disabled && !studioArtwork && !appliedStudioArtwork.current ? <p role="alert" className="mb-4 text-sm text-amber-600">A arte do Estúdio não está disponível nesta sessão. Volte ao Estúdio ou envie sua arte novamente.</p> : null}
-      <div className={styles.columns}>
-        <StoreProductGallery
+      <div className={`${styles.columns} ${styles.productLayout}`}>
+        <div className={styles.productMediaColumn}><StoreProductGallery
           id={product.id}
           name={product.name}
           imageUrl={product.imageUrl}
           media={product.media}
-        />
-        <section className="min-w-0">
+        /></div>
+        <section className={styles.productPurchase}>
           <p className="mb-3 text-sm text-zinc-500">{(botton || magnet) && product.category ? <Link href={commerceCategoryPath(base, product.category)} className="underline underline-offset-4">{storeCategoryContent(slug, product.category).heading}</Link> : product.category}</p>
           <h1 className={styles.title}>{commerceProductHeading(product, slug)}</h1>
-          <p className="whitespace-pre-wrap text-zinc-600">
-            {product.description}
-          </p>
-          {botton ? <p className="mt-3 leading-7" style={{ color: "var(--muted)" }}>{botton.description}</p> : null}
-          {magnet ? <p className="mt-3 leading-7" style={{ color: "var(--muted)" }}>{magnet.description}</p> : null}
           {product.merchant?.enabled ? <p className="mt-2 text-xs text-zinc-500">Disponível para compra · produção e entrega conforme os prazos do pedido.</p> : null}
           <StoreQuantityPricing product={product} disabled={adding || artworkBusy} onSelect={value => { changePricing(String(value), "1", "quantity_table"); quantityInput.current?.focus({ preventScroll: true }); quantityInput.current?.scrollIntoView?.({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); }}/>
           <div className={`${styles.form} mt-7 sm:grid-cols-2`}>
@@ -1012,6 +1007,12 @@ function ProductDetail({
           ) : null}
           {quantity.trim() ? <StoreDeliveryInquiry api={api} lines={lines} production={settings.production} disabled={Boolean(deliveryIssue)} disabledReason={deliveryIssue ?? undefined} /> : null}
         </section>
+        {product.description.trim() || botton || magnet ? <section className={styles.productDescription} aria-label="Descrição do produto">
+          <h2>Sobre este produto</h2>
+          {product.description.trim().split(/\n\s*\n/).filter(Boolean).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+          {botton ? <p>{botton.description}</p> : null}
+          {magnet ? <p>{magnet.description}</p> : null}
+        </section> : null}
       </div>
       <StoreProductQuestions product={product} settings={settings}/>
       {confirmation ? <aside className={styles.cartConfirmation} aria-label={quoting ? "Item adicionado ao orçamento" : "Confirmação do carrinho"}>

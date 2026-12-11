@@ -1,5 +1,5 @@
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StoreArtworkTools } from "@/components/commerce/StoreArtworkTools";
 import { Storefront } from "@/components/commerce/Storefront";
@@ -36,6 +36,25 @@ function show(preview = false, personalized = true, geometry: import("@/domain/a
 }
 
 describe("product artwork and cart confirmation", () => {
+  it("keeps the description separate from purchase controls with accessible paragraphs and a product heading", async () => {
+    vi.mocked(storeRequest).mockImplementation(async (url, _method, body) => url.endsWith("/price") ? calculation(body) : { revision: 0, lines: [], artworks: [], customer: null, calculation: null });
+    render(<Storefront slug="shop" settings={settings} products={[{ ...product, description: "Sua arte em um produto personalizado.\n\nUma lembrança para empresas e eventos." }]} path={["produto", product.id]} paused={false}/>);
+    const description = screen.getByRole("region", { name: "Descrição do produto" });
+    expect(within(description).getByRole("heading", { level: 2, name: "Sobre este produto" })).toBeInTheDocument();
+    expect(description.querySelectorAll("p")).toHaveLength(2);
+    expect(within(description).queryByRole("textbox")).not.toBeInTheDocument();
+    const purchase = screen.getByLabelText("Quantidade de produtos").closest("section")!;
+    expect(purchase).not.toContainElement(description);
+    expect(purchase.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(product.name);
+    await act(async () => Promise.resolve());
+  });
+  it("does not show an empty description section for products without editorial text", async () => {
+    vi.mocked(storeRequest).mockImplementation(async (url, _method, body) => url.endsWith("/price") ? calculation(body) : { revision: 0, lines: [], artworks: [], customer: null, calculation: null });
+    show();
+    expect(screen.queryByRole("region", { name: "Descrição do produto" })).not.toBeInTheDocument();
+    await act(async () => Promise.resolve());
+  });
   it("persists the cart's repeat-front choice and opens the line targeted by checkout", async () => {
     const id = crypto.randomUUID();
     navigation.search = `item=${id}`;
