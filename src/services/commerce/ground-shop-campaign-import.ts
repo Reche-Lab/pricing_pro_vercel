@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
-import collection from "@/content/ground-shop-health-safety.json";
+import healthSafetyCollection from "@/content/ground-shop-health-safety.json";
+import worldFlagsCollection from "@/content/ground-shop-world-flags.json";
 import { getPool } from "@/lib/db/client";
 import { commerceProducts } from "@/repositories/commerce";
 import { lockLibrary } from "@/repositories/commerce-library";
@@ -13,8 +14,11 @@ import { uploadCommerceImage } from "./media";
 
 const productSlugs = new Set(["botton-2-5-cm", "botton-3-5-cm", "botton-4-5-cm", "botton-5-5-cm", "abridor-de-garrafa-com-ima-redondo-5-5cm", "chaveiro-dupla-face-3-5cm-aro-branco", "chaveiro-dupla-face-3-5cm-aro-preto", "chaveiro-uma-face-3-5cm", "espelho-5-5cm-personalizado", "ima-5-5cm-redondo"]);
 const provenance = "Arte fornecida pela administração da Ground Shop para inclusão nesta coleção; autorização de uso comercial declarada no comando de importação.";
+type CampaignCollection = Omit<typeof healthSafetyCollection, "artworks"> & {
+  artworks: Array<{ key: string; file: string; title: string; description: string; tags: string[]; category: string; campaigns: string[]; reviewRequired: boolean; reviewNote?: string }>;
+};
 
-export async function prepareGroundShopCampaigns(directory: string) {
+export async function prepareGroundShopCampaigns(directory: string, collection: CampaignCollection = healthSafetyCollection) {
   sharp.concurrency(1);
   const assets = [];
   for (const art of collection.artworks) {
@@ -29,11 +33,11 @@ export async function prepareGroundShopCampaigns(directory: string) {
 }
 
 type Assets = Awaited<ReturnType<typeof prepareGroundShopCampaigns>>;
-export function groundShopCampaignSummary(assets: Assets) {
+export function groundShopCampaignSummary(assets: Assets, collection: CampaignCollection = healthSafetyCollection) {
   return { collection: collection.id, categories: collection.categories.map(c => ({ ...c })), campaigns: collection.campaigns.map(c => ({ slug: c.slug, name: c.name })), artworks: assets.map(({ bytes, thumbnail, ...art }) => ({ ...art, bytes: bytes.length, thumbnailBytes: thumbnail.length })) };
 }
 
-export async function importGroundShopCampaigns(assets: Assets, input: { expectedTenantId: string; apply: boolean; publish: boolean; rightsConfirmed: boolean }) {
+export async function importGroundShopCampaigns(assets: Assets, input: { expectedTenantId: string; apply: boolean; publish: boolean; rightsConfirmed: boolean }, collection: CampaignCollection = healthSafetyCollection) {
   if (input.apply && !input.rightsConfirmed) throw new Error("Confirme a autorização de uso comercial com --rights-confirmed antes de importar.");
   if (assets.length !== collection.artworks.length || assets.some((art, index) => art.key !== collection.artworks[index].key)) throw new Error("Coleção incompleta ou fora da ordem esperada.");
   const client = await getPool().connect();
@@ -141,4 +145,4 @@ export async function importGroundShopCampaigns(assets: Assets, input: { expecte
   }
 }
 
-export { collection as groundShopHealthSafetyCollection };
+export { healthSafetyCollection as groundShopHealthSafetyCollection, worldFlagsCollection as groundShopWorldFlagsCollection };

@@ -1,0 +1,130 @@
+{
+  "id": "ground-shop-world-flags-v1",
+  "categories": [
+    { "slug": "bandeiras-paises", "name": "Bandeiras e países", "parent": null },
+    { "slug": "bandeiras-asia", "name": "Ásia", "parent": "bandeiras-paises" },
+    { "slug": "bandeiras-europa", "name": "Europa", "parent": "bandeiras-paises" },
+    { "slug": "bandeiras-america-norte", "name": "América do Norte", "parent": "bandeiras-paises" },
+    { "slug": "bandeiras-america-sul", "name": "América do Sul", "parent": "bandeiras-paises" }
+  ],
+  "campaigns": [
+    {
+      "slug": "bandeiras-do-mundo",
+      "name": "Bandeiras do Mundo: bottons e brindes personalizados",
+      "description": "Bandeiras do mundo para bottons, chaveiros, ímãs, espelhos e abridores personalizados. Onze países, muitas histórias para levar com você: celebre suas raízes, uma viagem especial ou o encontro entre culturas. Escolha entre Brasil, Argentina, Estados Unidos, Canadá, Portugal, Espanha, Itália, França, Alemanha, Reino Unido e Japão. Uma coleção para escolas de idiomas, intercâmbios, feiras culturais, eventos internacionais e torcidas. Combine diferentes produtos com a mesma arte e monte seu kit nas quantidades que precisar. As imagens são estampas ilustrativas para os produtos disponíveis, não bandeiras de tecido nem itens oficiais de governos, seleções ou eventos.",
+      "cover": "bandeira-brasil"
+    }
+  ],
+  "artworks": [
+    {
+      "key": "bandeira-japao",
+      "file": "bandeira-japao.png",
+      "title": "Bandeira do Japão: arte para bottons e brindes personalizados",
+      "description": "Um círculo vermelho sobre o branco: a arte da bandeira do Japão leva uma composição marcante aos pequenos detalhes do dia a dia. Use em bottons personalizados, chaveiros e outros produtos disponíveis para encontros de cultura japonesa, aulas de japonês, intercâmbios e lembranças de viagem. É uma maneira de celebrar uma ligação com o país ou dar as boas-vindas a novas descobertas. Escolha seu modelo, defina a quantidade e combine produtos para montar um kit com esta arte.",
+      "tags": ["bandeira do Japão", "Japão", "Japan", "bandeira japonesa", "botton Japão", "chaveiro Japão", "cultura japonesa", "aulas de japonês", "intercâmbio", "bandeiras do mundo"],
+      "category": "bandeiras-asia",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-reino-unido",
+      "file": "bandeira-reino-unido.png",
+      "title": "Bandeira do Reino Unido: arte para bottons e chaveiros",
+      "description": "Azul, vermelho e branco se cruzam nesta arte inspirada na bandeira do Reino Unido, conhecida como Union Jack. Uma escolha para bottons, chaveiros e brindes personalizados de escolas de inglês, encontros culturais, grupos de intercâmbio e eventos internacionais. Leve a lembrança de uma viagem ou o entusiasmo de aprender um novo idioma para um produto que acompanha sua rotina. Selecione os modelos disponíveis e crie um kit com diferentes produtos usando a mesma imagem.",
+      "tags": ["bandeira do Reino Unido", "Reino Unido", "Union Jack", "bandeira britânica", "botton Reino Unido", "chaveiro Reino Unido", "escola de inglês", "intercâmbio Reino Unido", "cultura britânica", "bandeiras do mundo"],
+      "category": "bandeiras-europa",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-alemanha",
+      "file": "bandeira-alemanha.png",
+      "title": "Bandeira da Alemanha: arte para bottons e brindes",
+      "description": "Preto, vermelho e amarelo em faixas horizontais dão personalidade à arte da bandeira da Alemanha. Transforme a conexão com o país em bottons, ímãs, chaveiros e outros produtos personalizados disponíveis na Ground Shop. A estampa combina com aulas de alemão, feiras culturais, recepção de intercambistas e lembranças de encontros internacionais. Escolha as quantidades de cada modelo e reúna diferentes produtos com esta arte em um kit para sua turma, equipe ou evento.",
+      "tags": ["bandeira da Alemanha", "Alemanha", "Deutschland", "bandeira alemã", "botton Alemanha", "chaveiro Alemanha", "aulas de alemão", "intercâmbio Alemanha", "feira cultural", "bandeiras do mundo"],
+      "category": "bandeiras-europa",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-franca",
+      "file": "bandeira-franca.png",
+      "title": "Bandeira da França: arte para bottons e produtos personalizados",
+      "description": "As faixas verticais em azul, branco e vermelho trazem a bandeira da França para uma arte circular de leitura simples e cores bem definidas. Escolha bottons, chaveiros, espelhos ou outros modelos disponíveis para celebrar uma viagem, um curso de francês ou um encontro entre culturas. Uma lembrança para feiras escolares, grupos de intercâmbio e eventos de língua francesa. Monte seu kit com esta imagem e escolha a quantidade de cada produto de acordo com sua ocasião.",
+      "tags": ["bandeira da França", "França", "France", "bandeira francesa", "botton França", "chaveiro França", "curso de francês", "cultura francesa", "intercâmbio França", "bandeiras do mundo"],
+      "category": "bandeiras-europa",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-italia",
+      "file": "bandeira-italia.png",
+      "title": "Bandeira da Itália: arte para bottons e lembranças personalizadas",
+      "description": "Verde, branco e vermelho para guardar perto uma história de família, uma viagem ou a vontade de conhecer a Itália. Esta arte com a bandeira italiana pode ser aplicada em bottons, ímãs, chaveiros e outros produtos do catálogo. Uma opção para encontros de comunidades, aulas de italiano, intercâmbios e festas culturais. Escolha seu modelo e a quantidade; você também pode combinar produtos com a mesma estampa e criar lembranças para compartilhar com o grupo.",
+      "tags": ["bandeira da Itália", "Itália", "Italia", "bandeira italiana", "botton Itália", "chaveiro Itália", "aulas de italiano", "cultura italiana", "lembrança de viagem", "bandeiras do mundo"],
+      "category": "bandeiras-europa",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-espanha",
+      "file": "bandeira-espanha.png",
+      "title": "Bandeira da Espanha: arte para bottons e brindes personalizados",
+      "description": "Faixas vermelhas, fundo amarelo e brasão compõem esta arte da bandeira da Espanha. Uma estampa para transformar o vínculo com o país em bottons personalizados, chaveiros e outros modelos disponíveis na loja. Use em encontros de estudantes de espanhol, ações de intercâmbio, feiras de culturas e lembranças de eventos. Do presente individual ao kit para uma turma inteira, escolha as quantidades e combine diferentes produtos com esta mesma imagem.",
+      "tags": ["bandeira da Espanha", "Espanha", "España", "bandeira espanhola", "botton Espanha", "chaveiro Espanha", "aulas de espanhol", "intercâmbio Espanha", "evento cultural", "bandeiras do mundo"],
+      "category": "bandeiras-europa",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-portugal",
+      "file": "bandeira-portugal.png",
+      "title": "Bandeira de Portugal: arte para bottons e chaveiros personalizados",
+      "description": "O verde e o vermelho, acompanhados do brasão, levam a bandeira de Portugal a produtos feitos para guardar histórias e criar conexões. Escolha esta arte para bottons, chaveiros, ímãs e outros modelos disponíveis na Ground Shop. Uma lembrança para encontros de famílias, comunidades portuguesas, intercâmbios e eventos de língua portuguesa. Defina as quantidades e monte um kit com diferentes produtos para celebrar suas raízes ou uma nova experiência com o país.",
+      "tags": ["bandeira de Portugal", "Portugal", "bandeira portuguesa", "botton Portugal", "chaveiro Portugal", "cultura portuguesa", "comunidade portuguesa", "língua portuguesa", "intercâmbio Portugal", "bandeiras do mundo"],
+      "category": "bandeiras-europa",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-canada",
+      "file": "bandeira-canada.png",
+      "title": "Bandeira do Canadá: arte para bottons e lembranças de intercâmbio",
+      "description": "A folha vermelha de bordo sobre o branco é o destaque desta arte da bandeira do Canadá. Leve a lembrança de um intercâmbio, de uma viagem ou de uma amizade para bottons, chaveiros e outros produtos personalizados do catálogo. A imagem também pode compor kits de boas-vindas, eventos de escolas de idiomas e feiras culturais. Escolha os modelos disponíveis, consulte as quantidades e reúna a mesma estampa em diferentes produtos para presentear sua turma ou equipe.",
+      "tags": ["bandeira do Canadá", "Canadá", "Canada", "bandeira canadense", "botton Canadá", "chaveiro Canadá", "folha de bordo", "intercâmbio Canadá", "escola de idiomas", "bandeiras do mundo"],
+      "category": "bandeiras-america-norte",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-estados-unidos",
+      "file": "bandeira-estados-unidos.png",
+      "title": "Bandeira dos Estados Unidos: arte para bottons e brindes",
+      "description": "Estrelas e listras em uma bandeira retangular sobre fundo azul-marinho compõem esta arte dos Estados Unidos. Escolha bottons, chaveiros, ímãs ou outros produtos disponíveis para registrar uma viagem, um curso de inglês ou um encontro internacional. A composição pode integrar lembranças de intercâmbio, kits para estudantes e eventos culturais. Selecione a quantidade de cada modelo e combine os produtos com esta imagem para criar um conjunto com a identidade da sua ocasião.",
+      "tags": ["bandeira dos Estados Unidos", "Estados Unidos", "EUA", "USA", "bandeira americana", "botton Estados Unidos", "chaveiro EUA", "curso de inglês", "intercâmbio Estados Unidos", "bandeiras do mundo"],
+      "category": "bandeiras-america-norte",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-argentina",
+      "file": "bandeira-argentina.png",
+      "title": "Bandeira da Argentina: arte para bottons e produtos personalizados",
+      "description": "Azul-claro, branco e o sol no centro dão forma à arte da bandeira da Argentina. Uma imagem para bottons, ímãs, chaveiros e outros produtos personalizados que podem acompanhar lembranças de viagem, encontros entre amigos e eventos culturais. Use também em atividades de espanhol, recepção de intercambistas e ações de torcida. Escolha as quantidades, combine modelos disponíveis e monte um kit com esta estampa para levar um pouco da sua história com o país.",
+      "tags": ["bandeira da Argentina", "Argentina", "bandeira argentina", "botton Argentina", "chaveiro Argentina", "cultura argentina", "intercâmbio Argentina", "aulas de espanhol", "torcida", "bandeiras do mundo"],
+      "category": "bandeiras-america-sul",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    },
+    {
+      "key": "bandeira-brasil",
+      "file": "bandeira-brasil.png",
+      "title": "Bandeira do Brasil: arte para bottons e brindes personalizados",
+      "description": "O verde, o losango amarelo e o círculo azul com estrelas levam a bandeira do Brasil a uma arte para celebrar encontros, raízes e histórias compartilhadas. Escolha bottons personalizados, chaveiros, ímãs ou outros modelos do catálogo para eventos culturais, recepção de visitantes, atividades escolares e ações de torcida. A estampa pode acompanhar uma lembrança individual ou um kit para toda a equipe. Defina as quantidades e combine diferentes produtos com a mesma imagem.",
+      "tags": ["bandeira do Brasil", "Brasil", "Brazil", "bandeira brasileira", "botton Brasil", "chaveiro Brasil", "brindes Brasil", "cultura brasileira", "torcida brasileira", "bandeiras do mundo"],
+      "category": "bandeiras-america-sul",
+      "campaigns": ["bandeiras-do-mundo"],
+      "reviewRequired": false
+    }
+  ]
+}

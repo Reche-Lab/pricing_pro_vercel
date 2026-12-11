@@ -2,7 +2,7 @@
 import { beforeAll, beforeEach, afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { getPool } from "@/lib/db/client";
-import { importGroundShopCampaigns, prepareGroundShopCampaigns } from "@/services/commerce/ground-shop-campaign-import";
+import { importGroundShopCampaigns, prepareGroundShopCampaigns, groundShopWorldFlagsCollection } from "@/services/commerce/ground-shop-campaign-import";
 import { uploadArtworkObject, deleteArtworkObject } from "@/services/storage/artwork-storage";
 import { uploadCommerceImage } from "@/services/commerce/media";
 import { readCommerceLibrary } from "@/repositories/commerce-library";
@@ -13,7 +13,7 @@ vi.mock("@/services/storage/artwork-storage", async original => ({ ...await orig
 vi.mock("@/services/commerce/media", () => ({ uploadCommerceImage: vi.fn(async () => ({ url: `https://media.example.test/${randomUUID()}.webp` })) }));
 const url = process.env.COMMERCE_CAMPAIGN_TEST_DATABASE_URL;
 describe.skipIf(!url)("Ground Shop campaign import in isolated PostgreSQL", () => {
-  let tenant: string, assets: Awaited<ReturnType<typeof prepareGroundShopCampaigns>>;
+  let tenant: string, assets: Awaited<ReturnType<typeof prepareGroundShopCampaigns>>, flags: Awaited<ReturnType<typeof prepareGroundShopCampaigns>>;
   beforeAll(async () => {
     if (!url || new URL(url).hostname !== "127.0.0.1" || !new URL(url).pathname.startsWith("/commerce_test_campaign_")) throw new Error("An isolated commerce_test_campaign_* database is required.");
     vi.stubEnv("DATABASE_URL", url); vi.stubEnv("DATABASE_SSL", "false");
@@ -23,6 +23,7 @@ describe.skipIf(!url)("Ground Shop campaign import in isolated PostgreSQL", () =
     expect(variants).toHaveLength(2);
     for (const [index, variant] of variants.entries()) await getPool().query("insert into commerce_products(tenant_id,variant_id,active,snapshot,slug) values($1,$2,true,$3,$4) on conflict(tenant_id,variant_id) do update set snapshot=excluded.snapshot,active=true", [tenant, variant.id, { ...discoverySource, variantId: variant.id }, index ? "botton-3-5-cm" : "botton-2-5-cm"]);
     assets = await prepareGroundShopCampaigns("assets/commerce/ground-shop-health-safety");
+    flags = await prepareGroundShopCampaigns("assets/commerce/ground-shop-world-flags", groundShopWorldFlagsCollection);
   }, 20000);
   afterAll(async () => { await getPool().end(); globalThis.__pricingPool = undefined; vi.unstubAllEnvs(); });
   beforeEach(async () => {
@@ -33,6 +34,36 @@ describe.skipIf(!url)("Ground Shop campaign import in isolated PostgreSQL", () =
   });
   afterEach(() => { vi.restoreAllMocks(); });
   const run = (apply = true, publish = false) => importGroundShopCampaigns(assets, { expectedTenantId: tenant, apply, publish, rightsConfirmed: apply });
+  const runFlags = (apply = true, publish = false) => importGroundShopCampaigns(flags, { expectedTenantId: tenant, apply, publish, rightsConfirmed: apply }, groundShopWorldFlagsCollection);
+  it("plans flags without mutation and publishes the eleven countries with product bindings and searchable regional categories", async () => {
+    expect(await runFlags(false)).toMatchObject({ applied: false, collection: "ground-shop-world-flags-v1", newArtworks: expect.arrayContaining(["bandeira-brasil", "bandeira-japao"]) });
+    expect(uploadArtworkObject).not.toHaveBeenCalled();
+    await runFlags(true, true);
+    const result = await readCommerceLibrary(tenant, libraryQuerySchema.parse({}));
+    expect(result.total).toBe(11); expect(result.campaigns).toHaveLength(1);
+    expect(result.campaigns[0].slug).toBe("bandeiras-do-mundo");
+    expect(result.artworks.every(art => art.product_ids.length === 2 && art.status === "published")).toBe(true);
+    expect((await readCommerceLibrary(tenant, libraryQuerySchema.parse({ q: "Japao" }))).total).toBe(1);
+    expect((await readCommerceLibrary(tenant, libraryQuerySchema.parse({ q: "Reino Unido" }))).total).toBe(1);
+    expect((await readCommerceLibrary(tenant, libraryQuerySchema.parse({ q: "Canada" }))).total).toBe(1);
+    const europe = result.categories.find(category => category.slug === "bandeiras-europa")!;
+    expect((await readCommerceLibrary(tenant, libraryQuerySchema.parse({ category: europe.id }))).total).toBe(6);
+    expect(uploadArtworkObject).toHaveBeenCalledTimes(22); expect(uploadCommerceImage).toHaveBeenCalledOnce();
+    expect(await runFlags(true, true)).toMatchObject({ applied: false, newArtworks: [] });
+    expect(uploadArtworkObject).toHaveBeenCalledTimes(22);
+  });
+  it("keeps the existing health collection, its draft emblem and edited campaign descriptions unchanged", async () => {
+    await run(true, true);
+    await getPool().query("update commerce_art_campaigns set description='Texto revisado pela equipe' where tenant_id=$1 and slug='janeiro-branco'", [tenant]);
+    const previous = (await getPool().query("select id,status,version from commerce_library_artworks where tenant_id=$1 order by id", [tenant])).rows;
+    await runFlags(true, true);
+    const all = (await getPool().query("select id,status,version from commerce_library_artworks where tenant_id=$1 order by id", [tenant])).rows;
+    expect(all.filter(art => previous.some(original => original.id === art.id))).toEqual(previous);
+    expect(all).toHaveLength(19);
+    expect((await readCommerceLibrary(tenant, libraryQuerySchema.parse({}))).total).toBe(18);
+    expect((await getPool().query("select description from commerce_art_campaigns where tenant_id=$1 and slug='janeiro-branco'", [tenant])).rows[0].description).toBe("Texto revisado pela equipe");
+    expect(await run(true, true)).toMatchObject({ applied: false, newArtworks: [] });
+  });
   it("plans the eight new arts without writing data, uploading images or enabling the library", async () => {
     expect(await run(false)).toMatchObject({ applied: false, newArtworks: expect.any(Array), reviewRequired: ["primeiros-socorros"] });
     expect(uploadArtworkObject).not.toHaveBeenCalled(); expect(uploadCommerceImage).not.toHaveBeenCalled();
