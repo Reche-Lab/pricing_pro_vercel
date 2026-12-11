@@ -128,6 +128,7 @@ function mount(preview = false, quoting = false) {
       base={preview ? "/commerce/shop/preview" : "/loja/shop"}
       preview={preview}
       quoting={quoting}
+      storeName="Ground Shop"
       onClose={vi.fn()}
     />
   );
@@ -166,6 +167,78 @@ async function select(index = 0, productId = products[index].id) {
   );
 }
 describe("campaign quick purchase", () => {
+  it("celebrates a valid quantity as a kit selection without submitting the cart", async () => {
+    mount();
+    await select();
+    fireEvent.change(screen.getByRole("textbox", { name: "Quantidade" }), {
+      target: { value: "35" },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("35 unidades"),
+    );
+    expect(document.querySelector("[data-kit-flight]")).toHaveTextContent(
+      "+35",
+    );
+    expect(
+      screen.getByRole("heading", { name: "Monte seu kit com esta arte" }),
+    ).toBeInTheDocument();
+    expect(
+      vi
+        .mocked(storeRequest)
+        .mock.calls.some(([url]) => url.endsWith("/library/cart")),
+    ).toBe(false);
+  });
+  it("respects reduced motion while announcing the updated kit", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: true })),
+    );
+    mount();
+    await select();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("10 unidades"),
+    );
+    expect(document.querySelector("[data-kit-flight]")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Adicionar ao carrinho" }),
+    ).toBeEnabled();
+  });
+  it("focuses the next model and keeps the previous product preview while building the kit", async () => {
+    mount();
+    await select();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Adicionar outro produto com esta arte",
+      }),
+    );
+    expect(
+      screen.getAllByRole("combobox", { name: "Modelo" })[1],
+    ).toHaveFocus();
+    expect(screen.getByText("Subtotal R$ 40.00")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Adicionar ao carrinho" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("img", { name: `${discoveryProduct.name} front` }),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getAllByRole("combobox", { name: "Modelo" })[1], {
+      target: { value: second.id },
+    });
+    expect(
+      screen.getByRole("img", { name: `${second.name} front` }),
+    ).toBeInTheDocument();
+  });
+  it("names the tenant team only when its chosen products allow team preparation", async () => {
+    mount();
+    await select();
+    expect(screen.getByText(/No carrinho, você pode/)).not.toHaveTextContent(
+      "equipe da Ground Shop",
+    );
+    await select(0, second.id);
+    expect(screen.getByText(/No carrinho, você pode/)).toHaveTextContent(
+      "equipe da Ground Shop",
+    );
+  });
   it("retries a price lookup without losing the chosen model or quantity", async () => {
     const original = vi.mocked(storeRequest).getMockImplementation()!;
     let failed = false;
@@ -303,9 +376,9 @@ describe("campaign quick purchase", () => {
     expect(
       screen.getByRole("button", { name: "Adicionar ao carrinho" }),
     ).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Informe a quantidade",
-    );
+    expect(
+      screen.getByText("Informe a quantidade para cada produto."),
+    ).toBeInTheDocument();
   });
   it("reuses the same request identity after an uncertain error instead of adding twice", async () => {
     const original = vi.mocked(storeRequest).getMockImplementation()!;

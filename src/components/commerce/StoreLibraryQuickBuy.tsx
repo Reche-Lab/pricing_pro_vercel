@@ -1,16 +1,18 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Layers3,
   Loader2,
   Minus,
   Plus,
   ShoppingBag,
   Trash2,
+  WandSparkles,
 } from "lucide-react";
 import type { publicCommerceProduct } from "@/repositories/commerce";
 import type { LibraryArtwork } from "@/domain/commerce/library";
@@ -29,6 +31,15 @@ import styles from "./library.module.css";
 
 type Product = ReturnType<typeof publicCommerceProduct>;
 type Selection = { id: string; productId: string; quantity: string };
+type KitFlight = {
+  id: number;
+  image: string;
+  quantity: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+};
 const defaultFrame = { scale: 1, offsetX: 0, offsetY: 0, rotationDegrees: 0 };
 export function StoreLibraryQuickBuy({
   artwork,
@@ -37,6 +48,7 @@ export function StoreLibraryQuickBuy({
   base,
   preview,
   quoting = false,
+  storeName,
   onClose,
   onAdded,
 }: {
@@ -46,11 +58,17 @@ export function StoreLibraryQuickBuy({
   base: string;
   preview: boolean;
   quoting?: boolean;
+  storeName?: string;
   onClose: () => void;
   onAdded?: () => Promise<void>;
 }) {
-  const compatible = products.filter(
-    (p) => artwork.product_ids.includes(p.id) && p.personalized && p.geometry,
+  const compatible = useMemo(
+    () =>
+      products.filter(
+        (p) =>
+          artwork.product_ids.includes(p.id) && p.personalized && p.geometry,
+      ),
+    [products, artwork.product_ids],
   );
   const simulation = useCommercePreview(),
     analytics = useStoreAnalytics(),
@@ -70,6 +88,13 @@ export function StoreLibraryQuickBuy({
     [priceError, setPriceError] = useState("");
   const [priceAttempt, setPriceAttempt] = useState(0);
   const [result, setResult] = useState<LibraryKitResult | null>(null);
+  const [flight, setFlight] = useState<KitFlight | null>(null);
+  const [feedback, setFeedback] = useState({ id: 0, text: "" });
+  const rowElements = useRef(new Map<string, HTMLFieldSetElement>());
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const pendingFeedback = useRef<Selection | null>(null);
+  const pendingFocus = useRef<string | null>(null);
+  const feedbackSequence = useRef(0);
   const locked = useRef(false),
     attempt = useRef<LibraryKitInput | null>(null),
     frozenKey = useRef<string | null>(null);
@@ -99,10 +124,20 @@ export function StoreLibraryQuickBuy({
     }
   });
   const key = JSON.stringify(lines),
-    currentQuote = !invalid && quote?.key === key ? quote : null;
+    currentQuote = quote?.key === key ? quote : null;
   const selected = compatible.find((p) => p.id === activeProduct);
+  const chosenProducts = compatible.filter((product) =>
+    selections.some((row) => row.productId === product.id),
+  );
+  const teamAvailable = chosenProducts.length
+    ? chosenProducts.every(
+        (product) => product.artworkOptions?.allowTeamPreparation,
+      )
+    : compatible.some(
+        (product) => product.artworkOptions?.allowTeamPreparation,
+      );
   useEffect(() => {
-    if (invalid || !lines.length || result) return;
+    if (!lines.length || result) return;
     let active = true;
     setPriceError("");
     const timer = setTimeout(() => {
@@ -127,9 +162,74 @@ export function StoreLibraryQuickBuy({
       active = false;
       clearTimeout(timer);
     };
-  }, [api, key, invalid, preview, result, lines.length, priceAttempt]);
+  }, [api, key, preview, result, lines.length, priceAttempt]);
+  useEffect(() => {
+    const pending = pendingFeedback.current;
+    if (!pending || !currentQuote || busy || result) return;
+    const row = selections.find((item) => item.id === pending.id);
+    const product = compatible.find((item) => item.id === pending.productId);
+    if (
+      !row ||
+      !product ||
+      !currentQuote.items.some((item) => item.id === row.id) ||
+      row.productId !== pending.productId ||
+      row.quantity !== pending.quantity
+    )
+      return;
+    pendingFeedback.current = null;
+    const id = ++feedbackSequence.current;
+    setFeedback({
+      id,
+      text: `${Number(row.quantity).toLocaleString("pt-BR")} unidades de ${product.name} selecionadas para o kit.`,
+    });
+    const element = rowElements.current.get(row.id);
+    const from = (
+      element?.querySelector("img") ?? element
+    )?.getBoundingClientRect();
+    const to = submitButton.current?.getBoundingClientRect();
+    if (
+      !from ||
+      !to ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+      from.bottom < 0 ||
+      from.top > window.innerHeight
+    )
+      return;
+    const x = from.x + from.width / 2 - 24,
+      y = from.y + from.height / 2 - 24;
+    setFlight({
+      id,
+      image: product.imageUrl || source,
+      quantity: Number(row.quantity),
+      x,
+      y,
+      dx: to.x + to.width / 2 - 24 - x,
+      dy: to.y + to.height / 2 - 24 - y,
+    });
+  }, [currentQuote, busy, result, selections, compatible, source]);
+  useEffect(() => {
+    if (!flight) return;
+    const timeout = window.setTimeout(() => setFlight(null), 900);
+    return () => window.clearTimeout(timeout);
+  }, [flight]);
+  useEffect(() => {
+    const element =
+      pendingFocus.current && rowElements.current.get(pendingFocus.current);
+    if (!element) return;
+    pendingFocus.current = null;
+    element.querySelector("select")?.focus({ preventScroll: true });
+    element.scrollIntoView?.({
+      block: "nearest",
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+  }, [selections]);
   function change(id: string, patch: Partial<Selection>) {
     if (locked.current) return;
+    setFlight(null);
+    const row = selections.find((item) => item.id === id);
+    if (row) pendingFeedback.current = { ...row, ...patch };
     setSelections((rows) =>
       rows.map((row) => (row.id === id ? { ...row, ...patch } : row)),
     );
@@ -246,7 +346,37 @@ export function StoreLibraryQuickBuy({
           </div>
         </section>
       ) : (
-        <form onSubmit={(event) => void add(event)}>
+        <form
+          className={styles.quickForm}
+          onSubmit={(event) => void add(event)}
+        >
+          {flight ? (
+            <div
+              key={flight.id}
+              data-kit-flight
+              aria-hidden="true"
+              className={styles.quickFlight}
+              style={
+                {
+                  left: flight.x,
+                  top: flight.y,
+                  "--flight-x": `${flight.dx}px`,
+                  "--flight-y": `${flight.dy}px`,
+                } as React.CSSProperties
+              }
+            >
+              <img src={flight.image} alt="" />
+              <span>+{flight.quantity}</span>
+            </div>
+          ) : null}
+          <span
+            className={styles.quickLive}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {feedback.text}
+          </span>
           <div className={styles.quickGrid}>
             <div className={styles.quickArt}>
               <LibraryPicture src={source} alt={artwork.title} />
@@ -256,43 +386,46 @@ export function StoreLibraryQuickBuy({
                   <p>{artwork.description}</p>
                 </details>
               ) : null}
-              {selected?.geometry ? (
-                <div
-                  className={styles.quickPreview}
-                  aria-label={`Prévia de ${selected.name}`}
-                >
-                  <strong>Como fica no produto</strong>
-                  <div className={styles.quickMockups}>
-                    {(["front", "back"] as const).map((side) => (
-                      <div key={side}>
-                        <StoreProductMockup
-                          sourceUrl={source}
-                          geometry={selected.geometry!}
-                          margins={selected.margins}
-                          model={selected.artworkOptions?.mockup}
-                          doubleSided={selected.artworkOptions?.doubleSided}
-                          rimColor={selected.artworkOptions?.rimColor}
-                          frame={defaultFrame}
-                          name={selected.name}
-                          fixedSide={side}
-                          compact
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <small>
-                    Prévia ilustrativa. Enquadramento e aprovação no carrinho.
-                  </small>
-                </div>
-              ) : null}
             </div>
+            {selected?.geometry ? (
+              <div
+                className={styles.quickPreview}
+                aria-label={`Prévia de ${selected.name}`}
+              >
+                <strong>Como fica no produto</strong>
+                <div className={styles.quickMockups}>
+                  {(["front", "back"] as const).map((side) => (
+                    <div key={side}>
+                      <StoreProductMockup
+                        sourceUrl={source}
+                        geometry={selected.geometry!}
+                        margins={selected.margins}
+                        model={selected.artworkOptions?.mockup}
+                        doubleSided={selected.artworkOptions?.doubleSided}
+                        rimColor={selected.artworkOptions?.rimColor}
+                        frame={defaultFrame}
+                        name={selected.name}
+                        fixedSide={side}
+                        compact
+                      />
+                    </div>
+                  ))}
+                </div>
+                <small>
+                  Simulação ilustrativa com a mesma arte no produto.
+                </small>
+              </div>
+            ) : null}
             <div className={styles.quickProducts}>
               <header>
                 <span className={styles.eyebrow}>
-                  <ShoppingBag size={15} />
-                  Uma arte, suas escolhas
+                  <Layers3 size={15} />
+                  Uma arte, várias possibilidades
                 </span>
-                <h3>Escolha seus produtos</h3>
+                <h3>Monte seu kit com esta arte</h3>
+                <p className={styles.quickIntro}>
+                  Combine produtos diferentes e escolha a quantidade de cada um.
+                </p>
               </header>
               {!compatible.length ? (
                 <p role="status" className={styles.hint}>
@@ -307,11 +440,20 @@ export function StoreLibraryQuickBuy({
                 return (
                   <fieldset
                     key={row.id}
+                    ref={(element) => {
+                      if (element) rowElements.current.set(row.id, element);
+                      else rowElements.current.delete(row.id);
+                    }}
                     className={styles.quickRow}
+                    data-selected={Boolean(product)}
                     disabled={busy}
-                    onFocus={() => setActiveProduct(row.productId)}
+                    onFocus={() => {
+                      if (row.productId) setActiveProduct(row.productId);
+                    }}
                   >
-                    <legend>Produto {index + 1}</legend>
+                    <legend>
+                      <span>{index + 1}</span> Produto do kit
+                    </legend>
                     <div className={styles.quickProductSelect}>
                       {product?.imageUrl ? (
                         <img
@@ -323,14 +465,19 @@ export function StoreLibraryQuickBuy({
                       ) : (
                         <ShoppingBag size={26} aria-hidden="true" />
                       )}
-                      <label
-                        className={styles.field}
-                        htmlFor={`${inputId}-${index}-product`}
-                      >
-                        Modelo
+                      <div className={styles.field}>
+                        <label
+                          className={styles.quickLive}
+                          htmlFor={`${inputId}-${index}-product`}
+                        >
+                          Modelo
+                        </label>
                         <select
                           id={`${inputId}-${index}-product`}
                           value={row.productId}
+                          title={
+                            product?.name || "Selecione um produto para o kit"
+                          }
                           onChange={(event) => {
                             const next = compatible.find(
                               (p) => p.id === event.target.value,
@@ -357,7 +504,7 @@ export function StoreLibraryQuickBuy({
                               </option>
                             ))}
                         </select>
-                      </label>
+                      </div>
                       {selections.length > 1 ? (
                         <button
                           type="button"
@@ -365,6 +512,13 @@ export function StoreLibraryQuickBuy({
                           title="Remover produto do kit"
                           aria-label={`Remover produto ${index + 1}`}
                           onClick={() => {
+                            if (activeProduct === row.productId)
+                              setActiveProduct(
+                                selections.find(
+                                  (item) =>
+                                    item.id !== row.id && item.productId,
+                                )?.productId ?? "",
+                              );
                             setSelections((rows) =>
                               rows.filter((r) => r.id !== row.id),
                             );
@@ -379,11 +533,10 @@ export function StoreLibraryQuickBuy({
                     {product ? (
                       <>
                         <div className={styles.quickQuantity}>
-                          <label
-                            className={styles.field}
-                            htmlFor={`${inputId}-${index}-quantity`}
-                          >
-                            Quantidade
+                          <div className={styles.field}>
+                            <label htmlFor={`${inputId}-${index}-quantity`}>
+                              Quantidade
+                            </label>
                             <div className={styles.quickStepper}>
                               <button
                                 type="button"
@@ -441,7 +594,7 @@ export function StoreLibraryQuickBuy({
                                 <Plus size={16} />
                               </button>
                             </div>
-                          </label>
+                          </div>
                           <div className={styles.quickRowPrice}>
                             <span>Por unidade</span>
                             {price ? (
@@ -468,19 +621,22 @@ export function StoreLibraryQuickBuy({
                             )}
                           </div>
                         </div>
-                        <small className={styles.hint}>
-                          {product.minQuantity} a{" "}
-                          {product.maxQuantity.toLocaleString("pt-BR")} unidades
-                          {product.artworkOptions?.doubleSided
-                            ? " · mesma arte na frente e no verso"
-                            : ""}
-                        </small>
-                        {product.offer.maxDiscountPercent > 0 ? (
-                          <span className={styles.quickDiscount}>
-                            Até {product.offer.maxDiscountPercent}% de desconto
-                            por quantidade
-                          </span>
-                        ) : null}
+                        <div className={styles.quickRowMeta}>
+                          <small className={styles.hint}>
+                            {product.minQuantity} a{" "}
+                            {product.maxQuantity.toLocaleString("pt-BR")}{" "}
+                            unidades
+                            {product.artworkOptions?.doubleSided
+                              ? " · mesma arte na frente e no verso"
+                              : ""}
+                          </small>
+                          {product.offer.maxDiscountPercent > 0 ? (
+                            <span className={styles.quickDiscount}>
+                              Até −{product.offer.maxDiscountPercent}% por
+                              quantidade
+                            </span>
+                          ) : null}
+                        </div>
                       </>
                     ) : null}
                   </fieldset>
@@ -489,30 +645,64 @@ export function StoreLibraryQuickBuy({
               {selections.length < Math.min(10, compatible.length) ? (
                 <button
                   type="button"
-                  className={styles.button}
+                  className={styles.quickAddModel}
+                  aria-label="Adicionar outro produto com esta arte"
                   disabled={busy || selections.some((row) => !row.productId)}
                   onClick={() => {
+                    const id = crypto.randomUUID();
+                    pendingFocus.current = id;
                     setSelections((rows) => [
                       ...rows,
-                      { id: crypto.randomUUID(), productId: "", quantity: "" },
+                      { id, productId: "", quantity: "" },
                     ]);
                     attempt.current = null;
+                    pendingFeedback.current = null;
                     setError("");
                   }}
                 >
-                  <Plus size={17} />
-                  Adicionar outro produto com esta arte
+                  <span className={styles.quickAddIcon}>
+                    <Plus size={20} />
+                  </span>
+                  <span>
+                    <strong>Adicionar outro produto com esta arte</strong>
+                    <small>Mais modelos para completar seu kit</small>
+                  </span>
+                  <ArrowRight size={17} />
+                  {feedback.id ? (
+                    <span
+                      key={feedback.id}
+                      className={styles.quickAddEcho}
+                      aria-hidden="true"
+                    />
+                  ) : null}
                 </button>
               ) : null}
-              <span className={styles.quickPending}>
-                Confira o enquadramento no carrinho antes de aprovar.
-              </span>
+              <div className={styles.quickPending}>
+                <WandSparkles size={18} aria-hidden="true" />
+                <p>
+                  No carrinho, você pode{" "}
+                  <strong>ajustar o tamanho da imagem ao produto</strong>
+                  {teamAvailable ? (
+                    <>
+                      {" "}
+                      ou deixar os ajustes finais com{" "}
+                      {storeName
+                        ? `a equipe da ${storeName}`
+                        : "a nossa equipe"}
+                      .
+                    </>
+                  ) : (
+                    <> e conferir o enquadramento antes de aprovar.</>
+                  )}
+                </p>
+              </div>
             </div>
           </div>
           <footer className={styles.quickFooter}>
             <div>
               <span>
-                {lines.length} {lines.length === 1 ? "modelo" : "modelos"} ·{" "}
+                Seu kit · {lines.length}{" "}
+                {lines.length === 1 ? "modelo" : "modelos"} ·{" "}
                 {lines
                   .reduce((sum, line) => sum + line.quantity, 0)
                   .toLocaleString("pt-BR")}{" "}
@@ -527,6 +717,8 @@ export function StoreLibraryQuickBuy({
             </div>
             <button
               type="submit"
+              ref={submitButton}
+              data-kit-submit
               className={styles.primary}
               disabled={busy || !currentQuote || Boolean(invalid || priceError)}
             >
@@ -542,6 +734,13 @@ export function StoreLibraryQuickBuy({
                     ? "Adicionar ao orçamento"
                     : "Adicionar ao carrinho"}
               </span>
+              {feedback.id ? (
+                <span
+                  key={feedback.id}
+                  className={styles.quickButtonEcho}
+                  aria-hidden="true"
+                />
+              ) : null}
             </button>
             {error || priceError ? (
               <p

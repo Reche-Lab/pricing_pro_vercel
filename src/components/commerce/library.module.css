@@ -554,45 +554,80 @@
   font-size: 12px;
   color: var(--muted);
 }
-.quickGrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 28px; align-items: start; }
+.quickForm { --kit-panel: color-mix(in srgb, var(--surface) 62%, var(--soft)); --kit-line: color-mix(in srgb, var(--ink) 19%, var(--surface)); --kit-control: color-mix(in srgb, var(--surface) 94%, var(--ink)); }
+.quickGrid { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.25fr); grid-template-areas: "art products" "preview products"; gap: 18px 24px; align-items: start; }
 .quickArt, .quickProducts { min-width: 0; }
-.quickArt > .picture { border: 1px solid var(--line); border-radius: 6px; height: 310px; aspect-ratio: auto; }
-.quickDescription { margin-top: 14px; color: var(--muted); font-size: 13px; line-height: 1.8; }
-.quickDescription summary { cursor: pointer; min-height: 40px; display: list-item; padding: 8px 0; }
+.quickArt { grid-area: art; }
+.quickArt > .picture { border: 1px solid var(--line); border-radius: 8px; height: 248px; aspect-ratio: auto; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent); }
+.quickDescription { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+.quickDescription summary { cursor: pointer; min-height: 36px; display: list-item; padding: 8px 0; }
 .quickDescription p { margin-top: 8px; overflow-wrap: anywhere; }
-.quickProducts { display: grid; gap: 18px; }
-.quickProducts h3 { font-size: 21px; font-weight: 650; line-height: 1.4; }
-.quickRow { min-width: 0; border-top: 1px solid var(--line); padding-top: 14px; }
-.quickRow legend { padding-right: 10px; color: var(--muted); font-size: 12px; }
-.quickProductSelect { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.quickProductSelect > img { width: 52px; height: 52px; flex-shrink: 0; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); }
+.quickProducts { grid-area: products; display: grid; gap: 12px; }
+.quickProducts h3 { font-size: 21px; font-weight: 700; line-height: 1.4; margin-top: 3px; }
+.quickIntro { font-size: 12px; line-height: 1.65; color: var(--muted); margin-top: 5px; }
+.quickRow { min-width: 0; border: 1px solid var(--kit-line); border-radius: 8px; padding: 8px 12px 12px; background: var(--kit-panel); box-shadow: 0 3px 10px -7px color-mix(in srgb, var(--ink) 30%, transparent); transition: border-color .2s, box-shadow .2s; }
+.quickRow:focus-within { border-color: color-mix(in srgb, var(--highlight) 70%, var(--kit-line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--highlight) 10%, transparent); }
+.quickRow legend { display: flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--muted); font-size: 11px; }
+.quickRow legend span { display: grid; place-items: center; width: 20px; height: 20px; background: var(--highlight); color: var(--page); border-radius: 50%; font-size: 10px; font-weight: 700; }
+.quickProductSelect { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.quickProductSelect > img { width: 42px; height: 42px; flex-shrink: 0; object-fit: contain; padding: 3px; border: 1px solid var(--kit-line); border-radius: 6px; background: var(--surface); align-self: end; }
 .quickProductSelect > svg { flex-shrink: 0; color: var(--muted); }
-.quickProductSelect label { flex: 1; }
-.quickProductSelect select { text-overflow: ellipsis; }
-.quickQuantity { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; margin: 14px 0 8px; }
-.quickStepper { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; height: 46px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface); }
-.quickStepper button { display: grid; place-items: center; min-width: 0; color: var(--ink); }
-.quickStepper button:hover { background: var(--soft); }
+.quickProductSelect > .field { flex: 1; }
+.quickRow .field { gap: 4px; font-size: 11px; }
+.quickProductSelect .field select { text-overflow: ellipsis; background: var(--kit-control); border-color: var(--kit-line); box-shadow: 0 2px 3px -2px rgb(0 0 0 / .2); font-size: 13px; padding: 9px 10px; }
+.quickProductSelect > .iconButton { align-self: end; background: var(--surface); border-color: var(--kit-line); }
+.quickQuantity { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; margin: 10px 0 7px; }
+.quickStepper { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; height: 44px; border: 1px solid var(--kit-line); border-radius: 6px; overflow: hidden; background: var(--surface); box-shadow: 0 2px 3px -2px rgb(0 0 0 / .2); }
+.quickStepper button { display: grid; place-items: center; min-width: 0; color: var(--ink); background: color-mix(in srgb, var(--highlight) 9%, var(--surface)); transition: background .15s; touch-action: manipulation; }
+.quickStepper button:hover { background: color-mix(in srgb, var(--highlight) 20%, var(--surface)); }
+.quickStepper button:active { background: color-mix(in srgb, var(--highlight) 30%, var(--surface)); }
 .quickStepper button:disabled { opacity: .35; cursor: not-allowed; }
-.quickStepper input { border: 0; border-radius: 0; padding: 8px 2px; min-height: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.quickRow .quickStepper input { border: 0; border-inline: 1px solid var(--kit-line); border-radius: 0; padding: 8px 2px; min-height: 0; background: var(--kit-control); text-align: center; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .quickRowPrice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; min-width: 0; font-variant-numeric: tabular-nums; }
-.quickRowPrice > span, .quickRowPrice > small { flex-basis: 100%; font-size: 12px; color: var(--muted); }
-.quickRowPrice > strong { font-size: 20px; color: var(--ink); line-height: 1.5; }
-.quickRowPrice > del { color: var(--muted); font-size: 12px; }
-.quickDiscount { display: block; color: var(--highlight); font-size: 12px; line-height: 1.7; margin-top: 6px; }
-.quickPending { color: var(--muted); font-size: 12px; line-height: 1.7; }
-.quickPreview { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+.quickRowPrice > span, .quickRowPrice > small { flex-basis: 100%; font-size: 11px; color: var(--muted); }
+.quickRowPrice > strong { font-size: 18px; color: var(--ink); line-height: 1.35; }
+.quickRowPrice > del { color: var(--muted); font-size: 11px; }
+.quickRowMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.quickRowMeta .hint { font-size: 10px; }
+.quickDiscount { display: block; color: var(--highlight); font-size: 10px; line-height: 1.6; font-weight: 600; }
+.quickPending { display: flex; gap: 8px; color: var(--muted); font-size: 11px; line-height: 1.75; padding: 2px; }
+.quickPending svg { flex-shrink: 0; margin-top: 2px; color: var(--highlight); }
+.quickPending p { min-width: 0; overflow-wrap: anywhere; }
+.quickPending strong { color: var(--ink); font-weight: 600; }
+.quickPreview { grid-area: preview; min-width: 0; border-top: 1px solid var(--line); padding-top: 12px; }
 .quickPreview > strong { font-size: 13px; font-weight: 600; }
 .quickPreview > small { display: block; color: var(--muted); font-size: 11px; line-height: 1.7; margin-top: 8px; }
-.quickMockups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 320px; margin: 10px auto 0; }
+.quickMockups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 280px; margin: 10px auto 0; }
 .quickMockups > div { min-width: 0; text-align: center; }
 .quickMockups canvas { width: 100%; height: auto; }
-.quickFooter { position: sticky; bottom: -20px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin: 24px -20px -20px; padding: 16px 20px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); box-shadow: 0 -12px 22px -22px rgb(0 0 0 / .4); }
+.quickFooter { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin: 18px -20px -20px; padding: 12px 20px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--kit-line); background: var(--surface); box-shadow: 0 -8px 24px -16px color-mix(in srgb, var(--ink) 25%, transparent); }
 .quickFooter > div { display: grid; gap: 3px; min-width: 0; }
 .quickFooter span, .quickFooter small { font-size: 12px; color: var(--muted); }
-.quickFooter strong { font-size: 23px; line-height: 1.4; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
-.quickFooter .primary { min-height: 50px; }
+.quickFooter strong { font-size: 21px; line-height: 1.4; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.quickFooter .primary { position: relative; isolation: isolate; overflow: hidden; min-height: 48px; box-shadow: 0 5px 14px -7px color-mix(in srgb, var(--highlight) 65%, transparent); touch-action: manipulation; transition: filter .2s, transform .2s, box-shadow .2s; }
+.quickFooter .primary:not(:disabled):hover { filter: brightness(1.08); box-shadow: 0 7px 18px -6px color-mix(in srgb, var(--highlight) 60%, transparent); }
+.quickFooter .primary:not(:disabled):active { transform: scale(.98); }
 .quickFooter .primary span { font-size: 14px; color: inherit; }
+.quickAddModel { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 10px; min-height: 62px; width: 100%; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--highlight) 58%, var(--surface)); border-radius: 8px; text-align: left; color: var(--ink); background: color-mix(in srgb, var(--highlight) 11%, var(--surface)); cursor: pointer; transition: background .2s, border-color .2s, box-shadow .2s; touch-action: manipulation; }
+.quickAddModel > span:not(.quickAddIcon):not(.quickAddEcho) { flex: 1; min-width: 0; }
+.quickAddModel strong { display: block; font-size: 12px; line-height: 1.5; font-weight: 650; }
+.quickAddModel small { display: block; font-size: 11px; color: var(--muted); line-height: 1.5; margin-top: 2px; }
+.quickAddIcon { flex-shrink: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--highlight); color: var(--page); transition: transform .2s; }
+.quickAddModel > svg { flex-shrink: 0; color: var(--highlight); transition: transform .2s; }
+.quickAddModel:not(:disabled):hover { background: color-mix(in srgb, var(--highlight) 18%, var(--surface)); border-color: var(--highlight); box-shadow: 0 4px 15px -10px var(--highlight); }
+.quickAddModel:not(:disabled):hover > svg { transform: translateX(3px); }
+.quickAddModel:not(:disabled):active .quickAddIcon { transform: scale(.9); }
+.quickAddModel:disabled { opacity: .5; cursor: not-allowed; }
+.quickForm :is(button, input, select, a):focus-visible { outline: 2px solid var(--highlight); outline-offset: 3px; }
+.quickForm select { font-size: 16px; }
+.quickLive { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.quickFlight { position: fixed; z-index: 10; pointer-events: none; width: 48px; height: 48px; border-radius: 8px; background: var(--surface); border: 1px solid var(--highlight); box-shadow: 0 5px 15px rgb(0 0 0 / .18); animation: kit-flight .72s cubic-bezier(.2,.7,.2,1) both; }
+.quickFlight img { width: 100%; height: 100%; object-fit: contain; padding: 4px; border-radius: inherit; }
+.quickFlight span { position: absolute; right: -9px; top: -9px; min-width: 22px; padding: 3px; border-radius: 8px; background: var(--highlight); color: var(--page); font-size: 10px; line-height: 1.4; font-weight: 700; text-align: center; }
+.quickButtonEcho, .quickAddEcho { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; border: 2px solid currentColor; animation: kit-receive .8s ease-out both; }
+.quickAddEcho { border-color: var(--highlight); animation-delay: .45s; }
+@keyframes kit-flight { 0% { transform: translate(0, 0) scale(1); opacity: 1; } 35% { transform: translate(calc(var(--flight-x) * .3), calc(var(--flight-y) * .25 - 20px)) scale(1.05); opacity: .95; } 100% { transform: translate(var(--flight-x), var(--flight-y)) scale(.24); opacity: 0; } }
+@keyframes kit-receive { 0% { opacity: .65; box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--highlight) 15%, transparent); } 100% { opacity: 0; box-shadow: inset 0 0 0 0 transparent; } }
 .quickValidation { width: 100%; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .quickError { width: 100%; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .quickError :is(a, button) { text-decoration: underline; text-underline-offset: 3px; margin-left: 6px; }
@@ -620,12 +655,19 @@
   }
 }
 @media (max-width: 640px) {
-  .quickGrid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .quickArt > .picture { height: 180px; aspect-ratio: auto; }
-  .quickPreview { margin-top: 12px; }
-  .quickMockups { max-width: 290px; margin-inline: auto; }
+  .quickGrid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "art" "products" "preview"; gap: 14px; }
+  .quickArt { display: flex; align-items: center; gap: 14px; }
+  .quickArt > .picture { width: 100px; height: 100px; flex-shrink: 0; aspect-ratio: 1; }
+  .quickArt > .quickDescription { margin: 0; min-width: 0; max-height: 120px; overflow-y: auto; }
+  .quickProducts h3 { font-size: 19px; }
+  .quickQuantity { grid-template-columns: minmax(128px, 1fr) minmax(0, 1fr); gap: 10px; }
+  .quickRow .field select { font-size: 16px; }
+  .quickProductSelect > img { width: 36px; height: 40px; }
+  .quickRow .hint { font-size: 11px; }
+  .quickPreview { margin-top: 0; }
+  .quickMockups { max-width: 280px; margin-inline: auto; }
   .quickMockups canvas { max-height: 145px; object-fit: contain; }
-  .quickFooter { bottom: -16px; margin-inline: -16px; margin-bottom: -16px; padding-inline: 16px; }
+  .quickFooter { bottom: 0; margin-inline: -16px; margin-bottom: -16px; padding-inline: 16px; }
   .quickFooter > .primary { flex: 1 1 100%; }
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -688,6 +730,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .quickFlight, .quickButtonEcho, .quickAddEcho { display: none; animation: none; }
+  .quickRow, .quickStepper button, .quickAddModel, .quickAddIcon, .quickAddModel > svg, .quickFooter .primary { transition: none; transform: none !important; }
   .quickCheck { animation: none; }
   .card,
   .button,

@@ -292,6 +292,7 @@ export function StoreLibrary({
   initialArtworkId,
   quoting = false,
   onAdded,
+  storeName,
 }: {
   slug: string;
   preview?: boolean;
@@ -304,6 +305,7 @@ export function StoreLibrary({
   initialArtworkId?: string;
   quoting?: boolean;
   onAdded?: () => Promise<void>;
+  storeName?: string;
 }) {
   const [selected, setSelected] = useState<LibraryArtwork | null>(null);
   const campaign = initial.campaigns.find((c) => c.slug === campaignSlug);
@@ -357,7 +359,7 @@ export function StoreLibrary({
           onInspect={setSelected}
         />
       )}
-      {selected ? <StoreLibraryQuickBuy key={selected.id} artwork={selected} products={products} slug={slug} base={base} preview={preview} quoting={quoting} onAdded={onAdded} onClose={() => setSelected(null)}/> : null}
+      {selected ? <StoreLibraryQuickBuy key={selected.id} artwork={selected} products={products} slug={slug} base={base} preview={preview} quoting={quoting} storeName={storeName} onAdded={onAdded} onClose={() => setSelected(null)}/> : null}
     </section>
   );
 }

@@ -21,6 +21,7 @@ const geometry = {
 const products = [
   "Botton personalizado 3,5 cm",
   "Chaveiro dupla face 3,5 cm com aro preto",
+  "Espelho personalizado 5,5 cm",
 ].map((name, i) => ({
   id: `00000000-0000-4000-8000-00000000000${i + 1}`,
   name,
@@ -62,7 +63,7 @@ const bundle = await build({
   import React,{useState}from'react';import{createRoot}from'react-dom/client';
   import{StoreLibraryQuickBuy}from'./src/components/commerce/StoreLibraryQuickBuy';
   const query=new URLSearchParams(location.search);document.documentElement.dataset.theme=query.get('theme')||'light';
-  function App(){const[open,setOpen]=useState(true);return open?<StoreLibraryQuickBuy artwork={${JSON.stringify(art)}} products={${JSON.stringify(products)}} slug="kit-test" base="" preview={false} onClose={()=>setOpen(false)}/>:<button onClick={()=>setOpen(true)}>Abrir arte</button>}
+  function App(){const[open,setOpen]=useState(true);return open?<StoreLibraryQuickBuy artwork={${JSON.stringify(art)}} products={${JSON.stringify(products)}} slug="kit-test" base="" storeName="Ground Shop" preview={false} onClose={()=>setOpen(false)}/>:<button onClick={()=>setOpen(true)}>Abrir arte</button>}
   createRoot(document.getElementById('root')).render(<App/>);
 `,
   },
@@ -207,6 +208,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   for (const width of [1280, 390, 320])
     for (const theme of ["light", "dark"]) {
+      const initialSubmissions = submissions.length;
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${base}/?theme=${theme}`);
       const dialog = page.getByRole("dialog");
@@ -215,6 +217,36 @@ try {
         .getByRole("combobox", { name: /Modelo/ })
         .selectOption(products[0].id);
       await page.getByRole("textbox", { name: /Quantidade/ }).fill("50");
+      const flight = page.locator("[data-kit-flight]");
+      await flight.waitFor({ state: "visible" });
+      const travel = await flight.evaluate((element) => {
+        const animation = element.getAnimations()[0];
+        animation.pause();
+        animation.currentTime = 0;
+        const start = element.getBoundingClientRect();
+        animation.currentTime = 720;
+        const end = element.getBoundingClientRect(),
+          target = document
+            .querySelector("[data-kit-submit]")
+            .getBoundingClientRect();
+        return {
+          moved: Math.hypot(end.x - start.x, end.y - start.y),
+          distance: Math.hypot(
+            end.x + end.width / 2 - target.x - target.width / 2,
+            end.y + end.height / 2 - target.y - target.height / 2,
+          ),
+        };
+      });
+      assert.ok(travel.moved > 20);
+      assert.ok(
+        travel.distance < 2,
+        `Flight must land on the cart button: ${travel.distance}px`,
+      );
+      assert.equal(
+        submissions.length,
+        initialSubmissions,
+        "Selecting quantity must never submit the cart",
+      );
       await page
         .getByRole("button", { name: "Adicionar outro produto com esta arte" })
         .click();
@@ -256,6 +288,7 @@ try {
         false,
         `Dialog overflow ${width} ${theme}`,
       );
+      await page.waitForTimeout(900);
       await add.scrollIntoViewIfNeeded();
       const bounds = await add.boundingBox();
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
@@ -290,6 +323,23 @@ try {
         `Quick kit verified: ${width}px ${theme}, two models, one submission, nonblank front/back, no overflow.`,
       );
     }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${base}/?theme=dark`);
+  await page
+    .getByRole("combobox", { name: "Modelo" })
+    .selectOption(products[0].id);
+  await page.getByRole("textbox", { name: "Quantidade" }).fill("70");
+  await page.getByRole("status").filter({ hasText: "70 unidades" }).waitFor();
+  assert.equal(await page.locator("[data-kit-flight]").count(), 0);
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Adicionar ao carrinho", exact: true })
+      .isEnabled(),
+    true,
+  );
+  console.log(
+    "Reduced motion verified: live selection feedback without flying elements.",
+  );
   assert.deepEqual(errors, []);
 } catch (error) {
   console.error(await page?.locator("dialog").ariaSnapshot());
