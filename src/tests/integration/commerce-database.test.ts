@@ -446,7 +446,9 @@ describe.skipIf(!url)("commerce isolated Postgres integration", () => {
     await expect(assertCommerceProofsReady(getPool(), order)).resolves.toBeUndefined();
     expect((await getPool().query("select count(*)::integer as count from commerce_order_events where order_id=$1 and type='artwork.approve'", [order.id])).rows[0].count).toBe(1);
     expect((await authorizedCommerceOrder(tenantId, order.id, customer)).total_cents).toBe(order.total_cents);
-    await mutate("prepare", 2);
+    await expect(mutate("prepare", 2)).rejects.toMatchObject({ status: 403 });
+    await mutateCommerceProof(new Request("https://store.test/proof", { method: "POST", body: JSON.stringify({ action: "reopen", lineId: line.id, revision: 2, note: "Cliente solicitou um ajuste na arte aprovada.", confirmApprovedChange: true }) }), order, actorId, false, true);
+    await mutate("prepare", 3);
     await expect(assertCommerceProofsReady(getPool(), order)).rejects.toMatchObject({ status: 409 });
     await expect(mutate("approve", 2, null)).rejects.toMatchObject({ status: 409 });
     await getPool().query("update commerce_orders set fulfillment_status='production' where id=$1", [order.id]);

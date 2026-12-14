@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommerceOrderArtworks } from "@/components/commerce/CommerceOrderArtworks";
 import { StoreArtworkTools } from "@/components/commerce/StoreArtworkTools";
 import { storeRequest } from "@/components/commerce/store-http";
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
+vi.mock("next/dynamic", () => ({ default: () => ({ initialAsset }: { initialAsset: { approved: boolean } }) => <div data-testid="artwork-studio" data-approved={initialAsset.approved}/> }));
 const mockup = vi.hoisted(() => ({ failBack: false }));
 vi.mock("@/components/commerce/StoreProductMockup", () => ({ StoreProductMockup: ({ fixedSide, onRenderReady, onRenderError }: { fixedSide?: string; onRenderReady?: () => void; onRenderError?: (message: string) => void }) => {
   const loaded = React.useRef(() => mockup.failBack && fixedSide === "back" ? onRenderError?.("Não foi possível carregar o verso.") : onRenderReady?.());
@@ -23,6 +23,50 @@ const proof = { product, lineId: crypto.randomUUID(), revision: 3, prepared: tru
 beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); mockup.failBack = false; });
 describe("store preparation and proof approval", () => {
+  it("requires an explicit reason and confirmation to reopen an approved proof, then opens the unapproved editor", async () => {
+    const approved = { ...proof, approvedAt: new Date().toISOString() };
+    let reopened = false;
+    vi.mocked(storeRequest).mockImplementation(async (_url, method) => {
+      if (method === "POST") { reopened = true; return { revision: 4 }; }
+      return { canOverrideApproval: true, editable: true, proofs: [{ ...approved, ...(reopened ? { revision: 4, approvedAt: null } : {}) }] };
+    });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin/>);
+    fireEvent.click(await screen.findByRole("button", { name: "Alterar arte aprovada" }));
+    const modal = screen.getByRole("dialog"), save = within(modal).getByRole("button", { name: "Reabrir e editar arte" });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(modal).getByLabelText("Motivo da alteração"), { target: { value: "Cliente pediu para corrigir o telefone." } });
+    expect(save).toBeDisabled();
+    fireEvent.click(within(modal).getByRole("checkbox"));
+    fireEvent.click(save);
+    await screen.findByTestId("artwork-studio");
+    expect(screen.getByTestId("artwork-studio")).toHaveAttribute("data-approved", "false");
+    expect(storeRequest).toHaveBeenCalledWith("/admin/proofs", "POST", { action: "reopen", lineId: proof.lineId, side: "front", revision: 3, note: "Cliente pediu para corrigir o telefone.", confirmApprovedChange: true });
+  });
+  it("replaces an approved image atomically and identifies the internal editor and reason", async () => {
+    const approved = { ...proof, approvedAt: new Date().toISOString(), changes: [{ action: "prepare", revision: 3, actorId: "actor", actorName: "Maria da produção", note: "Ajuste do fundo solicitado pelo cliente.", changedAt: new Date().toISOString(), previouslyApproved: false }] };
+    let replaced = false;
+    vi.mocked(storeRequest).mockImplementation(async (_url, method) => {
+      if (method === "POST") { replaced = true; return { revision: 4 }; }
+      return { canOverrideApproval: true, editable: true, proofs: [{ ...approved, ...(replaced ? { revision: 4, approvedAt: null, prepared: false } : {}) }] };
+    });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin/>);
+    expect(await screen.findByText("Última alteração: Maria da produção")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Substituir imagem" }));
+    const modal = screen.getByRole("dialog");
+    fireEvent.change(within(modal).getByLabelText(/Nova imagem/), { target: { files: [new File(["fake-image"], "marca.png", { type: "image/png" })] } });
+    fireEvent.change(within(modal).getByLabelText("Motivo da alteração"), { target: { value: "Nova marca recebida por WhatsApp." } });
+    fireEvent.click(within(modal).getByRole("checkbox"));
+    fireEvent.submit(within(modal).getByRole("button", { name: "Salvar nova arte" }).closest("form")!);
+    await screen.findByTestId("artwork-studio");
+    expect(storeRequest).toHaveBeenCalledWith("/admin/proofs", "POST", expect.objectContaining({ action: "source", revision: 3, confirmApprovedChange: true, note: "Nova marca recebida por WhatsApp.", fileName: "marca.png", mimeType: "image/png", dataUrl: expect.stringContaining("data:image/png;base64,") }));
+  });
+  it.each([true, false])("never offers an approved override to delegated editors or a frozen order (editable=%s)", async editable => {
+    vi.mocked(storeRequest).mockResolvedValue({ canOverrideApproval: !editable, editable, proofs: [{ ...proof, approvedAt: new Date().toISOString() }] });
+    render(<CommerceOrderArtworks endpoint="/admin/proofs" admin/>);
+    await screen.findByText(/Aprovada pelo cliente/);
+    expect(screen.queryByRole("button", { name: "Alterar arte aprovada" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Substituir imagem" })).not.toBeInTheDocument();
+  });
   it("copies the customer approval URL after publishing the reviewed set, without sending an email", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined); vi.stubGlobal("navigator", { clipboard: { writeText } });
     const reviewUrl = "https://shop.example.test/pedidos/123?artes=aprovar#artes-do-pedido";

@@ -11,6 +11,10 @@ const profile = { user_id: "actor", tenant_id: "tenant", role: "viewer", is_supe
 beforeEach(() => { vi.mocked(commerceEnabled).mockReturnValue(true); vi.mocked(getCurrentSession).mockResolvedValue({ userId: "actor", tenantId: "tenant", role: "viewer", email: "viewer@example.test" }); vi.mocked(getSessionProfile).mockResolvedValue(profile); vi.mocked(userHasPermission).mockImplementation(async (_user, _tenant, permission) => permission === "commerce:orders:read"); });
 afterEach(() => vi.clearAllMocks());
 describe("commerce staff authorization", () => {
+  it.each(["owner", "admin", "superadmin"])("reserves approved artwork overrides for %s", async role => {
+    const access = await getCommerceOrderAccess({ ...profile, role: role === "superadmin" ? "viewer" : role, is_super_admin: role === "superadmin" });
+    expect(access).toMatchObject({ artworks: true, configure: true });
+  });
   it("allows read-only staff without granting configuration, payment or editing privileges", async () => {
     expect(await getCommerceOrderAccess(profile)).toEqual({ read: true, manage: false, artworks: false, configure: false });
     await expect(requireCommerceOrderAccess()).resolves.toMatchObject({ session: { tenantId: "tenant" } });

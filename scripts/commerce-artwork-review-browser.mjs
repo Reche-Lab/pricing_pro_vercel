@@ -21,16 +21,17 @@ const bundle = await build({ stdin: { loader: "tsx", resolveDir: root, contents:
   } }],
 });
 stop();
-const utilities = await postcss([tailwind({ content: ["./src/components/commerce/CommerceOrderArtworks.tsx", "./src/components/commerce/StoreProductMockup.tsx", { raw: "mx-auto max-w-3xl p-4 sm:p-6 text-xl font-semibold" }] })]).process("@tailwind base;@tailwind components;@tailwind utilities;", { from: undefined });
+const utilities = await postcss([tailwind({ content: ["./src/components/commerce/CommerceOrderArtworks.tsx", "./src/components/commerce/CommerceArtworkChangeDialog.tsx", "./src/components/quotes/ArtworkGuidedStudio.tsx", "./src/components/quotes/ArtworkCropEditor.tsx", "./src/components/commerce/StoreProductMockup.tsx", { raw: "mx-auto max-w-3xl p-4 sm:p-6 text-xl font-semibold" }] })]).process("@tailwind base;@tailwind components;@tailwind utilities;", { from: undefined });
 const product = { id: "20000000-0000-4000-8000-000000000002", name: "Chaveiro dupla face", personalized: true,
   geometry: { shape: "circle", widthMm: 35, heightMm: 35, cornerStyle: "sharp", cornerRadiusMm: 0, rotationDegrees: 0, allowPrintRotation: true }, margins: { bleedMm: 2, safeMarginMm: 2 }, artworkOptions: { doubleSided: true, rimColor: "black" } };
 const lineId = "10000000-0000-4000-8000-000000000001";
 const images = [];
 for (const background of ["#087f8c", "#f6a622"]) images.push(await sharp({ create: { width: 500, height: 500, channels: 4, background } }).png().toBuffer());
 let reviewed = 1, requested = false, requests = 0, approved = new Set();
+let revisions = { front: 3, back: 3 }, changes = [], mutations = [];
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
-  if (url.pathname === "/fixture/reset") { reviewed = 1; requested = false; requests = 0; approved = new Set(); return res.end("ok"); }
+  if (url.pathname === "/fixture/reset") { reviewed = 1; requested = false; requests = 0; approved = new Set(); revisions = { front: 3, back: 3 }; changes = []; mutations = []; return res.end("ok"); }
   if (url.pathname === "/fixture/ready") { reviewed = 2; return res.end("ok"); }
   if (url.pathname.endsWith("/proofs")) {
     if (url.searchParams.has("asset")) { res.setHeader("content-type", "image/png"); return res.end(images[url.searchParams.get("side") === "back" ? 1 : 0]); }
@@ -38,17 +39,26 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST") {
       let body = ""; for await (const chunk of req) body += chunk;
       const data = JSON.parse(body);
+      if (['reopen', 'source'].includes(data.action)) {
+        assert.equal(data.revision, revisions[data.side]); assert.ok(data.note.length >= 10);
+        if (approved.has(data.side)) assert.equal(data.confirmApprovedChange, true);
+        if (data.action === 'source') assert.ok(data.dataUrl.startsWith('data:image/png;base64,'));
+        approved.delete(data.side); revisions[data.side]++; reviewed = 1; mutations.push(data);
+        changes.push({ action: data.action, revision: revisions[data.side], actorId: 'internal-user', actorName: 'Maria da produção', note: data.note, changedAt: new Date().toISOString(), previouslyApproved: true });
+        return res.end(JSON.stringify({ revision: revisions[data.side] }));
+      }
       if (data.action === "request_review") { assert.equal(data.proofs.length, 2); assert.equal(reviewed, 2); assert.equal(requested, false); requested = true; requests++; return res.end(JSON.stringify({ ok: true, status: "pending" })); }
       assert.equal(data.action, "approve"); approved.add(data.side); return res.end(JSON.stringify({ revision: 3 }));
     }
     const admin = url.pathname.startsWith("/admin");
-    return res.end(JSON.stringify({ editable: true, proofs: ["front", "back"].map((side, index) => ({ lineId, side, product, revision: 3, artworkName: "Campanha", quantity: 3, prepared: admin || requested, reviewedAt: index < reviewed ? new Date().toISOString() : null, approvedAt: approved.has(side) ? new Date().toISOString() : null, crop: null })),
+    return res.end(JSON.stringify({ editable: true, ...(admin ? { canOverrideApproval: true } : {}), proofs: ["front", "back"].map((side, index) => ({ lineId, side, product, revision: revisions[side], artworkName: "Campanha", quantity: 3, prepared: admin || requested, reviewedAt: index < reviewed ? new Date().toISOString() : null, approvedAt: approved.has(side) ? new Date().toISOString() : null, crop: null, ...(admin ? { changes } : {}) })),
       ...(admin ? { review: { total: 2, reviewed, approved: approved.size, ready: reviewed === 2, recipientEmail: "cliente@example.test", blockedReason: null, notification: requested ? { status: "pending", sentAt: null, requestedAt: new Date().toISOString() } : null } } : {}) }));
   }
   if (url.pathname === "/fixture/count") return res.end(String(requests));
   if (url.pathname === "/app.js") { res.setHeader("content-type", "text/javascript"); return res.end(bundle.outputFiles[0].contents); }
+  if (url.pathname === "/app.css") { res.setHeader("content-type", "text/css"); return res.end(bundle.outputFiles.find(file => file.path.endsWith('.css'))?.contents ?? ''); }
   if (url.pathname === "/utilities.css") { res.setHeader("content-type", "text/css"); return res.end(utilities.css); }
-  res.setHeader("content-type", "text/html; charset=utf-8"); res.end('<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/utilities.css"><style>body{background:#0b0b0d;color:#e4e4e7;font-family:system-ui}input{color-scheme:dark}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>');
+  res.setHeader("content-type", "text/html; charset=utf-8"); res.end('<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/utilities.css"><link rel="stylesheet" href="/app.css"><style>body{background:#0b0b0d;color:#e4e4e7;font-family:system-ui;--surface:#18181b;--ink:#fafafa;--muted:#a1a1aa;--line:#3f3f46;--highlight:#6ee7b7}input{color-scheme:dark}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>');
 });
 await new Promise((done, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", done); });
 const require = createRequire(import.meta.url), { chromium } = require(process.env.COMMERCE_PLAYWRIGHT_PATH || "playwright");
@@ -88,6 +98,30 @@ try {
       await review.getByRole("button", { name: "Confirmar aprovação", exact: true }).click(); await review.waitFor({ state: "hidden" });
     }
     assert.equal(await (await page.request.get(`${base}/fixture/count`)).text(), "1", "Customer approvals must not send new invitations");
+    await page.goto(base, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Alterar arte aprovada', exact: true }).first().click();
+    const reopen = page.getByRole('dialog');
+    const save = reopen.getByRole('button', { name: 'Reabrir e editar arte', exact: true });
+    assert.equal(await save.isDisabled(), true);
+    await reopen.getByLabel('Motivo da alteração').fill('Cliente pediu correção da marca por WhatsApp.');
+    await reopen.getByRole('checkbox').check();
+    assert.equal(await reopen.evaluate(element => element.scrollWidth > element.clientWidth + 1), false);
+    await page.screenshot({ path: `/tmp/commerce-approved-artwork-reopen-${width}.png` });
+    await save.click();
+    await page.getByRole('button', { name: 'Fechar enquadramento', exact: true }).click();
+    await page.getByText('Última alteração: Maria da produção').first().waitFor();
+    await page.getByRole('button', { name: 'Substituir imagem', exact: true }).last().click();
+    const replace = page.getByRole('dialog');
+    await replace.getByLabel(/Nova imagem/).setInputFiles({ name: 'nova-marca.png', mimeType: 'image/png', buffer: images[0] });
+    await replace.getByLabel('Motivo da alteração').fill('Cliente enviou um arquivo novo para o verso.');
+    await replace.getByRole('checkbox').check();
+    await page.screenshot({ path: `/tmp/commerce-approved-artwork-replace-${width}.png` });
+    await replace.getByRole('button', { name: 'Salvar nova arte', exact: true }).click();
+    await page.getByRole('button', { name: 'Fechar enquadramento', exact: true }).click();
+    assert.deepEqual(mutations.map(item => [item.action, item.side]), [['reopen', 'front'], ['source', 'back']]);
+    assert.equal(approved.size, 0);
+    assert.equal(requests, 1, 'Staff changes must not send review invitations automatically');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
   }
   assert.deepEqual(errors, []);
   console.log("Artwork batch review browser passed: explicit single invitation, confirmation, persistent duplicate protection, buyer deep link and front/back approval at 1440/390/320px.");
