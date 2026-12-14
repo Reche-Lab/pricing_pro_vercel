@@ -57,4 +57,20 @@ describe("illustrative product preview notice", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ampliar frente do produto" })).toHaveFocus();
   });
+  it.each(["light", "dark"])("preserves the %s storefront theme in a preview rendered outside the store", theme => {
+    render(<main data-theme={theme} style={{ "--page": theme === "light" ? "#f0f4f6" : "#131715" } as React.CSSProperties}><StoreProductMockup {...props} compact expandable fixedSide="front"/></main>);
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar frente do produto" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("data-theme", theme);
+    expect(dialog.style.colorScheme).toBe(theme);
+    expect(dialog.closest("main")).toBeNull();
+    expect(screen.getByLabelText("Botton: frente com a arte enquadrada")).toBeInTheDocument();
+  });
+  it("keeps an enlarged preview synchronized when the storefront changes theme", async () => {
+    const view = render(<main data-theme="light"><StoreProductMockup {...props}/></main>);
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar produto" }));
+    view.container.querySelector("main")!.dataset.theme = "dark";
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveAttribute("data-theme", "dark"));
+    expect(screen.getByRole("dialog").style.colorScheme).toBe("dark");
+  });
 });

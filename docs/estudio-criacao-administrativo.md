@@ -17,6 +17,13 @@ mockup configurado na loja, ele e reutilizado; caso contrario, a previa e geomet
 
 ## Fluxo
 
+O administrativo usa tema escuro, incluindo campos, menus, avisos, tooltips,
+historico e janelas de envio. O estudio da loja segue a preferencia de tema ja
+definida na vitrine (claro, escuro ou sistema), inclusive na previa ampliada e
+na galeria. A troca de tema altera somente a interface: nao modifica as cores
+da arte, as amostras de cor ou os arquivos exportados. Esta adaptacao visual
+nao exige migration adicional.
+
 1. Criar: produto, fundo por imagem ou ate quatro cores e ate seis textos
    independentes. Fontes, texto em linhas/circulo/espiral, tamanho, cor, posicao,
    arraste, alca de tamanho, centralizacao, desfazer/refazer e tela cheia.
@@ -62,7 +69,12 @@ automaticos. O PDF A4 segue no fluxo existente de producao, apos a aprovacao.
 
 - Unitarios: `administrative-studio`, `administrative-studio-api` e regressao dos
   testes do estudio da loja, fundos, composicao e artes dos orcamentos.
+  `studio-theme-colors` verifica contraste nos dois temas;
+  `store-product-mockup-disclaimer` verifica a heranca de tema na ampliacao.
 - Banco: `administrative-studio-database.test.ts`, com `STUDIO_TEST_DATABASE_URL`
   apontando exclusivamente para PostgreSQL local descartavel `studio_test_*`.
 - Navegador: `scripts/administrative-studio-browser.mjs`, com APIs simuladas e
   renderizadores reais. Capturas em `/tmp/administrative-studio-*.png`.
+- Temas da loja: `scripts/studio-theme-browser.mjs` verifica claro/escuro nos
+  estilos classico e estudio, ampliacao, galeria, preferencia persistida e cores
+  da arte preservadas em desktop e celular.

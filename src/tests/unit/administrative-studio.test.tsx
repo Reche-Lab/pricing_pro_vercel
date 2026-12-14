@@ -93,6 +93,12 @@ async function open() {
   );
 }
 describe("administrative creation studio", () => {
+  it("uses the administrative dark theme for the workspace and its dialogs", async () => {
+    await open();
+    expect(screen.getByLabelText("Nome da arte").closest("[data-theme]")).toHaveAttribute("data-theme", "dark");
+    fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-theme", "dark");
+  });
   it("adds independent editable text, resizes it, centers it and supports undo/redo", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Adicionar texto" }));

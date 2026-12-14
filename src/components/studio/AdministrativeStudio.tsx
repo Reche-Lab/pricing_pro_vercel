@@ -476,7 +476,7 @@ export function AdministrativeStudio({
       </section>
     );
   return (
-    <div ref={root} className={styles.studio}>
+    <div ref={root} className={styles.studio} data-theme="dark">
       <div className={styles.topbar}>
         <div className={styles.projectName}>
           <label htmlFor="studio-name">Nome da arte</label>

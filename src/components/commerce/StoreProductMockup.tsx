@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Eye, Info, Loader2, RotateCw, ZoomIn, X } from "lucide-react";
 import { calculatePrintGuideDimensions, createShapePath, type PrintGeometry, type PrintMargins } from "@/domain/artwork/geometry";
@@ -7,6 +7,15 @@ import { defaultMockup, mockupSourcePoint, type ProductMockup } from "@/domain/c
 import type { ArtworkFrame } from "@/domain/artwork/framing";
 import { drawArtworkFrame } from "@/components/quotes/artwork-frame-canvas";
 import { crossfadeMockupCanvas, type MockupTransition } from "./mockup-crossfade";
+
+function mockupAppearance(element: HTMLElement | null) {
+  const computed = element ? getComputedStyle(element) : null;
+  const definedTheme = element?.closest<HTMLElement>("[data-theme]")?.dataset.theme;
+  const theme = definedTheme === "light" || definedTheme === "dark" ? definedTheme : computed?.colorScheme === "light" ? "light" : "dark";
+  const fallback = theme === "dark" ? { page: "#09090b", surface: "#18181b", soft: "#101214", ink: "#f4f4f5", muted: "#b0b5ba", line: "#3f3f46", accent: "#6ee7b7", "accent-ink": "#052e23", highlight: "#67e8f9" } : { page: "#f0f4f6", surface: "#ffffff", soft: "#e7eef1", ink: "#203038", muted: "#52656e", line: "#cedbe0", accent: "#166551", "accent-ink": "#ffffff", highlight: "#952e5a" };
+  const variables = Object.fromEntries(Object.entries(fallback).map(([name, value]) => [`--${name}`, computed?.getPropertyValue(`--${name}`).trim() || value]));
+  return { theme, style: { ...variables, backgroundColor: "var(--page)", color: "var(--ink)", colorScheme: theme } as CSSProperties };
+}
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
   if (!url) return Promise.resolve(null);
@@ -120,6 +129,21 @@ export function StoreProductMockup({ sourceUrl, backSourceUrl, doubleSided = fal
   const canvas = useRef<HTMLCanvasElement>(null);
   const root = useRef<HTMLElement>(null);
   const zoomButton = useRef<HTMLButtonElement>(null);
+  const themeHost = useRef<HTMLElement | null>(null);
+  const [appearance, setAppearance] = useState<ReturnType<typeof mockupAppearance> | null>(null);
+  function toggleExpanded() {
+    if (expanded) { setExpanded(false); return; }
+    themeHost.current = root.current?.closest<HTMLElement>("[data-theme]") ?? null;
+    setAppearance(mockupAppearance(root.current)); setExpanded(true);
+  }
+  useEffect(() => {
+    const host = themeHost.current;
+    if (!expanded || !host) return;
+    // The expanded preview lives outside the storefront DOM, so retain its live theme and palette.
+    const observer = new MutationObserver(() => setAppearance(mockupAppearance(host)));
+    observer.observe(host, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });
+    return () => observer.disconnect();
+  }, [expanded]);
   const settled = useRef(onRenderSettled);
   settled.current = onRenderSettled;
   const feedback = useRef({ onRenderReady, onRenderError });
@@ -157,7 +181,7 @@ export function StoreProductMockup({ sourceUrl, backSourceUrl, doubleSided = fal
     document.body.style.overflow = "hidden"; root.current?.focus();
     return () => { document.body.style.overflow = overflow; restoreFocus(previous); };
   }, [expanded, restoreFocus]);
-  const content = <section ref={root} tabIndex={expanded ? -1 : undefined} role={expanded ? "dialog" : undefined} aria-modal={expanded || undefined}
+  const content = <section ref={root} data-product-mockup data-theme={expanded ? appearance?.theme : undefined} style={expanded ? appearance?.style : undefined} tabIndex={expanded ? -1 : undefined} role={expanded ? "dialog" : undefined} aria-modal={expanded || undefined}
     onKeyDown={e => {
       if (!expanded) return;
       if (e.key === "Escape") { e.stopPropagation(); setExpanded(false); }
@@ -167,9 +191,9 @@ export function StoreProductMockup({ sourceUrl, backSourceUrl, doubleSided = fal
         if (e.shiftKey && (document.activeElement === first || document.activeElement === root.current)) { e.preventDefault(); last?.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
       }
-    }} className={expanded ? "fixed inset-0 z-[150] flex flex-col overflow-auto bg-zinc-950 p-4 text-white outline-none sm:p-8" : `min-w-0 rounded-lg border p-3 transition-colors ${selection?.active ? "border-cyan-400 bg-cyan-400/5" : "border-current/15"}`} aria-label={`Prévia do produto ${name}`}>
+    }} className={expanded ? "fixed inset-0 z-[150] flex flex-col overflow-auto p-4 outline-none sm:p-8" : `min-w-0 rounded-lg border p-3 transition-colors ${selection?.active ? "border-cyan-400 bg-cyan-400/5" : "border-current/15"}`} aria-label={`Prévia do produto ${name}`}>
     <div className="flex flex-wrap items-center justify-between gap-2"><strong className="inline-flex items-center gap-2 text-sm">{compact ? fixedSide === "back" ? "Verso" : "Frente" : <><Eye size={16} />{model ? "Produto acabado" : "Prévia geométrica"}</>}</strong>
-      {!compact || expandable ? <div className="flex items-center gap-2">{fixedSide ? !compact ? <span className="text-xs font-semibold">{fixedSide === "front" ? "Frente" : "Verso"}</span> : null : <div className="inline-flex rounded-md border border-current/25 p-1" role="group" aria-label="Face do produto">{(["front", "back"] as const).map(value => <button type="button" key={value} aria-pressed={side === value} onClick={() => setSide(value)} title={value === "front" ? "Visualizar frente" : "Visualizar verso e faixa dobrada"} className={`min-h-9 rounded px-3 text-xs ${side === value ? "bg-emerald-500 text-zinc-950" : "hover:bg-current/10"}`}>{value === "front" ? "Frente" : "Verso"}</button>)}</div>}<button ref={zoomButton} type="button" title={zoomLabel} aria-label={zoomLabel} onClick={() => setExpanded(!expanded)} className="grid h-10 w-10 place-items-center rounded-md border border-current/25">{expanded ? <X size={18} /> : <ZoomIn size={18} />}</button></div> : null}</div>
+      {!compact || expandable ? <div className="flex items-center gap-2">{fixedSide ? !compact ? <span className="text-xs font-semibold">{fixedSide === "front" ? "Frente" : "Verso"}</span> : null : <div className="inline-flex rounded-md border border-current/25 p-1" role="group" aria-label="Face do produto">{(["front", "back"] as const).map(value => <button type="button" key={value} aria-pressed={side === value} onClick={() => setSide(value)} title={value === "front" ? "Visualizar frente" : "Visualizar verso e faixa dobrada"} className={`min-h-9 rounded px-3 text-xs ${side === value ? "bg-emerald-500 text-zinc-950" : "hover:bg-current/10"}`}>{value === "front" ? "Frente" : "Verso"}</button>)}</div>}<button ref={zoomButton} type="button" title={zoomLabel} aria-label={zoomLabel} onClick={toggleExpanded} className="grid h-10 w-10 place-items-center rounded-md border border-current/25">{expanded ? <X size={18} /> : <ZoomIn size={18} />}</button></div> : null}</div>
     <div className="relative mx-auto mt-3 grid w-full max-w-xl min-w-0 place-items-center overflow-hidden rounded-lg bg-zinc-500/10" style={{ aspectRatio: "1" }}>
       <canvas ref={canvas} aria-describedby={compact && !expanded ? undefined : disclaimerId} aria-label={`${name}: ${(fixedSide ?? side) === "front" ? "frente" : "verso"} ${!doubleSided && model?.hideBackArtwork && (fixedSide ?? side) === "back" ? "metálico sem personalização" : "com a arte enquadrada"}`} className={`max-h-full max-w-full object-contain${model?.showFrontBase ? " h-full w-full" : ""}`} />
       {selection && !expanded ? <button type="button" aria-label={`Editar arte ${fixedSide === "back" ? "do verso" : "da frente"}`} aria-pressed={selection.active} title={selection.active ? "Esta face está em edição" : `Trocar para a arte ${fixedSide === "back" ? "do verso" : "da frente"}`} disabled={selection.disabled} onClick={selection.onSelect} className="absolute inset-0 rounded-lg transition hover:bg-cyan-400/5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cyan-300 disabled:cursor-wait"/> : null}

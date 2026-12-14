@@ -262,10 +262,16 @@ try {
         : route.abort(),
     );
     await page.goto(base);
+    const studioRoot = page.locator('[data-theme="dark"]').first();
+    assert.equal(await studioRoot.evaluate(node => getComputedStyle(node).colorScheme), "dark");
+    assert.equal(await studioRoot.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(24, 24, 27)");
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    assert.equal(await studioRoot.evaluate(node => getComputedStyle(node).colorScheme), "dark", "Administrative theme is independent of storefront/browser preference.");
     await page
       .getByRole("button", { name: "Adicionar texto", exact: true })
       .click();
     await page.getByLabel(/O que vai escrito/).fill("Meu mundo");
+    assert.equal(await page.getByLabel(/O que vai escrito/).evaluate(node => getComputedStyle(node).backgroundColor), "rgb(39, 39, 42)");
     await page.getByRole("slider", { name: "Tamanho do texto" }).fill("65");
     await page
       .getByRole("button", { name: "Concluir", exact: true })
@@ -386,6 +392,7 @@ try {
     await page
       .getByRole("button", { name: "Enviar para orçamento", exact: true })
       .click();
+    assert.equal(await page.getByRole("dialog").evaluate(node => getComputedStyle(node).colorScheme), "dark");
     await page.getByLabel("Como incluir").selectOption(parentId);
     await page
       .getByRole("button", { name: "Enviar esta arte", exact: true })

@@ -15,6 +15,7 @@ export function StudioImageDialog({ children }: { children: ReactNode }) {
     <dialog
       ref={dialog}
       aria-label="Editor de imagem"
+      data-theme="dark"
       className={styles.imageDialog}
       onCancel={(event) => {
         event.preventDefault();
@@ -89,6 +90,7 @@ export function StudioDialog({
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
+      data-theme="dark"
       className={styles.dialog}
       onCancel={(event) => {
         event.preventDefault();
