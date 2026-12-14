@@ -1796,10 +1796,19 @@ export async function addQuoteItemArtwork(
     sourceKind?: "upload" | "retouch";
     parentArtworkId?: string | null;
     productionQuantity?: number | null;
+    studioTransfer?: { operationId: string; variantId: string };
   }
 ): Promise<QuoteItemArtworkRow> {
   return withTenantContext(userId, tenantId, async (client) => {
     await assertQuoteArtworkEditable(client, tenantId, quoteId, quoteItemId);
+    if (input.studioTransfer) {
+      const transfer = input.studioTransfer;
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [`studio-transfer:${tenantId}:${transfer.operationId}`]);
+      const existing = await client.query<QuoteItemArtworkRow>("select * from quote_item_artworks where tenant_id=$1 and quote_id=$2 and quote_item_id=$3 and id=$4", [tenantId, quoteId, quoteItemId, transfer.operationId]);
+      if (existing.rows[0]) return existing.rows[0];
+      const item = await client.query("select id from quote_items where tenant_id=$1 and quote_id=$2 and id=$3 and product_variant_id=$4", [tenantId, quoteId, quoteItemId, transfer.variantId]);
+      if (!item.rowCount) throw new Error("O produto do orçamento mudou. Reabra o estúdio a partir do item correto.");
+    }
     const artworkFile = normalizeArtworkFile(input.artworkFile);
     if (!artworkFile || !artworkFile.mimeType.startsWith("image/")) {
       throw new Error("Arquivo de imagem inválido. Use PNG, JPEG ou WebP com até 3 MB.");
@@ -1835,6 +1844,7 @@ export async function addQuoteItemArtwork(
     const result = await client.query<QuoteItemArtworkRow>(
       `
         insert into quote_item_artworks (
+          id,
           tenant_id,
           quote_id,
           quote_item_id,
@@ -1849,7 +1859,7 @@ export async function addQuoteItemArtwork(
           parent_artwork_id,
           production_quantity
         )
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+        values (coalesce($14::uuid, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
           coalesce($13, (select production_quantity from quote_item_artworks where id = $12)))
         returning id, quote_item_id, artwork_name, file_name, mime_type, file_size,
                   data_url, storage_path, source_kind, parent_artwork_id, production_quantity
@@ -1867,7 +1877,8 @@ export async function addQuoteItemArtwork(
         userId,
         input.sourceKind ?? "upload",
         input.parentArtworkId ?? null,
-        input.productionQuantity ?? null
+        input.productionQuantity ?? null,
+        input.studioTransfer?.operationId ?? null
       ]
     );
     const artwork = result.rows[0];

@@ -11,6 +11,7 @@ import {
   Gauge,
   MessagesSquare,
   Package,
+  Paintbrush,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -24,6 +25,7 @@ import {
 const primaryItems = [
   { href: "/dashboard", label: "Dashboard", icon: Gauge },
   { href: "/pricing", label: "Precificador", icon: BarChart3 },
+  { href: "/studio", label: "Estúdio de criação", icon: Paintbrush },
   { href: "/finance", label: "Financeiro", icon: WalletCards }
 ];
 

@@ -1,4 +1,4 @@
-import type { PrintGeometry, PrintMargins } from "@/domain/artwork/geometry";
+import { createPrintGuideLayout, type PrintGeometry, type PrintMargins } from "@/domain/artwork/geometry";
 import { layoutStudioText, studioGradientColor, studioTextBounds, type StudioArtwork, type StudioFont } from "@/domain/commerce/studio-artwork";
 import { STUDIO_MAX_IMAGE_BYTES, studioRasterSize, studioImagePlacement } from "@/domain/commerce/studio-background";
 import { loadStudioImage, studioBlobDataUrl } from "./studio-image";
@@ -59,8 +59,9 @@ async function drawBackground(context: CanvasRenderingContext2D, settings: Studi
   context.fillStyle = gradient; context.fillRect(0, 0, width, height);
 }
 
-export async function renderStudioArtwork(settings: StudioArtwork, geometry: PrintGeometry, margins: PrintMargins, options: { purpose: "purchase" | "preview" } = { purpose: "preview" }) {
-  await loadFont(settings.font);
+export type StudioRenderedArtwork = { dataUrl: string; truncated: boolean; mimeType: string; fileSize: number; outsideSafeArea?: boolean; layerBounds?: Array<{ id: string; x: number; y: number; width: number; height: number }> };
+export async function renderStudioArtwork(settings: StudioArtwork, geometry: PrintGeometry, margins: PrintMargins, options: { purpose: "purchase" | "preview" } = { purpose: "preview" }): Promise<StudioRenderedArtwork> {
+  await Promise.all((settings.textLayers?.map(layer => layer.font) ?? [settings.font]).map(loadFont));
   const canvas = document.createElement("canvas");
   const size = studioRasterSize(geometry, margins, options.purpose);
   canvas.width = size.width; canvas.height = size.height;
@@ -68,22 +69,42 @@ export async function renderStudioArtwork(settings: StudioArtwork, geometry: Pri
   const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("Não foi possível preparar a demonstração neste navegador.");
   ctx.scale(canvas.width / logical.width, canvas.height / logical.height);
   await drawBackground(ctx, settings, logical.width, logical.height, options.purpose);
-  const font = fonts[settings.font];
+  const layers = settings.textLayers ?? [{ id: "legacy", text: settings.text, mode: settings.mode, font: settings.font, color: settings.textColor, scale: 1, offsetX: 0, offsetY: 0 }];
+  let truncated = false, outsideSafeArea = false;
+  const layerBounds: Array<{ id: string; x: number; y: number; width: number; height: number }> = [];
+  const guides = createPrintGuideLayout({ geometry, margins, viewportWidth: logical.width, viewportHeight: logical.height });
+  const safePath = new Path2D(guides.safe.path);
+  for (const layer of settings.showText === false ? [] : layers) {
+  const font = fonts[layer.font];
   const setSize = (size: number) => { ctx.font = `${font.weight} ${size}px ${font.family}`; };
   const measurements = new Map<string, number>();
-  const layout = settings.showText === false ? { glyphs: [], fontSize: 12, truncated: false } : layoutStudioText({ text: settings.text, mode: settings.mode, bounds: studioTextBounds(geometry, margins, logical.width), measure: (text, size) => {
+  const layout = layoutStudioText({ text: layer.text, mode: layer.mode, bounds: studioTextBounds(geometry, margins, logical.width), measure: (text, size) => {
     const key = `${size}:${text}`;
     if (!measurements.has(key)) { setSize(size); measurements.set(key, ctx.measureText(text).width); }
     return measurements.get(key)!;
   } });
-  setSize(layout.fontSize); ctx.fillStyle = settings.textColor; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  truncated ||= layout.truncated;
+  setSize(layout.fontSize); ctx.fillStyle = layer.color; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const cx = logical.width / 2, cy = logical.height / 2;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  ctx.save(); ctx.translate(cx + layer.offsetX * cx, cy + layer.offsetY * cy); ctx.scale(layer.scale, layer.scale); ctx.translate(-cx, -cy);
   for (const glyph of layout.glyphs) {
     ctx.save(); ctx.translate(glyph.x, glyph.y); ctx.rotate(glyph.rotation); ctx.fillText(glyph.text, 0, 0); ctx.restore();
+    for (const dx of [-glyph.width / 2, glyph.width / 2]) for (const dy of [-layout.fontSize * .6, layout.fontSize * .6]) {
+      const x = cx + layer.offsetX * cx + (glyph.x + dx * Math.cos(glyph.rotation) - dy * Math.sin(glyph.rotation) - cx) * layer.scale;
+      const y = cy + layer.offsetY * cy + (glyph.y + dx * Math.sin(glyph.rotation) + dy * Math.cos(glyph.rotation) - cy) * layer.scale;
+      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+      // Guides use logical coordinates, independently of the high-resolution canvas transform.
+      ctx.save(); ctx.resetTransform(); outsideSafeArea ||= !ctx.isPointInPath(safePath, x - guides.safe.x, y - guides.safe.y); ctx.restore();
+    }
   }
-  if (options.purpose === "preview") return { dataUrl: canvas.toDataURL("image/png"), truncated: layout.truncated, mimeType: "image/png", fileSize: 0 };
+  ctx.restore();
+  if (Number.isFinite(left)) layerBounds.push({ id: layer.id, x: left / logical.width, y: top / logical.height, width: (right - left) / logical.width, height: (bottom - top) / logical.height });
+  }
+  if (options.purpose === "preview") return { dataUrl: canvas.toDataURL("image/png"), truncated, outsideSafeArea, layerBounds, mimeType: "image/png", fileSize: 0 };
   const encode = (mime: string, quality?: number) => new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Não foi possível exportar sua arte.")), mime, quality));
   let file = await encode("image/png");
   if (file.size > STUDIO_MAX_IMAGE_BYTES) file = await encode("image/webp", .94);
   if (file.size > STUDIO_MAX_IMAGE_BYTES) throw new Error("A arte final ultrapassou 3 MB. Use uma imagem de fundo mais simples ou menor e tente novamente.");
-  return { dataUrl: await studioBlobDataUrl(file), truncated: layout.truncated, mimeType: file.type, fileSize: file.size };
+  return { dataUrl: await studioBlobDataUrl(file), truncated, outsideSafeArea, layerBounds, mimeType: file.type, fileSize: file.size };
 }

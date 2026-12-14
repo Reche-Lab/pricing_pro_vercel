@@ -180,5 +180,5 @@ export function StoreProductMockup({ sourceUrl, backSourceUrl, doubleSided = fal
     {!compact || expanded ? <><p id={disclaimerId} className="mt-3 flex items-start gap-2 text-xs leading-5"><Info size={15} aria-hidden="true" className="mt-0.5 shrink-0" /><span><strong className="font-semibold">Imagem meramente ilustrativa.</strong> Cores, acabamento e curvatura podem variar no produto final, principalmente na parte traseira e no modelo do fecho.</span></p>
     <p className="mt-2 text-xs leading-5 opacity-70">{doubleSided ? `Duas faces personalizadas, com aro ${rimColor === "white" ? "branco" : "preto"}. O modelo não altera o arquivo de impressão.` : <>{!model ? "Visualização esquemática, sem foto do acabamento. " : ""}{model?.hideBackArtwork && (fixedSide ?? side) === "back" ? "Verso metálico sem personalização. A sua arte aparece somente na frente." : geometry.shape !== "circle" ? "Este formato usa uma projeção plana por máscara, sem simular a dobra física." : (fixedSide ?? side) === "back" ? "A faixa externa da arte dobra para o verso; o acabamento deve cobrir a região central." : "Textos e detalhes importantes devem permanecer na área de segurança."}</>}</p></> : null}
   </section>;
-  return expanded ? createPortal(content, document.body) : content;
+  return expanded ? createPortal(content, document.fullscreenElement ?? document.body) : content;
 }
