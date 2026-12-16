@@ -27,6 +27,7 @@ export function orderProductionState(order: OrderProductionFacts) {
   return { key, label, editable, printable };
 }
 export function orderEventLabel(event: string) {
+  if (event === "olist.invoice_synced_from_olist") return "Pedido atualizado conforme a nota no Olist";
   if (event === "invoice.store_email_requested") return "Envio da nota fiscal pelo e-mail da loja solicitado";
   if (event === "nfc.checked") return "Gravação NFC conferida fisicamente pela equipe";
   if (event.startsWith("shipping.")) return ({ "shipping.cart": "Etiqueta incluída no carrinho Melhor Envio", "shipping.purchased": "Compra da etiqueta confirmada", "shipping.label_ready": "Etiqueta pronta para impressão", "shipping.posted": "Postagem confirmada pela transportadora", "shipping.delivered": "Entrega confirmada pela transportadora", "shipping.exception": "Entrega com ocorrência", "shipping.tracking_available": "Código de rastreamento disponível", "shipping.review": "Envio precisa de conferência" } as Record<string, string>)[event] ?? "Envio atualizado";

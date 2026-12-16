@@ -750,6 +750,8 @@ export async function buyerOrders(tenantId: string, customerId: string) {
   );
   const { buyerShippingForOrders } = await import("./commerce-shipping");
   const shippingByOrder = await buyerShippingForOrders(tenantId, result.rows.map(row => row.id));
+  const { buyerInvoicesForOrders } = await import("./commerce-invoices");
+  const invoicesByOrder = await buyerInvoicesForOrders(tenantId, customerId, result.rows.map(row => row.id));
   const { effectiveDeliveryOrder, publicAdditionalDelivery } = await import("@/domain/commerce/additional-delivery");
   const { rows: adjustments } = await getPool().query<import("@/domain/commerce/additional-delivery").DeliveryAdjustment>("select * from commerce_order_delivery_adjustments where tenant_id=$1 and order_id=any($2::uuid[])", [tenantId, result.rows.map(row => row.id)]);
   const extra = new Map(adjustments.map(row => [row.order_id, row]));
@@ -793,6 +795,7 @@ export async function buyerOrders(tenantId: string, customerId: string) {
       delivery: snapshot.delivery,
       shippingOption: snapshot.shippingOption ? { id: snapshot.shippingOption.id, name: snapshot.shippingOption.name, priceCents: snapshot.shippingOption.priceCents, description: snapshot.shippingOption.description, transitDays: snapshot.shippingOption.transitDays } : null,
       shipping: shippingByOrder.get(id) ?? null,
+      ...(invoicesByOrder.has(id) ? { invoice: invoicesByOrder.get(id)! } : {}),
       ...(extra.has(id) ? { additionalDelivery: publicAdditionalDelivery(extra.get(id)!) } : {}),
       production: snapshot.production ?? null,
       artworkDiscountCents: snapshot.artworkDiscountCents ?? 0,

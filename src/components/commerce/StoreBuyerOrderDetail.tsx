@@ -3,7 +3,7 @@
 import React, { useEffect, useId } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { ArrowLeft, ArrowRight, Check, CreditCard, Download, Package, RefreshCw, Truck, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CreditCard, Download, FileText, Package, RefreshCw, Truck, UserRound } from "lucide-react";
 import { CommerceOrderArtworks } from "./CommerceOrderArtworks";
 import { StoreOrderContactDetails } from "./StoreOrderContactDetails";
 import { StoreOrderSummary } from "./StoreOrderSummary";
@@ -48,6 +48,7 @@ export function StoreBuyerOrderDetail({ order, api, base, instructions, busy, on
         {order.additionalDelivery ? <div className="mt-3 space-y-2 border-t border-current/15 pt-3 text-sm"><strong>Entrega acrescentada após a compra</strong><p>{order.additionalDelivery.payer === "store" ? "A loja assumiu o frete. Nenhum valor adicional será cobrado." : `Frete adicional: ${storeMoney(order.additionalDelivery.amountCents)} · ${order.additionalDelivery.paymentStatus === "paid" ? "pagamento confirmado" : "aguardando pagamento"}`}</p>{order.additionalDelivery.instructions ? <p className="whitespace-pre-wrap break-words">{order.additionalDelivery.instructions}</p> : null}<p className={o.small}>Este valor é separado do pedido original. Confirme com a loja a nova previsão de entrega.</p></div> : null}
       </section>
       {!test && !order.cancelled_at && order.delivery !== "pickup" ? <StoreOrderTracking shipping={order.shipping ?? null}/> : null}
+      {!test && order.invoice ? <section className={o.delivery} aria-label="Nota fiscal do pedido"><h2><FileText size={18}/>Nota fiscal</h2><p>{order.invoice.label}{order.invoice.number ? ` · Nº ${order.invoice.number}` : ""}{order.invoice.series ? ` · Série ${order.invoice.series}` : ""}</p>{order.invoice.key ? <p className="break-all text-xs leading-6">Chave de acesso: {order.invoice.key}</p> : null}{order.invoice.link ? <a href={order.invoice.link} target="_blank" rel="noopener noreferrer" className={`${styles.secondary} mt-3`}><FileText size={16}/>Abrir nota fiscal</a> : <p className={o.small}>{[3, 10].includes(order.invoice.status ?? 0) ? "Esta nota não possui um documento autorizado disponível. Entre em contato com a loja." : "O documento ficará disponível após a confirmação fiscal e a disponibilização pela loja."}</p>}</section> : null}
       <CommerceOrderArtworks key={order.id} endpoint={`${api}/orders/${order.id}/artworks`}/>
       {order.nfcLines ? <NfcOrderPanel lines={order.nfcLines} base={base}/> : null}
       <details className={o.details}><summary><UserRound size={17}/>Dados de faturamento e recebimento</summary><StoreOrderContactDetails billing={order.billing} address={order.address} same={order.deliveryAddressSameAsBilling} shippingOption={order.shippingOption}/></details>

@@ -12,6 +12,13 @@ beforeEach(() => vi.mocked(storeRequest).mockReset());
 afterEach(cleanup);
 const props = { api: "/api/store/shop", base: "/loja/shop", buyerId: "buyer", instructions: "Faça o pagamento combinado com a loja.", products: [] };
 describe("buyer purchases and order detail", () => {
+  it("reflects the current invoice status and document registered by the store", async () => {
+    vi.mocked(storeRequest).mockResolvedValue({ orders: [{ ...buyerOrder, invoice: { status: 6, label: "Autorizada", number: "224", series: "1", key: "3".repeat(44), link: "https://erp.example.test/224" } }] });
+    render(<StoreBuyerOrders {...props} orderId={buyerOrder.id}/>);
+    const invoice = await screen.findByRole("region", { name: "Nota fiscal do pedido" });
+    expect(invoice).toHaveTextContent("Autorizada · Nº 224 · Série 1");
+    expect(within(invoice).getByRole("link", { name: "Abrir nota fiscal" })).toHaveAttribute("href", "https://erp.example.test/224");
+  });
   it("lists real totals and separate payment/production states, with filters and private detail links", async () => {
     vi.mocked(storeRequest).mockResolvedValue({ orders: [buyerOrder, pending] });
     render(<StoreBuyerOrders {...props}/>);

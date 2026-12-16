@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Building2, CheckCircle2, ChevronDown, Circle, Copy, ExternalLink, FileText, Link2, Loader2, Mail, RefreshCw, PackageCheck, Truck, X } from "lucide-react";
+import { ArrowDownToLine, Building2, CheckCircle2, ChevronDown, Circle, Copy, ExternalLink, FileText, Link2, Loader2, Mail, RefreshCw, PackageCheck, Truck, X } from "lucide-react";
 import { OlistReconnectBoundary } from "@/components/olist/OlistReconnectBoundary";
 import { requestOlistReconnect, OLIST_CONNECTED_EVENT } from "@/lib/olist/browser-request";
 import { isOlistReconnectRequired } from "@/lib/olist/oauth-errors";
@@ -12,6 +12,8 @@ import type { OrderOlistProgress } from "@/domain/commerce/order-progress";
 import { CommerceOlistCustomerReview } from "./CommerceOlistCustomerReview";
 import { CommerceOlistEmailReview } from "./CommerceOlistEmailReview";
 import { CommerceOrderFiscalReview } from "./CommerceOrderFiscalReview";
+import { CommerceOrderInvoiceSync } from "./CommerceOrderInvoiceSync";
+import { invoiceStatusLabels } from "@/domain/commerce/invoice-sync";
 import s from "./order-progress.module.css";
 
 type State = OrderOlistProgress;
@@ -26,6 +28,7 @@ export function CommerceOrderOlist({ orderId, canManage, paid, production, test 
   const [customerReview, setCustomerReview] = useState(false);
   const [emailReview, setEmailReview] = useState(false);
   const [fiscalReview, setFiscalReview] = useState(false);
+  const [invoiceSync, setInvoiceSync] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null), activeRequest = useRef(false);
   const shownReconnect = useRef<string | null>(null);
   const lastFiscalState = useRef<string | null>(null);
@@ -33,10 +36,12 @@ export function CommerceOrderOlist({ orderId, canManage, paid, production, test 
   const closeCustomerReview = useCallback(() => setCustomerReview(false), []);
   const closeEmailReview = useCallback(() => setEmailReview(false), []);
   const closeFiscalReview = useCallback(() => setFiscalReview(false), []);
+  const closeInvoiceSync = useCallback(() => setInvoiceSync(false), []);
   const emailChecked = useCallback((state: State & { resumed: boolean; recipientSource?: "purchase" | "olist" }) => { setData(state); setError(""); if (state.resumed) { setEmailReview(false); setMessage(state.recipientSource === "olist" ? "Envio aos e-mails do Olist autorizado. A integração continuará sem alterar o cadastro." : "E-mails conferidos. A integração continuará usando o e-mail de faturamento da compra."); } router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }, [router]);
   const customerLinked = useCallback((state: State) => { setData(state); setCustomerReview(false); setError(""); setMessage("Cliente vinculado. A integração continuará a partir da etapa pendente."); router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }, [router]);
   const load = useCallback(async () => { try { setData(await storeRequest(endpoint)); } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível consultar a integração."); } }, [endpoint]);
   const fiscalChecked = useCallback((resumed: boolean) => { if (resumed) { setFiscalReview(false); setMessage("Dados fiscais conferidos. A integração retomará a etapa pendente sem recriar a nota existente."); } void load(); router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }, [load, router]);
+  const invoiceUpdated = useCallback(() => { setInvoiceSync(false); setMessage("Pedido atualizado conforme a situação da nota no Olist. Nenhuma emissão, cancelamento ou retomada foi solicitada."); void load(); router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }, [load, router]);
   useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 15000); window.addEventListener(OLIST_CONNECTED_EVENT, load); return () => { clearInterval(timer); window.removeEventListener(OLIST_CONNECTED_EVENT, load); }; }, [load]);
   useEffect(() => { if (data) onStateChange?.(data); }, [data, onStateChange]);
   useEffect(() => { if (!action) return; const overflow = document.body.style.overflow; document.body.style.overflow = "hidden"; dialog.current?.showModal?.(); return () => { document.body.style.overflow = overflow; }; }, [action]);
@@ -57,7 +62,7 @@ export function CommerceOrderOlist({ orderId, canManage, paid, production, test 
   const stages = [
     { label: "Cliente", done: !!job?.customer_id, detail: job?.customer_id ? `ID ${job.customer_id}` : "Após pagamento confirmado" },
     { label: "Pedido de venda", done: !!job?.sales_order_id, detail: job?.sales_order_id ? `ID ${job.sales_order_id}` : "Valores da compra preservados" },
-    { label: "Nota fiscal", done: authorized, detail: authorized ? `Autorizada${job?.invoice_number ? ` · Nº ${job.invoice_number}` : ""}${earlyRequested ? " · Antecipada" : ""}` : job?.invoice_id ? `Nota ${job.invoice_number || job.invoice_id} · aguardando autorização` : earlyRequested ? "Antecipação solicitada · aguardando processamento" : "Após concluir a produção ou solicitar antecipação" },
+    { label: "Nota fiscal", done: authorized, detail: authorized ? `Autorizada${job?.invoice_number ? ` · Nº ${job.invoice_number}` : ""}${earlyRequested ? " · Antecipada" : ""}` : job?.invoice_id ? `Nota ${job.invoice_number || job.invoice_id} · ${invoiceStatusLabels[job.invoice_status ?? 0] || "aguardando conferência"}` : earlyRequested ? "Antecipação solicitada · aguardando processamento" : "Após concluir a produção ou solicitar antecipação" },
     { label: pickup ? "Retirada no local" : "Expedição", done: pickup ? authorized && !!job?.production_completed_at : !!job?.expedition_id, detail: pickup ? "Após produção concluída · sem transportadora" : job?.expedition_id ? `Agrupamento ${job.expedition_id}` : "Após produção concluída e NF-e autorizada" },
   ];
   const resolvedStages = stages.filter(stage => stage.done).length;
@@ -70,6 +75,7 @@ export function CommerceOrderOlist({ orderId, canManage, paid, production, test 
     {fiscalTarget ? createPortal(earlyAction, fiscalTarget) : earlyAction}
     <details ref={integrationDetails} open={!guided || Boolean(job?.last_error) || Boolean(message)}><summary className={guided ? s.disclosure : "sr-only"}>{guided ? <span className={s.sectionIcon}><Link2 size={19}/></span> : null}<span className={s.disclosureText}><strong>Integrações e detalhes · Olist</strong>{guided ? <small>Cadastro, pedido de venda e faturamento</small> : null}</span>{guided ? <><span className={s.statusBadge} data-ready={resolvedStages === 4}>{job?.last_error ? "Conferir pendência" : working ? "Sincronizando" : `${resolvedStages}/4 etapas`}</span><ChevronDown className={s.chevron} size={17}/></> : null}</summary><div className={guided ? `${s.integrationBody} space-y-4` : "space-y-4"}>
     <header className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold"><Link2 size={18} className="text-emerald-300"/>Olist</h2><button type="button" className="focus-ring grid h-10 w-10 shrink-0 place-items-center rounded-md border border-zinc-800 text-zinc-400 hover:text-white" onClick={() => void load()} title="Atualizar situação da integração" aria-label="Atualizar situação Olist"><RefreshCw size={16}/></button></header>
+    {job?.invoice_id && canManage && !test ? <button type="button" className={`${button} w-full border-cyan-800 text-cyan-100`} disabled={busy || job.status === "processing" || reconnect} title="Ler a mesma nota no Olist e atualizar apenas o pedido interno, sem emitir ou alterar a nota" onClick={() => setInvoiceSync(true)}><ArrowDownToLine size={17} className="shrink-0"/>Atualizar conforme a nota no Olist</button> : null}
     {!data.enabled ? <p className="text-xs leading-5 text-zinc-400">Automação desativada. <Link href="/commerce?tab=olist" className="text-emerald-300 underline">Configurar integração da loja</Link></p> : <>
       {test ? <p className="text-xs leading-5 text-amber-200">Pedido de teste: nenhuma operação será enviada ao Olist.</p> : <>
         <ol className={guided ? s.integrationStages : "space-y-3"}>{stages.map((stage, i) => <li key={stage.label} data-done={stage.done} className="flex min-w-0 items-start gap-2">{stage.done ? <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-400"/> : <Circle size={17} className="mt-0.5 shrink-0 text-zinc-600"/>}<span className="min-w-0"><strong className={`block text-sm font-medium ${stage.done ? "text-emerald-200" : "text-zinc-300"}`}>{i + 1}. {stage.label}</strong><span className="mt-0.5 block break-words text-xs leading-5 text-zinc-500">{stage.detail}</span></span></li>)}</ol>
@@ -92,6 +98,7 @@ export function CommerceOrderOlist({ orderId, canManage, paid, production, test 
     {customerReview ? <CommerceOlistCustomerReview endpoint={endpoint} onClose={closeCustomerReview} onLinked={customerLinked}/> : null}
     {emailReview ? <CommerceOlistEmailReview endpoint={endpoint} onClose={closeEmailReview} onChecked={emailChecked}/> : null}
     {fiscalReview ? <CommerceOrderFiscalReview endpoint={endpoint.replace(/\/olist$/, "/fiscal")} onClose={closeFiscalReview} onChecked={fiscalChecked}/> : null}
+    {invoiceSync ? <CommerceOrderInvoiceSync endpoint={endpoint.replace(/\/olist$/, "/invoice-sync")} onClose={closeInvoiceSync} onUpdated={invoiceUpdated}/> : null}
     {action ? <dialog ref={dialog} aria-labelledby="commerce-olist-action" className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/75" onCancel={event => { if (busy) event.preventDefault(); else setAction(null); }}><form className="min-w-0 space-y-4" onSubmit={async event => {
       event.preventDefault(); if (activeRequest.current || (action === "invoice_early" && !confirmEarlyInvoice)) return; activeRequest.current = true; setBusy(true); setError("");
       try { const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, note, ...(action === "invoice_early" ? { confirmEarlyInvoice } : {}), ...(action === "tracking" ? { trackingCode: code, trackingUrl: url } : {}) }) }); const result = await response.json(); if (isOlistReconnectRequired(result)) { setAction(null); requestOlistReconnect(); throw new Error("Reconecte o Olist para continuar."); } if (!response.ok) throw new Error(result.error || "Não foi possível concluir."); setData(result); setAction(null); setMessage(action === "invoice_early" ? "Emissão antecipada solicitada. Confira as etapas e eventuais pendências abaixo. A aprovação das artes e a produção não foram alteradas." : action === "tracking" ? "Rastreamento atualizado no pedido e na nota fiscal." : "Solicitação registrada. As etapas serão atualizadas neste painel."); router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }

@@ -22,6 +22,7 @@ describe("commerce production workflow", () => {
     expect(orderEventLabel("artwork.reviewed")).toBe("Arte revisada internamente pela equipe");
     expect(orderEventLabel("artwork.review_requested")).toBe("Convite para aprovar o conjunto de artes solicitado");
     expect(orderEventLabel("order.created")).toBe("Compra recebida");
+    expect(orderEventLabel("olist.invoice_synced_from_olist")).toBe("Pedido atualizado conforme a nota no Olist");
     expect(orderEventLabel("unknown.event")).toBe("Pedido atualizado");
   });
 });

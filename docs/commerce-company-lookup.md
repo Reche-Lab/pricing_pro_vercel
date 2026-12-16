@@ -81,6 +81,42 @@ O serviço compartilha os bloqueios duráveis de pedido e CNPJ com o worker e a
 correção de e-mails. Notas autorizadas, canceladas, denegadas ou em processamento
 ficam somente para consulta. Não é necessário executar migration adicional.
 
+## Atualizar Conforme a Nota no Olist
+
+O botão **Atualizar conforme a nota no Olist** fica nos detalhes Olist do pedido,
+inclusive quando a nota já foi autorizada ou a automação está desativada. Exige
+permissão de gerenciar pedidos e uma nota já vinculada, em ambiente de produção.
+
+A ação primeiro compara a situação local com a situação atual no Olist. Busca
+somente a mesma nota vinculada, valida identificador, cliente, CPF/CNPJ e total,
+e traz situação, número, série, chave e link. As consultas externas são apenas
+GET; não há envio de alterações ao Olist, emissão, cancelamento, recriação,
+compra de etiqueta, envio de e-mail ou retomada automática da integração.
+
+Confirmar exige motivo e consentimento. A razão social e a IE do faturamento
+só são importadas se o operador marcar uma segunda opção, inicialmente
+desmarcada. A importação exige dados válidos de CNPJ, IE não vazia e UF igual à
+do pedido. Nenhum valor, item, endereço, dado de entrega ou pagamento é trocado.
+O cadastro compartilhado do cliente no ERP não é alterado.
+
+O servidor relê a nota ao confirmar e recusa a atualização se a nota ou o pedido
+mudaram desde a comparação. Bloqueios duráveis são compartilhados com o worker;
+marcadores de autorização incerta são preservados enquanto a nota estiver
+pendente. A comprovação de rejeição anterior fica vinculada à mesma nota e ao
+mesmo número/data de tentativa, permitindo a conferência para uma retomada
+separada sem considerar uma tentativa posterior como já resolvida.
+Notas autorizadas podem reconciliar uma tentativa de autorização já
+concluída, sem repetir a operação. Pendências de expedição são preservadas.
+
+O histórico registra origem Olist, responsável, data e motivo, com valores
+anteriores/novos cifrados. A área do comprador passa a mostrar a situação fiscal
+registrada e, para notas autorizadas, chave e link seguro do documento. Essa
+leitura é restrita à empresa, conta do comprador e pedidos autorizados.
+
+Não há nova migration. A verificação visual pode ser executada com
+`scripts/commerce-invoice-sync-browser.mjs`, que usa APIs simuladas e não altera
+pedidos ou notas reais.
+
 ## Verificação Local
 
 `scripts/commerce-company-browser.mjs` monta o checkout real com respostas de

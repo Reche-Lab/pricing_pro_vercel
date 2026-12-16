@@ -18,6 +18,7 @@ const row = (value: unknown): Row => value && typeof value === "object" && !Arra
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const digits = (value: unknown) => text(value).replace(/\D/g, "");
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const timestamp = (value: unknown) => { if (value == null) return null; const date = value instanceof Date ? value : new Date(String(value)); return Number.isFinite(date.getTime()) ? date.toISOString() : String(value); };
 function party(source: Row): FiscalParty {
   const parsed = stateRegistrationSchema.safeParse(source.inscricaoEstadual);
   return { name: text(source.nome).slice(0, 100), stateRegistration: parsed.success ? parsed.data : "", state: text(row(source.endereco).uf).toUpperCase() };
@@ -34,10 +35,21 @@ function validate(order: CommerceOrder | undefined, job: CommerceOlistJob | null
 async function context(tenantId: string, orderId: string) {
   const result = (await getPool().query<CommerceOrder & { job: CommerceOlistJob | null }>(`select o.*,to_jsonb(j) as job from commerce_orders o
     left join commerce_olist_orders j on j.tenant_id=o.tenant_id and j.order_id=o.id where o.tenant_id=$1 and o.id=$2 and o.deleted_at is null`, [tenantId, orderId])).rows[0];
-  return validate(result, result?.job);
+  const current = validate(result, result?.job);
+  let rejectedInvoiceConfirmed = false;
+  if (current.job.invoice_id && current.job.invoice_status === 1 && (current.job.attempt_stage || current.job.authorization_requested_at)) {
+    // A local-only sync may have replaced cached status 5 with current status 1.
+    // The rejection proof must belong to this invoice and this authorization attempt.
+    rejectedInvoiceConfirmed = Boolean((await getPool().query<{ confirmed: boolean }>(`select exists(select 1 from commerce_order_events
+      where tenant_id=$1 and order_id=$2 and type='olist.invoice_synced_from_olist'
+      and metadata->>'invoice_id'=$3 and metadata->>'invoice_status'='1' and metadata->>'rejected_invoice_confirmed'='true'
+      and metadata->>'authorization_attempts'=$4::text and coalesce(metadata->>'authorization_requested_at','')=$5) as confirmed`,
+    [tenantId, orderId, current.job.invoice_id, String(current.job.attempts), timestamp(current.job.authorization_requested_at) ?? ""])).rows[0]?.confirmed);
+  }
+  return { ...current, rejectedInvoiceConfirmed };
 }
 
-export async function readOrderFiscalSnapshot(order: CommerceOrder, job: CommerceOlistJob, request: (path: string) => Promise<Row>) {
+export async function readOrderFiscalSnapshot(order: CommerceOrder, job: CommerceOlistJob, request: (path: string) => Promise<Row>, rejectedInvoiceConfirmed = false) {
   const { document } = validate(order, job), billing = order.snapshot.billing!;
   let contact: Row | null = null, invoice: Row | null = null;
   if (job.customer_id) {
@@ -58,7 +70,7 @@ export async function readOrderFiscalSnapshot(order: CommerceOrder, job: Commerc
   if (order.cancelled_at || order.payment_status !== "paid" || order.payment_environment !== "production") blockedReason = "A correção exige um pedido ativo e pago de produção.";
   else if (!["blocked", "review", "waiting"].includes(job.status) || job.expedition_id) blockedReason = "A integração está em andamento ou já foi concluída. Aguarde a conferência da etapa fiscal.";
   else if ([6, 7].includes(job.invoice_status ?? 0) || (invoice && ![1, 5].includes(invoiceStatus!))) blockedReason = "A nota não está pendente ou rejeitada. Notas autorizadas, canceladas, denegadas ou em processamento não podem ser alteradas por aqui.";
-  else if ((job.attempt_stage || job.authorization_requested_at) && !(invoice && (invoiceStatus === 5 || invoiceStatus === 1 && job.invoice_status === 5) && (!job.attempt_stage || job.attempt_stage === "invoice_authorize"))) blockedReason = "Há uma operação fiscal com resultado incerto. Confira sua situação no Olist antes de alterar o cadastro.";
+  else if ((job.attempt_stage || job.authorization_requested_at) && !(invoice && (invoiceStatus === 5 || invoiceStatus === 1 && (job.invoice_status === 5 || rejectedInvoiceConfirmed)) && (!job.attempt_stage || job.attempt_stage === "invoice_authorize"))) blockedReason = "Há uma operação fiscal com resultado incerto. Confira sua situação no Olist antes de alterar o cadastro.";
   else if (contact && party(contact).state !== billing.state) blockedReason = "A UF do cadastro Olist difere do faturamento. Corrija o endereço no Olist antes de atualizar a IE.";
   const bill = { name: billing.name, stateRegistration: billing.stateRegistration ?? "", state: billing.state };
   const currentContact = contact ? party(contact) : null;
@@ -69,14 +81,14 @@ export async function readOrderFiscalSnapshot(order: CommerceOrder, job: Commerc
     document, billing: bill, contact: currentContact, customerId: job.customer_id, invoice: currentInvoice,
     editable, blockedReason, canResume: editable && matches && (!currentInvoice || currentInvoice.status === 1),
     // Bind approval to both local state and the complete remote contact, which PUT preserves.
-    reviewToken: hash({ billing, contact, invoice, total: order.total_cents, job: [job.status, job.customer_id, job.invoice_id, job.invoice_status, job.attempt_stage, job.authorization_requested_at] }),
+    reviewToken: hash({ billing, contact, invoice, total: order.total_cents, rejectedInvoiceConfirmed, job: [job.status, job.customer_id, job.invoice_id, job.invoice_status, job.attempt_stage, job.attempts, timestamp(job.authorization_requested_at)] }),
   };
   return { review, contact };
 }
 
 export async function reviewOrderFiscal(tenantId: string, orderId: string) {
-  const { order, job } = await context(tenantId, orderId), signal = AbortSignal.timeout(20000);
-  return (await readOrderFiscalSnapshot(order, job, path => commerceOlistRequest(tenantId, path, "GET", undefined, signal))).review;
+  const { order, job, rejectedInvoiceConfirmed } = await context(tenantId, orderId), signal = AbortSignal.timeout(20000);
+  return (await readOrderFiscalSnapshot(order, job, path => commerceOlistRequest(tenantId, path, "GET", undefined, signal), rejectedInvoiceConfirmed)).review;
 }
 
 export async function changeOrderFiscal(tenantId: string, orderId: string, actorId: string, input: { action: "update" | "resume"; reviewToken: string; note: string; fields?: FiscalFields }) {
@@ -88,7 +100,7 @@ export async function changeOrderFiscal(tenantId: string, orderId: string, actor
     const job = (await client.query<CommerceOlistJob>("select * from commerce_olist_orders where tenant_id=$1 and order_id=$2 for update", [tenantId, orderId])).rows[0];
     validate(order, job);
     if (order.cancelled_at || order.payment_status !== "paid" || order.payment_environment !== "production" || !["blocked", "review", "waiting"].includes(job.status) || [6, 7].includes(job.invoice_status ?? 0) || job.expedition_id ||
-      hash(order.snapshot.billing) !== hash(expectedBilling) || order.total_cents !== original.order.total_cents || job.customer_id !== original.job.customer_id || job.invoice_id !== original.job.invoice_id || job.attempt_stage !== original.job.attempt_stage || job.authorization_requested_at !== original.job.authorization_requested_at)
+      hash(order.snapshot.billing) !== hash(expectedBilling) || order.total_cents !== original.order.total_cents || job.customer_id !== original.job.customer_id || job.invoice_id !== original.job.invoice_id || job.attempt_stage !== original.job.attempt_stage || job.attempts !== original.job.attempts || timestamp(job.authorization_requested_at) !== timestamp(original.job.authorization_requested_at))
       throw new CommerceError("O pedido ou a etapa fiscal mudou. Consulte os dados novamente antes de confirmar.", 409);
     const enabled = (await client.query("select settings from commerce_olist_settings where tenant_id=$1 for share", [tenantId])).rows[0]?.settings?.enabled;
     if (!enabled || (await client.query("select lock_key from commerce_olist_leases where lock_key=any($1::text[]) and token=$2 and expires_at>now() for update", [keys, debugId])).rowCount !== 2)
@@ -101,7 +113,7 @@ export async function changeOrderFiscal(tenantId: string, orderId: string, actor
     }
     const signal = AbortSignal.timeout(40000);
     const request = (path: string) => commerceOlistRequest(tenantId, path, "GET", undefined, signal);
-    const { review: before, contact } = await readOrderFiscalSnapshot(original.order, original.job, request);
+    const { review: before, contact } = await readOrderFiscalSnapshot(original.order, original.job, request, original.rejectedInvoiceConfirmed);
     if (before.reviewToken !== input.reviewToken) throw new CommerceError("Os dados fiscais mudaram desde a consulta. Confira novamente antes de salvar.", 409);
     if (!before.editable) throw new CommerceError(before.blockedReason, 409);
     if (input.action === "resume") {
@@ -127,7 +139,7 @@ export async function changeOrderFiscal(tenantId: string, orderId: string, actor
     intentRecorded = true;
     if (payload) await commerceOlistRequest(tenantId, `/contatos/${original.job.customer_id}`, "PUT", payload, signal);
     const current = await context(tenantId, orderId);
-    const after = (await readOrderFiscalSnapshot(current.order, current.job, request)).review;
+    const after = (await readOrderFiscalSnapshot(current.order, current.job, request, current.rejectedInvoiceConfirmed)).review;
     await commerceTransaction(async client => {
       await assertCurrent(client, nextBilling);
       await client.query("insert into commerce_order_events(tenant_id,order_id,type,metadata) values($1,$2,'olist.fiscal_update_checked',$3)", [tenantId, orderId, JSON.stringify({ actor: actorId, debugId, note: input.note, contactConfirmed: !after.contact || same(after.billing, after.contact), invoice_id: after.invoice?.id ?? null, invoiceConfirmed: !after.invoice || same(after.billing, after.invoice.party), resumed: false })]);

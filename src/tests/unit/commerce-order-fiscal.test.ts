@@ -14,9 +14,9 @@ import { testCommerceBilling } from "../fixtures/commerce-checkout";
 
 const fields = { name: "Empresa LTDA", stateRegistration: "110042490114" }, document = "11222333000181";
 const clone = <T,>(value: T): T => structuredClone(value);
-let order: CommerceOrder, job: CommerceOlistJob, contact: Record<string, unknown>, invoice: Record<string, unknown>, events: { type: string; metadata: Record<string, unknown> }[], timeline: string[];
+let order: CommerceOrder, job: CommerceOlistJob, contact: Record<string, unknown>, invoice: Record<string, unknown>, events: { type: string; metadata: Record<string, unknown> }[], timeline: string[], rejectionProof: boolean;
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.clearAllMocks(); rejectionProof = false;
   order = { id: "order", tenant_id: "tenant", payment_status: "paid", payment_environment: "production", cancelled_at: null, deleted_at: null, total_cents: 1000,
     snapshot: { billing: { ...testCommerceBilling, ...fields, document, personType: "J" }, address: { ...testCommerceBilling, name: "Outro destinatário" }, items: [{ totalCents: 1000 }], customer: { name: "Conta da loja" } } } as unknown as CommerceOrder;
   job = { customer_id: "11", sales_order_id: "22", invoice_id: "33", invoice_status: 5, status: "review", attempt_stage: "invoice_authorize", authorization_requested_at: "2026-12-15", email_requested_at: "2026-12-15", expedition_id: null } as CommerceOlistJob;
@@ -25,6 +25,7 @@ beforeEach(() => {
   mocks.encrypted.mockImplementation(value => `encrypted:${JSON.stringify(value)}`);
   mocks.query.mockImplementation(async (sql: string, args: unknown[] = []) => {
     if (sql.includes("select o.*,to_jsonb(j)")) return { rows: [{ ...clone(order), job: clone(job) }] };
+    if (sql.includes("as confirmed")) return { rows: [{ confirmed: rejectionProof }] };
     if (sql.includes("insert into commerce_olist_leases")) return { rows: [{ token: args[1] }], rowCount: 1 };
     if (sql.startsWith("select * from commerce_orders")) return { rows: [clone(order)] };
     if (sql.startsWith("select * from commerce_olist_orders")) return { rows: [clone(job)] };
@@ -89,6 +90,18 @@ describe("fiscal snapshot and ERP boundaries", () => {
   });
 });
 describe("fiscal corrections with durable audit", () => {
+  it("uses rejection proof from the same invoice and authorization attempt after a local-only status sync", async () => {
+    invoice.situacao = 1; job.invoice_status = 1; job.attempts = 3;
+    expect((await reviewOrderFiscal("tenant", "order")).canResume).toBe(false);
+    rejectionProof = true;
+    const review = await reviewOrderFiscal("tenant", "order"); expect(review.canResume).toBe(true);
+    const proofQuery = mocks.query.mock.calls.find(call => call[0].includes("as confirmed"));
+    expect(proofQuery?.[1]).toEqual(["tenant", "order", "33", "3", "2026-12-15T00:00:00.000Z"]);
+    expect(proofQuery?.[0]).toContain("metadata->>'authorization_attempts'=$4::text");
+    const result = await changeOrderFiscal("tenant", "order", "actor", { action: "resume", reviewToken: review.reviewToken, note: "Nota corrigida após sincronização" });
+    expect(result.resumed).toBe(true); expect(job.invoice_id).toBe("33");
+    expect(mocks.request.mock.calls.every(call => !call[2] || call[2] === "GET")).toBe(true);
+  });
   it("saves the declaration and audit before the ERP write, preserving the original note and attempt markers", async () => {
     const before = clone(order), review = await reviewOrderFiscal("tenant", "order");
     const result = await changeOrderFiscal("tenant", "order", "actor", { action: "update", reviewToken: review.reviewToken, fields: { name: "Razão nova", stateRegistration: "ISENTO" }, note: "Cliente confirmou isenção" });
