@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CommerceError } from "@/domain/commerce/commerce";
+import { fiscalFieldsSchema, type FiscalFields } from "@/domain/commerce/fiscal-review";
 
 const optionalText = z.string().nullish();
 const id = z.number().int().positive().safe();
@@ -31,7 +32,7 @@ function optionalCreditLimit(value: unknown) {
 
 export class OlistContactUpdateValidationError extends CommerceError {
   constructor(public validationFields: string[], public validationIssues: { field: string; inputType: string; reason: string }[]) {
-    super(`O cadastro retornado pelo Olist precisa de conferência nos campos: ${validationFields.join(", ")}. Corrija o cadastro ou escolha manter os e-mails do Olist. Nenhuma atualização foi enviada.`, 409, { code: "olist_contact_update_invalid" });
+    super(`O cadastro retornado pelo Olist precisa de conferência nos campos: ${validationFields.join(", ")}. Corrija o cadastro no Olist e consulte novamente. Nenhuma atualização foi enviada.`, 409, { code: "olist_contact_update_invalid" });
     this.name = "OlistContactUpdateValidationError";
   }
 }
@@ -67,7 +68,7 @@ const writableContact = z.object({
   contatos: z.array(z.object({ nome: optionalText, telefone: optionalText, ramal: optionalText, email: optionalText, setor: optionalText })).nullish(),
 });
 
-export function buildOlistContactEmailUpdate(contact: Record<string, unknown>, targetEmail: string) {
+function writableContactFields(contact: Record<string, unknown>) {
   const parsed = writableContact.safeParse(contact);
   if (!parsed.success) {
     const fields = [...new Set(parsed.error.issues.map(issue => String(issue.path[0])))];
@@ -76,15 +77,25 @@ export function buildOlistContactEmailUpdate(contact: Record<string, unknown>, t
       return { field, inputType: value === null ? "null" : Array.isArray(value) ? "array" : typeof value, reason: issue.code };
     }));
   }
-  const email = z.string().trim().email().max(254).safeParse(targetEmail);
-  if (!email.success) throw new CommerceError("Confira o e-mail de faturamento antes de atualizar o contato Olist.", 409);
   const { endereco, enderecoCobranca, vendedor, ...fields } = parsed.data;
   const payload = {
     ...fields,
     ...(endereco ? { endereco } : {}),
     ...(enderecoCobranca ? { enderecoCobranca } : {}),
     ...(vendedor ? { vendedor } : {}),
-    email: email.data, emailNfe: email.data,
   };
   return Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined));
+}
+
+export function buildOlistContactEmailUpdate(contact: Record<string, unknown>, targetEmail: string) {
+  const fields = writableContactFields(contact);
+  const email = z.string().trim().email().max(254).safeParse(targetEmail);
+  if (!email.success) throw new CommerceError("Confira o e-mail de faturamento antes de atualizar o contato Olist.", 409);
+  return { ...fields, email: email.data, emailNfe: email.data };
+}
+
+export function buildOlistContactFiscalUpdate(contact: Record<string, unknown>, input: FiscalFields) {
+  const fields = writableContactFields(contact), target = fiscalFieldsSchema.parse(input);
+  const emails = z.object({ email: optionalText, emailNfe: optionalText }).parse(contact);
+  return Object.fromEntries(Object.entries({ ...fields, ...emails, nome: target.name, inscricaoEstadual: target.stateRegistration }).filter(([, value]) => value !== undefined));
 }

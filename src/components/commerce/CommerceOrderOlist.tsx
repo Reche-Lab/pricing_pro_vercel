@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { CheckCircle2, ChevronDown, Circle, Copy, ExternalLink, FileText, Link2, Loader2, Mail, RefreshCw, PackageCheck, Truck, X } from "lucide-react";
+import { Building2, CheckCircle2, ChevronDown, Circle, Copy, ExternalLink, FileText, Link2, Loader2, Mail, RefreshCw, PackageCheck, Truck, X } from "lucide-react";
 import { OlistReconnectBoundary } from "@/components/olist/OlistReconnectBoundary";
 import { requestOlistReconnect, OLIST_CONNECTED_EVENT } from "@/lib/olist/browser-request";
 import { isOlistReconnectRequired } from "@/lib/olist/oauth-errors";
@@ -11,6 +11,7 @@ import { storeRequest } from "./store-http";
 import type { OrderOlistProgress } from "@/domain/commerce/order-progress";
 import { CommerceOlistCustomerReview } from "./CommerceOlistCustomerReview";
 import { CommerceOlistEmailReview } from "./CommerceOlistEmailReview";
+import { CommerceOrderFiscalReview } from "./CommerceOrderFiscalReview";
 import s from "./order-progress.module.css";
 
 type State = OrderOlistProgress;
@@ -24,15 +25,18 @@ export function CommerceOrderOlist({ orderId, canManage, paid, production, test 
   const integrationDetails = useRef<HTMLDetailsElement>(null);
   const [customerReview, setCustomerReview] = useState(false);
   const [emailReview, setEmailReview] = useState(false);
+  const [fiscalReview, setFiscalReview] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null), activeRequest = useRef(false);
   const shownReconnect = useRef<string | null>(null);
   const lastFiscalState = useRef<string | null>(null);
   const endpoint = `/api/commerce/admin/orders/${orderId}/olist`;
   const closeCustomerReview = useCallback(() => setCustomerReview(false), []);
   const closeEmailReview = useCallback(() => setEmailReview(false), []);
+  const closeFiscalReview = useCallback(() => setFiscalReview(false), []);
   const emailChecked = useCallback((state: State & { resumed: boolean; recipientSource?: "purchase" | "olist" }) => { setData(state); setError(""); if (state.resumed) { setEmailReview(false); setMessage(state.recipientSource === "olist" ? "Envio aos e-mails do Olist autorizado. A integração continuará sem alterar o cadastro." : "E-mails conferidos. A integração continuará usando o e-mail de faturamento da compra."); } router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }, [router]);
   const customerLinked = useCallback((state: State) => { setData(state); setCustomerReview(false); setError(""); setMessage("Cliente vinculado. A integração continuará a partir da etapa pendente."); router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }, [router]);
   const load = useCallback(async () => { try { setData(await storeRequest(endpoint)); } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível consultar a integração."); } }, [endpoint]);
+  const fiscalChecked = useCallback((resumed: boolean) => { if (resumed) { setFiscalReview(false); setMessage("Dados fiscais conferidos. A integração retomará a etapa pendente sem recriar a nota existente."); } void load(); router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }, [load, router]);
   useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 15000); window.addEventListener(OLIST_CONNECTED_EVENT, load); return () => { clearInterval(timer); window.removeEventListener(OLIST_CONNECTED_EVENT, load); }; }, [load]);
   useEffect(() => { if (data) onStateChange?.(data); }, [data, onStateChange]);
   useEffect(() => { if (!action) return; const overflow = document.body.style.overflow; document.body.style.overflow = "hidden"; dialog.current?.showModal?.(); return () => { document.body.style.overflow = overflow; }; }, [action]);
@@ -76,6 +80,7 @@ export function CommerceOrderOlist({ orderId, canManage, paid, production, test 
         {job?.production_completed_at ? <p className="flex items-center gap-2 text-xs text-emerald-200"><PackageCheck size={16}/>Produção conferida para faturamento</p> : !guided && production && canManage && paid ? <button type="button" className={`${button} w-full border-emerald-800 text-emerald-200`} onClick={() => open("production_ready")}><PackageCheck size={16}/>Concluir produção</button> : null}
         {reviewCustomer && canManage && paid ? <button type="button" className={`${button} w-full border-emerald-800 text-emerald-200`} disabled={busy || working} onClick={() => setCustomerReview(true)}><Link2 size={16}/>Conferir cliente Olist</button> : null}
         {reviewEmail && canManage && paid ? <button type="button" className={`${button} w-full border-emerald-800 text-emerald-200`} disabled={busy || working} onClick={() => setEmailReview(true)}><Mail size={16}/>Conferir e-mails da nota</button> : null}
+        {data.fiscalCompany && job && ["blocked", "review", "waiting"].includes(job.status) && !authorized && !reconnect && canManage && paid ? <button type="button" className={`${button} w-full border-cyan-800 text-cyan-100`} disabled={busy || working} title="Consultar CNPJ e IE e corrigir o faturamento e o cadastro do cliente no Olist" onClick={() => setFiscalReview(true)}><Building2 size={16}/>Consultar e corrigir dados fiscais</button> : null}
         {(!guided || (!guided.target && Boolean(job?.last_error))) && canManage && paid ? <button type="button" className={`${button} w-full`} disabled={busy || working} onClick={() => open("retry")} title="Confere as etapas já realizadas antes de continuar; não recria registros com resultado incerto"><RefreshCw size={16}/>{job ? "Conferir e retomar" : "Sincronizar este pedido"}</button> : null}
         {job?.tracking_code ? <div className="space-y-2 border-t border-zinc-800 pt-3"><p className="text-xs text-zinc-400">Código de rastreamento</p><button type="button" className={`${button} w-full break-all text-emerald-200`} title="Copiar código de rastreamento" onClick={async () => { try { await navigator.clipboard.writeText(job.tracking_code!); setMessage("Código copiado."); } catch { setError("Não foi possível copiar. Selecione o código para copiar manualmente."); } }}><Copy size={15}/>{job.tracking_code}</button>{job.tracking_url ? <a href={job.tracking_url} target="_blank" rel="noopener noreferrer" className="text-xs text-emerald-300 underline">Acompanhar entrega</a> : null}</div> : null}
         {canManage && authorized && !pickup ? <details className="border-t border-zinc-800 pt-3"><summary className="cursor-pointer text-xs text-zinc-400">Transporte e rastreamento</summary><button type="button" className={`${button} mt-3 w-full`} onClick={() => open("tracking")}><Truck size={16}/>Informar rastreamento</button></details> : null}
@@ -86,6 +91,7 @@ export function CommerceOrderOlist({ orderId, canManage, paid, production, test 
     {guided?.target ? createPortal(guidedButton, guided.target) : null}
     {customerReview ? <CommerceOlistCustomerReview endpoint={endpoint} onClose={closeCustomerReview} onLinked={customerLinked}/> : null}
     {emailReview ? <CommerceOlistEmailReview endpoint={endpoint} onClose={closeEmailReview} onChecked={emailChecked}/> : null}
+    {fiscalReview ? <CommerceOrderFiscalReview endpoint={endpoint.replace(/\/olist$/, "/fiscal")} onClose={closeFiscalReview} onChecked={fiscalChecked}/> : null}
     {action ? <dialog ref={dialog} aria-labelledby="commerce-olist-action" className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/75" onCancel={event => { if (busy) event.preventDefault(); else setAction(null); }}><form className="min-w-0 space-y-4" onSubmit={async event => {
       event.preventDefault(); if (activeRequest.current || (action === "invoice_early" && !confirmEarlyInvoice)) return; activeRequest.current = true; setBusy(true); setError("");
       try { const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, note, ...(action === "invoice_early" ? { confirmEarlyInvoice } : {}), ...(action === "tracking" ? { trackingCode: code, trackingUrl: url } : {}) }) }); const result = await response.json(); if (isOlistReconnectRequired(result)) { setAction(null); requestOlistReconnect(); throw new Error("Reconecte o Olist para continuar."); } if (!response.ok) throw new Error(result.error || "Não foi possível concluir."); setData(result); setAction(null); setMessage(action === "invoice_early" ? "Emissão antecipada solicitada. Confira as etapas e eventuais pendências abaixo. A aprovação das artes e a produção não foram alteradas." : action === "tracking" ? "Rastreamento atualizado no pedido e na nota fiscal." : "Solicitação registrada. As etapas serão atualizadas neste painel."); router.refresh(); window.dispatchEvent(new Event("commerce:orders-updated")); }

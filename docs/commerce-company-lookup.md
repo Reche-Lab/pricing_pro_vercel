@@ -53,6 +53,34 @@ existentes não são sobrescritos e notas não são recriadas automaticamente.
 Não há nova migração ou configuração de credenciais. Implantar o código é
 necessário para habilitar a funcionalidade em produção.
 
+## Correção em Pedidos Administrativos
+
+Em Pedidos > detalhe do pedido > Olist, o botão **Consultar e corrigir dados
+fiscais** abre a comparação do faturamento, cadastro ERP e cliente da nota.
+Disponível para pedidos CNPJ pagos, sem nota autorizada, com integração em
+conferência ou aguardando. Exige permissão `commerce:orders:manage`.
+
+A consulta gratuita usa o mesmo serviço e a mesma cota global do checkout, mas
+somente começa ao clicar em Consultar CNPJ e IE. As sugestões são aplicadas
+apenas após a escolha do operador. CNPJ e UF não são editáveis nesse fluxo.
+
+Salvar exige motivo e consentimento explícito para alterar o pedido e o cadastro
+compartilhado no ERP. Somente razão social e IE são substituídas; e-mails,
+documento, endereço, produtos, totais e entrega permanecem preservados. O
+histórico registra operador, data, motivo e valores anteriores/novos cifrados.
+O pedido fica bloqueado enquanto o resultado no Olist não for confirmado.
+
+A API v3 não documenta edição geral de notas. Uma nota existente nunca é
+cancelada, recriada ou editada por esta ação. Se estiver rejeitada, corrija os
+dados dessa mesma nota no Olist e consulte novamente. A retomada exige outra
+confirmação explícita e a nota pendente, com razão social, IE, UF, CNPJ e total
+conferidos. Uma autorização de resultado incerto não é liberada apenas porque
+a nota aparece pendente; é necessária evidência de rejeição anterior.
+
+O serviço compartilha os bloqueios duráveis de pedido e CNPJ com o worker e a
+correção de e-mails. Notas autorizadas, canceladas, denegadas ou em processamento
+ficam somente para consulta. Não é necessário executar migration adicional.
+
 ## Verificação Local
 
 `scripts/commerce-company-browser.mjs` monta o checkout real com respostas de

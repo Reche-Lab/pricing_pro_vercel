@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getPool } from "@/lib/db/client";
-import { commerceTransaction } from "@/repositories/commerce";
+import { commerceTransaction, type CommerceOrder } from "@/repositories/commerce";
 import { CommerceError } from "@/domain/commerce/commerce";
 import { getCommerceOlistJob, getCommerceOlistSettings, queueCommerceOlistOrder } from "@/repositories/commerce-olist";
 import { authorizedCommerceOrder, assertCommerceProofsReady } from "@/services/commerce/order-artworks";
@@ -27,18 +27,18 @@ function parseOrderId(value: string) {
   if (!parsed.success) throw new CommerceError("Pedido não encontrado.", 404);
   return parsed.data;
 }
-async function state(tenantId: string, orderId: string) {
+async function state(tenantId: string, orderId: string, order: CommerceOrder) {
   const settings = await getCommerceOlistSettings(tenantId);
   const connection = (await getPool().query("select credentials_encrypted is not null as configured,status from integration_connections where tenant_id=$1 and provider='olist'", [tenantId])).rows[0];
-  return { enabled: settings.enabled, autoInvoice: settings.autoInvoice, autoDispatch: settings.autoDispatch,
+  return { enabled: settings.enabled, autoInvoice: settings.autoInvoice, autoDispatch: settings.autoDispatch, fiscalCompany: order.snapshot?.billing?.document.replace(/\D/g, "").length === 14,
     configured: Boolean(connection?.configured && connection.status !== "disabled"), job: await getCommerceOlistJob(tenantId, orderId) };
 }
 export async function GET(_request: Request, { params }: { params: Promise<{ orderId: string }> }) {
   try {
     const { session } = await requireCommerceOrderAccess();
     const orderId = parseOrderId((await params).orderId);
-    await authorizedCommerceOrder(session.tenantId, orderId, null);
-    return commerceJson(await state(session.tenantId, orderId));
+    const order = await authorizedCommerceOrder(session.tenantId, orderId, null);
+    return commerceJson(await state(session.tenantId, orderId, order));
   } catch (error) { return commerceFailure(error, "olist.order.read"); }
 }
 export async function POST(request: Request, { params }: { params: Promise<{ orderId: string }> }) {
@@ -62,7 +62,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
       if (!(useOlist ? input.confirmOlistEmail : input.confirmEmailUpdate) || !input.reviewToken) throw new CommerceError("Confira os destinatários e confirme explicitamente a opção escolhida.");
       const result = await updateCommerceOlistEmail(session.tenantId, orderId, session.userId, input.reviewToken, input.note, useOlist ? "olist" : "purchase");
       if (result.resumed) scheduleCommerceOlist(session.tenantId, orderId);
-      return commerceJson({ ok: true, ...result, ...(await state(session.tenantId, orderId)) });
+      return commerceJson({ ok: true, ...result, ...(await state(session.tenantId, orderId, order)) });
     } else if (input.action === "customer_lookup") {
       return commerceJson({ ok: true, ...(await commerceOlistCustomerChoices(session.tenantId, orderId)) });
     } else if (input.action === "customer_link") {
@@ -100,7 +100,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
       });
     } else await queueCommerceOlistOrder(session.tenantId, orderId, session.userId);
     if (input.action !== "tracking") scheduleCommerceOlist(session.tenantId, orderId);
-    return commerceJson({ ok: true, ...(await state(session.tenantId, orderId)) });
+    return commerceJson({ ok: true, ...(await state(session.tenantId, orderId, order)) });
   } catch (error) {
     if (isOlistReconnectRequired(error instanceof OlistRequestError ? { status: error.status, message: error.message } : error instanceof Error ? error.message : error))
       return commerceJson({ ok: false, reconnectRequired: true, code: "olist_oauth_invalid", error: "Reconecte o Olist para continuar. Os dados do pedido foram preservados." }, 409);
