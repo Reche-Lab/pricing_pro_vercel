@@ -72,6 +72,7 @@ describe("checkout billing and recipient experience", () => {
     expect(screen.getByText("Informe um CPF ou CNPJ válido para faturamento.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("CPF/CNPJ para faturamento"), { target: { value: "11222333000181" } });
     expect(screen.getByText("Pessoa jurídica")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /ISENTO/ }));
     fireEvent.click(screen.getByRole("button", { name: "Concluir simulação" }));
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({ billing: expect.objectContaining({ document: "11222333000181" }) }));
   });

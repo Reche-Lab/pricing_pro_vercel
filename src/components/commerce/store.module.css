@@ -1161,6 +1161,16 @@ div.desktopUtility { display: contents; }
   border-top: 3px solid var(--accent);
   padding-top: 20px;
 }
+.companyFields { min-width: 0; padding: 14px 0; border-block: 1px solid var(--line); }
+.companyLookup { display: flex; align-items: center; gap: 12px; justify-content: space-between; margin-bottom: 14px; font-size: 13px; }
+.companyLookup small { display: block; color: var(--muted); line-height: 1.6; margin-top: 4px; overflow-wrap: anywhere; }
+.companyLookup > button { width: 44px; height: 44px; flex-shrink: 0; padding: 0; }
+.companyRegistration { display: grid; gap: 12px; margin-bottom: 8px; }
+.form .companyExempt { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }
+.companyExempt small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; line-height: 1.5; }
+.fiscalError { display: block; color: #b91c1c; font-size: 12px; line-height: 1.5; }
+.store[data-theme="dark"] .fiscalError { color: #fda4af; }
+@media (min-width: 640px) { .companyRegistration { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; } }
 .muted {
   color: var(--muted);
   font-size: 13px;

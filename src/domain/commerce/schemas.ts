@@ -9,6 +9,7 @@ import { commerceReturnPolicySchema } from "./return-policy";
 import { nfcChoiceSchema } from "./nfc";
 import { nfcPolicySchema } from "./nfc-policy";
 import { storeSellerSchema } from "./seller";
+import { stateRegistrationSchema } from "@/domain/shipping/fiscal";
 
 export const cartLineSchema = z
   .object({
@@ -194,7 +195,15 @@ export const billingSchema = addressSchema.omit({ attention: true }).extend({
   document: z.string().trim().min(1, "Informe o CPF ou CNPJ para faturamento.").max(20)
     .refine(value => /\d/.test(value) && isValidCpfOrCnpj(value), "Informe um CPF ou CNPJ válido para faturamento.")
     .transform(value => value.replace(/\D/g, "")),
+  stateRegistration: stateRegistrationSchema.optional(),
 }).strict();
+// Historical snapshots may not contain IE; new submissions must declare it.
+export const checkoutBillingSchema = billingSchema.superRefine((value, ctx) => {
+  if (value.document.length === 14 && !value.stateRegistration)
+    ctx.addIssue({ code: "custom", path: ["stateRegistration"], message: "Informe a inscrição estadual ou selecione ISENTO, quando aplicável." });
+  if (value.document.length === 11 && value.stateRegistration)
+    ctx.addIssue({ code: "custom", path: ["stateRegistration"], message: "A inscrição estadual deste formulário é exclusiva para CNPJ." });
+});
 export const checkoutSchema = z
   .object({
     paymentEnvironment: z.enum(["production", "test"]).optional(),
@@ -203,7 +212,7 @@ export const checkoutSchema = z
     delivery: z.enum(["pickup", "delivery"]),
     shippingQuoteId: z.string().uuid().optional(),
     address: addressSchema.nullable(),
-    billing: billingSchema,
+    billing: checkoutBillingSchema,
     deliveryAddressSameAsBilling: z.boolean(),
     provider: z.enum(["manual", "mercado_pago"]),
     acceptedTerms: z.literal(true),

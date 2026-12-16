@@ -19,6 +19,7 @@ export function StoreOrderContactDetails({ billing, address, same = false, shipp
       <h2 className="font-semibold">Faturamento</h2>
       <p className="break-words">{billing.name}</p>
       <p>{billing.personType === "J" ? "CNPJ" : "CPF"}: {formatCheckoutDocument(billing.document)}</p>
+      {billing.personType === "J" && billing.stateRegistration ? <p>Inscrição estadual: {billing.stateRegistration}</p> : null}
       <p className="break-all">{billing.email}</p><p>{formatCheckoutPhone(billing.phone)}</p>
       <PostalAddress address={billing}/>
     </section> : null}

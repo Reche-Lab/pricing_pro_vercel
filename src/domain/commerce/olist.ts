@@ -69,6 +69,7 @@ export function buildCommerceOlistCustomer(order: CommerceOrder) {
     codigo: `${document.length === 14 ? "J" : "F"}${document}`,
     nome: billing.name, tipoPessoa: billing.document.replace(/\D/g, "").length === 14 ? "J" : "F",
     cpfCnpj: document, email: billing.email,
+    ...(document.length === 14 && billing.stateRegistration ? { inscricaoEstadual: billing.stateRegistration } : {}),
     telefone: billing.phone.replace(/\D/g, ""), situacao: "B",
     endereco: { endereco: billing.street, numero: billing.number, complemento: billing.complement,
       bairro: billing.district, municipio: billing.city, cep: billing.postalCode.replace(/\D/g, ""), uf: billing.state, pais: "Brasil" },

@@ -7,6 +7,7 @@ export async function generateBuyerQuotePdf(quote: Awaited<ReturnType<typeof get
   const { billing, address } = quote.contact, production = quote.snapshot.production;
   const shippingNote = quote.shipping_cents === null ? "Frete não incluído. Calcule a entrega antes de comprar." : quote.snapshot.delivery === "pickup" ? "Retirada no local." : `Entrega: ${quote.snapshot.shippingOption?.name ?? "Entrega da loja"}.`;
   const notes = [shippingNote, quote.snapshot.pricingQuote?.notes,
+    billing.document.replace(/\D/g, "").length === 14 && billing.stateRegistration ? `Inscrição estadual de faturamento: ${billing.stateRegistration} (${billing.state}).` : "",
     ...(quote.snapshot.artworkBenefits ?? []).map(quoteArtworkBenefitDescription),
     quote.snapshot.artworkBenefits?.length ? `Benefício condicional, não incluído no total: envie, enquadre e aprove as artes conforme o guia do produto e as especificações da equipe da ${quote.snapshot.storeName}, prontas para impressão, sem ajustes da equipe. Não incide sobre frete. Elegibilidade e valores serão conferidos na compra.` : "",
     "Este orçamento não é um pedido, não reserva estoque e não gera cobrança. Preços, disponibilidade, artes e frete serão conferidos antes da compra."].filter(Boolean).join("\n");

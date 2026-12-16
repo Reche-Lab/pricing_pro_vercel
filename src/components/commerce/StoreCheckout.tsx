@@ -3,7 +3,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Loader2, MapPin, Search, Truck, Save, RefreshCw } from "lucide-react";
 import type { cartView, publicCommerceProduct } from "@/repositories/commerce";
-import { addressSchema, billingSchema, checkoutSchema, type StoreSettings } from "@/domain/commerce/schemas";
+import { addressSchema, checkoutBillingSchema, checkoutSchema, type StoreSettings } from "@/domain/commerce/schemas";
 import { formatCheckoutDocument, formatCheckoutPhone } from "@/domain/commerce/checkout";
 import { fetchCepAddress, formatCep, normalizeCep } from "@/lib/cep";
 import { StoreOrderSummary } from "./StoreOrderSummary";
@@ -25,6 +25,7 @@ import { analyticsCommercePayload } from "@/domain/commerce/analytics";
 import { StoreItemThumbnail } from "./StoreItemThumbnail";
 import { nfcHttpsUrl, nfcLineLabel } from "@/domain/commerce/nfc";
 import { cartItemPreview } from "@/domain/commerce/item-preview";
+import { StoreCompanyFields } from "./StoreCompanyFields";
 
 function CheckoutSummary({ quoting, total, totalLabel, children, action }: { quoting: boolean; total: number; totalLabel: string; children: React.ReactNode; action: React.ReactNode }) {
   return quoting ? <StoreQuoteSummary totalCents={total} totalLabel={totalLabel} action={action}>{children}</StoreQuoteSummary> : <aside className={styles.summary}><h2 className="mb-4 text-lg font-semibold">4. Revise seu pedido</h2>{children}{action}</aside>;
@@ -36,13 +37,18 @@ function postalContact(d: ContactDraft) {
   const { name, phone, document, postalCode, street, number, complement, district, city, state } = d;
   return { name, phone, document, postalCode, street, number, complement, district, city, state };
 }
+function billingContact(d: ContactDraft) {
+  return { ...postalContact(d), email: d.email, stateRegistration: d.stateRegistration };
+}
 
-function ContactFields({ value, onChange, billing, errors, onBusyChange }: {
-  value: ContactDraft; onChange: (next: ContactDraft) => void; billing: boolean; errors: Record<string, string>; onBusyChange: (busy: boolean) => void;
+function ContactFields({ value, onChange, billing, errors, onBusyChange, api }: {
+  value: ContactDraft; onChange: (next: ContactDraft) => void; billing: boolean; errors: Record<string, string>; onBusyChange: (busy: boolean) => void; api?: string;
 }) {
   const id = useId(), latest = useRef(value), request = useRef(0), working = useRef(false);
   latest.current = value;
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [companyBusy, setCompanyBusy] = useState(false);
+  useEffect(() => { onBusyChange(busy || companyBusy); }, [busy, companyBusy, onBusyChange]);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => { request.current++; controller.current?.abort(); }, []);
   const prefix = billing ? "billing" : "address";
@@ -51,7 +57,7 @@ function ContactFields({ value, onChange, billing, errors, onBusyChange }: {
     const snapshot = latest.current, token = ++request.current;
     const abort = new AbortController(); controller.current = abort;
     const timeout = window.setTimeout(() => abort.abort(), 10000);
-    working.current = true; setBusy(true); onBusyChange(true); setError("");
+    working.current = true; setBusy(true); setError("");
     try {
       const found = await fetchCepAddress(snapshot.postalCode, abort.signal);
       if (token !== request.current || latest.current.postalCode !== snapshot.postalCode) return;
@@ -64,7 +70,7 @@ function ContactFields({ value, onChange, billing, errors, onBusyChange }: {
       if (token === request.current && latest.current.postalCode === snapshot.postalCode) setError("Não foi possível consultar o CEP. Preencha o endereço manualmente.");
     } finally {
       window.clearTimeout(timeout);
-      if (token === request.current) { working.current = false; setBusy(false); onBusyChange(false); }
+      if (token === request.current) { working.current = false; setBusy(false); }
     }
   }
   function field(key: keyof ContactDraft, label: string, required = true, autoComplete?: string) {
@@ -80,12 +86,8 @@ function ContactFields({ value, onChange, billing, errors, onBusyChange }: {
       </label>{message ? <small id={`${id}-${key}-error`} className="text-red-700">{message}</small> : null}
     </div>;
   }
-  const documentType = value.document.replace(/\D/g, "").length;
   return <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-    {field("name", billing ? "Nome completo / Razão social" : "Nome do destinatário", true, "name")}
-    <div className="min-w-0">{field("document", billing ? "CPF/CNPJ para faturamento" : "CPF/CNPJ do destinatário", true)}
-      {billing && [11, 14].includes(documentType) ? <small className={styles.muted}>{documentType === 14 ? "Pessoa jurídica" : "Pessoa física"}</small> : null}
-    </div>
+    {billing ? <StoreCompanyFields value={value} onChange={onChange} errors={errors} api={api} onBusyChange={setCompanyBusy}/> : <>{field("name", "Nome do destinatário", true, "name")}{field("document", "CPF/CNPJ do destinatário", true)}</>}
     {billing ? field("email", "E-mail para faturamento", true, "email") : null}
     {field("phone", billing ? "Telefone com DDD" : "Telefone do destinatário com DDD", true, "tel")}
     <div className="min-w-0 sm:col-span-2">
@@ -147,7 +149,7 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
   useEffect(() => {
     if (!persistence.ready || billingRestored.current) return;
     billingRestored.current = true;
-    if (!preview && billingSchema.safeParse({ ...postalContact(billing), email: billing.email }).success) setBillingCollapsed(true);
+    if (!preview && checkoutBillingSchema.safeParse(billingContact(billing)).success) setBillingCollapsed(true);
   }, [persistence.ready, billing, preview]);
   useEffect(() => { if (quoteReview && quoteReview.revision !== cart.revision) { setQuoteReview(null); setError("Os itens mudaram. Confira os valores novamente antes de salvar."); } }, [quoteReview, cart.revision]);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -190,12 +192,12 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
   function changeDeliveryAddress(next: ContactDraft) { setAddress(next); setCustomEdited(true); }
   return <form ref={form} className={quoting ? `${q.layout} ${q.page}` : styles.columns} noValidate onSubmit={async e => {
     e.preventDefault(); setError("");
-    if (disabled || submitLock.current || !persistence.ready) return;
+    if (disabled || submitLock.current || !persistence.ready || billingCepBusy || deliveryCepBusy) return;
     if (missingFreight || ((!quoting || includeQuoteShipping) && delivery === "delivery" && selectedFreight && freight && freight.expiresAt <= Date.now())) { setError("Calcule e selecione o frete para este endereço antes de confirmar."); return; }
     const recipient = { ...postalContact(address), document: address.document || billing.document, attention: address.attention };
     const alternateRecipient = !same && delivery !== "pickup" && (!quoting || includeQuoteShipping || addressSchema.safeParse(recipient).success);
     const common = { revision: cart.revision, expectedTotalCents: (cart.calculation?.totalCents ?? 0) + shipping,
-      billing: { ...postalContact(billing), email: billing.email }, delivery, deliveryAddressSameAsBilling: quoting && (delivery === "pickup" || !includeQuoteShipping && !alternateRecipient) ? true : same,
+      billing: billingContact(billing), delivery, deliveryAddressSameAsBilling: quoting && (delivery === "pickup" || !includeQuoteShipping && !alternateRecipient) ? true : same,
       ...(delivery === "delivery" && selectedFreight?.quoteId && (!quoting || includeQuoteShipping) ? { shippingQuoteId: selectedFreight.quoteId } : {}),
       address: alternateRecipient ? recipient : null };
     const parsed = quoting ? buyerQuoteSchema.safeParse({ ...common, requestId, delivery: includeQuoteShipping ? delivery : "not_included" })
@@ -250,11 +252,11 @@ export function StoreCheckout({ cart, products = [], settings, base, disabled, o
       <fieldset hidden={Boolean(quoteReview)} disabled={!persistence.ready || submitting || disabled} className="min-w-0 border-0 p-0">
       {preview ? <button type="button" className={`${styles.secondary} justify-self-start`} onClick={() => { setBilling({ ...previewBilling }); setErrors({}); setError(""); }}>Preencher dados de teste</button> : null}
       <section className="min-w-0 space-y-4" aria-labelledby="checkout-billing"><h2 id="checkout-billing" className="text-lg font-semibold">1. Dados para faturamento</h2>
-        {quoting ? <details className={q.details} open={!billingCollapsed || Object.keys(errors).some(key => key.startsWith("billing."))}><summary onClick={event => { event.preventDefault(); setBillingCollapsed(value => !value); }}><span>{billingCollapsed ? "Conferir ou editar dados" : "Dados da pessoa ou empresa"}<small className="block font-normal text-zinc-500">{billingCollapsed ? `${billing.name} · ${billing.email}` : "Usados para identificar seu orçamento em PDF."}</small></span></summary><ContactFields billing value={billing} onChange={setBilling} errors={errors} onBusyChange={setBillingCepBusy}/><button type="button" className={`${styles.secondary} mt-3`} disabled={billingCepBusy} onClick={() => {
-          const parsed = billingSchema.safeParse({ ...postalContact(billing), email: billing.email });
+        {quoting ? <details className={q.details} open={!billingCollapsed || Object.keys(errors).some(key => key.startsWith("billing."))}><summary onClick={event => { event.preventDefault(); setBillingCollapsed(value => !value); }}><span>{billingCollapsed ? "Conferir ou editar dados" : "Dados da pessoa ou empresa"}<small className="block font-normal text-zinc-500">{billingCollapsed ? `${billing.name} · ${billing.email}` : "Usados para identificar seu orçamento em PDF."}</small></span></summary><ContactFields billing value={billing} onChange={setBilling} errors={errors} onBusyChange={setBillingCepBusy} api={!preview ? api : undefined}/><button type="button" className={`${styles.secondary} mt-3`} disabled={billingCepBusy} onClick={() => {
+          const parsed = checkoutBillingSchema.safeParse(billingContact(billing));
           if (parsed.success) { setErrors({}); setError(""); setBillingCollapsed(true); }
           else { setErrors(Object.fromEntries(parsed.error.issues.map(issue => [`billing.${issue.path.join(".")}`, issue.message]))); setError("Confira os dados destacados."); requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus()); }
-        }}><Check size={16}/>Concluir dados</button></details> : <ContactFields billing value={billing} onChange={setBilling} errors={errors} onBusyChange={setBillingCepBusy}/>}
+        }}><Check size={16}/>Concluir dados</button></details> : <ContactFields billing value={billing} onChange={setBilling} errors={errors} onBusyChange={setBillingCepBusy} api={!preview ? api : undefined}/>}
       </section>
       <section className="mt-5 min-w-0 space-y-4 border-t border-current/15 pt-5" aria-labelledby="checkout-delivery"><h2 id="checkout-delivery" className="text-lg font-semibold">2. Como deseja receber?</h2>
         {quoting ? <div className={q.options} role="radiogroup" aria-label="Recebimento do orçamento">

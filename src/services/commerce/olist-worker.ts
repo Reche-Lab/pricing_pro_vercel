@@ -15,9 +15,10 @@ import { commerceOlistConnection, commerceOlistRequest } from "./olist-client";
 import { isOlistReconnectRequired } from "@/lib/olist/oauth-errors";
 import { findCommerceOlistCustomer, recoverCommerceOlistCustomer, OlistCustomerReviewRequired, type CommerceOlistCustomerLookup } from "./olist-customer";
 import { acquireCommerceOlistLease as acquireLease } from "./olist-lease";
-import { readCommerceOlistEmailReview, requireCommerceInvoiceEmail } from "./olist-email";
+import { readCommerceOlistEmailSnapshot, requireCommerceInvoiceEmail } from "./olist-email";
 import { consentAllowsOlistEmail, latestOlistEmailConsent, type OlistEmailConsent } from "./olist-email-consent";
 import { encryptTenantSecret } from "@/lib/crypto/secrets";
+import { requireMatchingOlistRegistration } from "./olist-fiscal";
 import { findCommerceOlistDispatch, isCommerceOlistAlreadyDispatched, recoverCommerceOlistDispatch, OlistDispatchReviewRequired, type CommerceOlistDispatchLookup } from "./olist-dispatch";
 
 class ReviewRequired extends CommerceError {}
@@ -182,7 +183,8 @@ export async function processCommerceOlistOrder(tenantId: string, orderId: strin
           let prospectiveConsent: OlistEmailConsent | null = null;
           if (!invoice) {
             if (job.attempt_stage) throw uncertain();
-            const emails = await readCommerceOlistEmailReview(request, order, job);
+            const { contact, review: emails } = await readCommerceOlistEmailSnapshot(request, order, job);
+            requireMatchingOlistRegistration(order.snapshot.billing, contact);
             const consent = await latestOlistEmailConsent(client, tenantId, orderId);
             const approved = consentAllowsOlistEmail(consent, order, emails);
             if (consent ? !approved : !emails.contactMatches) throw requireCommerceInvoiceEmail();
@@ -199,7 +201,8 @@ export async function processCommerceOlistOrder(tenantId: string, orderId: strin
           if (stage === "invoice_authorize" && ![6, 7].includes(status ?? 0)) {
             if (Math.round(Number(invoice.valor) * 100) !== order.total_cents || String(record(invoice.cliente).cpfCnpj ?? "").replace(/\D/g, "") !== order.snapshot.billing?.document.replace(/\D/g, ""))
               throw new ReviewRequired("O cliente ou o total da nota no Olist diverge da compra paga. Confira a nota antes de autorizar.", 409);
-            const emails = await readCommerceOlistEmailReview(request, order, job, invoice);
+            const { contact, review: emails } = await readCommerceOlistEmailSnapshot(request, order, job, invoice);
+            requireMatchingOlistRegistration(order.snapshot.billing, contact, record(invoice.cliente));
             const consent = await latestOlistEmailConsent(client, tenantId, orderId);
             const approved = consentAllowsOlistEmail(consent, order, emails);
             if (consent ? !approved : !emails.contactMatches || !emails.invoiceMatches) throw requireCommerceInvoiceEmail();
