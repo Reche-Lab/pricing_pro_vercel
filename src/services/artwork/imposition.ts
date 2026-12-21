@@ -174,13 +174,7 @@ export async function generatePrintPdf(
   artworks: PrintArtwork[],
   profile: ArtworkProductionProfile
 ): Promise<{ bytes: Uint8Array; plan: ImpositionPlan }> {
-  const plan: ImpositionPlan = { pageCount: 0, copyCount: 0, placements: [] };
-  // Extras occupy their own sheets, preserving the purchased layout and its counts.
-  for (const kind of [undefined, "reserve", "gift"] as const) {
-    const group = createImpositionPlan(artworks.filter(art => art.kind === kind), profile);
-    plan.placements.push(...group.placements.map(row => ({ ...row, pageIndex: row.pageIndex + plan.pageCount })));
-    plan.pageCount += group.pageCount; plan.copyCount += group.copyCount;
-  }
+  const plan = createImpositionPlan(artworks, profile);
   if (!plan.pageCount) throw new Error("Nenhuma arte aprovada para montar.");
   const pdf = await PDFDocument.create();
   const pages = Array.from({ length: plan.pageCount }, () =>
@@ -235,8 +229,10 @@ export async function generatePrintPdf(
       const ids = new Set(placements.map(row => row.artworkId));
       const extras = artworks.filter(art => ids.has(art.id) && art.kind);
       if (!extras.length) continue;
+      const reserveCount = placements.filter(row => extras.some(art => art.id === row.artworkId && art.kind === "reserve")).length;
+      const giftCount = placements.filter(row => extras.some(art => art.id === row.artworkId && art.kind === "gift")).length;
       const details = extras.map(art => `${placements.filter(row => row.artworkId === art.id).length}x ${art.label}`).join(" | ");
-      let label = `${extras[0].kind === "reserve" ? "RESERVA PARA PERDAS" : "BRINDES"} (fora da compra) | ${details}`.normalize("NFC").replace(/[^\x20-\x7e\xa0-\xff]/g, " ").slice(0, 250);
+      let label = `EXTRAS FORA DA COMPRA | Reservas: ${reserveCount} | Brindes: ${giftCount} | ${details}`.normalize("NFC").replace(/[^\x20-\x7e\xa0-\xff]/g, " ").slice(0, 250);
       while (label.length > 3 && font.widthOfTextAtSize(label, 7) > page.getWidth() - mmToPoints(14)) label = `${label.slice(0, -4)}...`;
       page.drawText(label, { x: mmToPoints(7), y: mmToPoints(3), size: 7, font, color: rgb(.3, .3, .3) });
     }

@@ -63,18 +63,36 @@ describe("print-only reserves and gifts", () => {
     expect([...pixel]).toEqual([0, 255, 0, 255]);
     expect(result[0].preparedDataUrl).not.toBe(result[1].preparedDataUrl); expect(f.originals).toEqual(before);
   });
-  it("puts reserves and gifts on identified extra sheets while preserving every original placement", async () => {
-    const f = await fixture(), originalPlan = createImpositionPlan(f.originals, f.profile);
+  it("shares sheets across purchased art, reserves and different-sized gifts without changing purchased counts", async () => {
+    const f = await fixture(), before = structuredClone(f.originals);
     const extras = await buildPrintExtras({ ...f, extras: { reserves: [{ ...ref, quantity: 2 }], gifts: [gift] } });
     const draw = vi.spyOn(PDFPage.prototype, "drawText");
     try {
       const result = await generatePrintPdf([...f.originals, ...extras], f.profile);
       if (process.env.PRINT_EXTRAS_PDF_PREVIEW) await writeFile(process.env.PRINT_EXTRAS_PDF_PREVIEW, result.bytes);
-      expect(result.plan.copyCount).toBe(14); expect(result.plan.pageCount).toBe(3);
-      expect(result.plan.placements.filter(row => row.artworkId === ref.sourceId)).toEqual(originalPlan.placements);
-      expect((await PDFDocument.load(result.bytes)).getPageCount()).toBe(3);
-      expect(draw.mock.calls.map(([text]) => text).join("\n")).toMatch(/RESERVA PARA PERDAS.*\nBRINDES/s);
-      expect(f.originals[0].quantity).toBe(10);
+      expect(result.plan.copyCount).toBe(14); expect(result.plan.pageCount).toBe(1);
+      expect(result.plan).toEqual(createImpositionPlan([...f.originals, ...extras], f.profile));
+      expect(result.plan.placements.filter(row => row.artworkId === ref.sourceId)).toHaveLength(10);
+      expect(result.plan.placements.filter(row => row.artworkId === "reserve:line:front")).toHaveLength(2);
+      expect(result.plan.placements.filter(row => row.artworkId === "gift:0:front")).toHaveLength(2);
+      expect((await PDFDocument.load(result.bytes)).getPageCount()).toBe(1);
+      expect(draw.mock.calls.map(([text]) => text).join("\n")).toContain("EXTRAS FORA DA COMPRA | Reservas: 2 | Brindes: 2");
+      expect(f.originals).toEqual(before);
     } finally { draw.mockRestore(); }
+  });
+  it.each(["grid", "auto", "hex"] as const)("fills the current sheet before opening another in %s mode", async layoutMode => {
+    const f = await fixture();
+    const profile = { ...f.profile, pageWidthMm: 100, pageHeightMm: 100, layoutMode };
+    const original = { ...f.originals[0], quantity: 3 };
+    const reserve: PrintArtwork = { ...original, id: "reserve:line:front", kind: "reserve", quantity: 1 };
+    const gift: PrintArtwork = { ...original, id: "gift:0:front", kind: "gift", quantity: 1 };
+    const full = await generatePrintPdf([original, reserve], profile);
+    expect(full.plan.pageCount).toBe(1);
+    expect(full.plan.placements.map(row => row.pageIndex)).toEqual([0, 0, 0, 0]);
+    const overflow = await generatePrintPdf([original, reserve, gift], profile);
+    expect(overflow.plan.pageCount).toBe(2);
+    expect(overflow.plan.placements.map(row => row.pageIndex)).toEqual([0, 0, 0, 0, 1]);
+    expect((await PDFDocument.load(overflow.bytes)).getPageCount()).toBe(2);
+    expect(original.quantity).toBe(3);
   });
 });

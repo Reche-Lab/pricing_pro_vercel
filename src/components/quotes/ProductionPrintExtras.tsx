@@ -49,7 +49,7 @@ export function ProductionPrintExtras({ contextUrl, value, onChange, disabled = 
   const editingProduct = context?.products.find(row => row.id === editingGift?.productId);
   return <details className="min-w-0 border-y border-zinc-700 py-3" onToggle={event => { if (event.currentTarget.open && !attempted.current) { attempted.current = true; void load(); } }}>
     <summary className="focus-ring flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 text-sm font-semibold text-zinc-100"><Images size={17} className="text-cyan-300"/><span className="min-w-0 flex-1">Reservas e brindes na impressão</span><span className="rounded bg-cyan-400/10 px-2 py-1 text-xs text-cyan-200">{count ? `${count} extras` : "Opcional"}</span><Plus size={15}/></summary>
-    <p className="mb-4 mt-2 text-xs leading-5 text-zinc-400">Somente neste PDF, em folhas extras. Os itens, as quantidades e os valores da compra permanecem iguais.</p>
+    <p className="mb-4 mt-2 text-xs leading-5 text-zinc-400">Somente neste PDF, aproveitando o espaço nas mesmas folhas. Os itens, as quantidades e os valores da compra permanecem iguais.</p>
     {loading ? <p role="status" className="flex items-center gap-2 py-3 text-sm text-zinc-300"><Loader2 size={16} className="animate-spin"/>Carregando artes e produtos…</p> : null}
     {error ? <div role="alert" className="my-3 space-y-2 text-sm text-rose-200"><p>{error}</p><button type="button" className="focus-ring inline-flex min-h-10 items-center gap-2 rounded-md border border-zinc-600 px-3" onClick={() => void load()}><RefreshCw size={14}/>Tentar novamente</button></div> : null}
     {context ? <fieldset disabled={disabled || loading} className="min-w-0 space-y-5 disabled:opacity-60">
