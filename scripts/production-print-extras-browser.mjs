@@ -31,13 +31,13 @@ const server = createServer(async (request, response) => {
   const url = new URL(request.url, "http://localhost"), path = url.pathname;
   if (files.has(path)) { response.setHeader("content-type", path.endsWith(".js") ? "text/javascript" : "text/css"); return response.end(files.get(path)); }
   if (path === "/utilities.css") { response.setHeader("content-type", "text/css"); return response.end(utilities.css); }
-  if (path === "/source.png" || path.startsWith("/mockups/")) {
-    const target = path === "/source.png" ? resolve(root, "public/brands/ground-shop.jpeg") : resolve(root, `public${path}`);
+  if (path === "/source.png" || path === "/prepared.png" || path.startsWith("/mockups/")) {
+    const target = path === "/source.png" || path === "/prepared.png" ? resolve(root, "public/brands/ground-shop.jpeg") : resolve(root, `public${path}`);
     if (!target.startsWith(`${root}/public/`)) { response.statusCode = 404; return response.end(); }
-    try { response.setHeader("content-type", path === "/source.png" ? "image/jpeg" : "image/png"); return response.end(await readFile(target)); } catch { response.statusCode = 404; return response.end(); }
+    try { response.setHeader("content-type", path === "/source.png" || path === "/prepared.png" ? "image/jpeg" : "image/png"); return response.end(await readFile(target)); } catch { response.statusCode = 404; return response.end(); }
   }
   if (path.endsWith("/production-extras") || path.endsWith("/production/extras")) {
-    response.setHeader("content-type", "application/json"); return response.end(JSON.stringify({ products, sources: [{ id: path.includes("/orders/") ? "line:front" : "art", revision: "revision", label: "Botton 35 mm · Ground Shop · Frente", quantity: 10, imageUrl: "/source.png", preparedUrl: "/source.png" }] }));
+    response.setHeader("content-type", "application/json"); return response.end(JSON.stringify({ products, sources: [{ id: path.includes("/orders/") ? "line:front" : "art", revision: "revision", label: "Botton 35 mm · Ground Shop · Frente", quantity: 10, imageUrl: "/prepared.png", preparedUrl: "/prepared.png" }] }));
   }
   if (path.endsWith("/production")) { response.setHeader("content-type", "application/json"); return response.end(JSON.stringify({ printJobs: [], profile: { drawCutLines: true } })); }
   if (path.endsWith("/files") || path.endsWith("/production/pdf")) {
@@ -65,6 +65,7 @@ try {
     await page.getByRole("button", { name: "Adicionar brinde" }).click();
     await page.getByRole("article", { name: "Brinde 1" }).getByRole("combobox").first().selectOption(products[1].id);
     await page.getByRole("spinbutton", { name: "Quantidade do brinde 1" }).fill("3");
+    assert.deepEqual(await page.getByRole("article", { name: "Brinde 1" }).locator("svg image").evaluateAll(images => images.map(image => image.getAttribute("href"))), ["/prepared.png", "/prepared.png"]);
     await page.getByText("9 impressões extras neste PDF", { exact: true }).waitFor();
     assert.equal(await page.getByText("Compra: 10 impressões", { exact: true }).count(), 1);
     for (const width of [1440, 390, 320]) {
@@ -76,6 +77,7 @@ try {
     }
     await page.getByRole("button", { name: "Ajustar imagem ao brinde" }).first().click();
     await page.getByRole("button", { name: "Aplicar ao brinde" }).waitFor();
+    assert.equal(await page.locator('svg[aria-label^="Brinde "] image').getAttribute("href"), "/prepared.png");
     await page.waitForFunction(() => Array.from(document.querySelectorAll("canvas")).some(canvas => {
       if (!canvas.width || !canvas.height) return false;
       const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;

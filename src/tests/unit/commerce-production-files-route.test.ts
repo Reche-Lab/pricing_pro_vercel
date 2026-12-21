@@ -105,7 +105,9 @@ describe("production PDF print options route", () => {
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.sources).toHaveLength(1); expect(data.sources[0]).toMatchObject({ id: "line:front", quantity: 2 });
-    expect(JSON.stringify(data)).not.toMatch(/source\.png|prepared\.png|loadOriginal|storage_path/);
+    expect(JSON.stringify(data)).not.toMatch(/source\.png|prepared\.png|loadPrepared|storage_path/);
+    expect(new URL(data.sources[0].imageUrl, "https://panel.test").searchParams.get("prepared")).toBe("1");
+    expect(data.sources[0].imageUrl).toBe(data.sources[0].preparedUrl);
     expect(query.mock.calls.every(([, values]) => values[0] === tenantId)).toBe(true);
   });
 });

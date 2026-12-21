@@ -6,14 +6,17 @@ import { CommerceError } from "@/domain/commerce/commerce";
 import { printSourceRevision, type ExtraArtworkSource } from "./print-extras";
 
 export function quotePrintExtraSources(quoteId: string, artworks: ArtworkProductionRow[], quantities: Map<string, number>): ExtraArtworkSource[] {
-  return artworks.map(art => {
+  return artworks.flatMap(art => {
+    if (!art.prepared_data_url && !art.prepared_storage_path) return [];
     const url = `/api/quotes/${quoteId}/items/${art.quote_item_id}/artworks/${art.id}/file`;
-    return {
+    const revision = printSourceRevision(["final-artwork-v1", art.prepared_at, art.prepared_storage_path, art.prepared_data_url]);
+    const preparedUrl = `${url}?kind=prepared&revision=${revision}`;
+    return [{
       id: art.id, label: `${art.item_description} · ${art.artwork_name || art.file_name}`, quantity: quantities.get(art.id) ?? 0,
-      revision: printSourceRevision([art.prepared_at, art.prepared_storage_path, art.prepared_data_url, art.storage_path, art.data_url]),
-      imageUrl: `${url}?kind=original`, preparedUrl: `${url}?kind=prepared`,
-      loadOriginal: () => loadArtworkDataUrl(art.data_url, art.storage_path),
-    };
+      revision,
+      imageUrl: preparedUrl, preparedUrl,
+      loadPrepared: () => loadArtworkDataUrl(art.prepared_data_url, art.prepared_storage_path),
+    }];
   });
 }
 type CommercePrintArt = { id: string; storage_path: string | null };
@@ -25,15 +28,17 @@ export function commercePrintExtraSources(order: CommerceOrder, artworks: Commer
     return lineArtworkFaces(line, product).flatMap(face => {
       const art = artworks.find(row => row.id === face.artworkId);
       const proof = proofs.find(row => row.line_id === line.id && row.side === face.side);
-      if (!art?.storage_path || !proof?.prepared_path) return [];
+      if (!art || !proof?.prepared_path) return [];
       const url = `/api/commerce/admin/orders/${order.id}/files?artworkId=${art.id}&lineId=${encodeURIComponent(line.id)}&side=${face.side}`;
+      const revision = printSourceRevision(["final-artwork-v1", proof.prepared_path, proof.approved_at, proof.production_authorized_at, product.geometry, product.margins]);
+      const preparedUrl = `${url}&prepared=1&revision=${revision}`;
       return [{
         id: `${line.id}:${face.side}`, label: `${product.name} · ${line.artworkName || "Arte"} · ${artworkSideLabel(face.side)}`, quantity: line.quantity,
-        revision: printSourceRevision([art.storage_path, proof.prepared_path, proof.approved_at, proof.production_authorized_at, product.geometry, product.margins]),
-        imageUrl: url, preparedUrl: `${url}&prepared=1`,
-        loadOriginal: async () => {
-          const file = await downloadArtworkObject(art.storage_path!);
-          if (!file) throw new CommerceError("Imagem original indisponível para o brinde.", 404);
+        revision,
+        imageUrl: preparedUrl, preparedUrl,
+        loadPrepared: async () => {
+          const file = await downloadArtworkObject(proof.prepared_path!);
+          if (!file) throw new CommerceError("Arte final indisponível para o brinde.", 404);
           return `data:${file.contentType};base64,${Buffer.from(file.bytes).toString("base64")}`;
         },
       }];

@@ -6,7 +6,7 @@ import type { PrintArtwork } from "./imposition";
 import { createImpositionPlan } from "./imposition";
 import { prepareArtwork, type ArtworkProductionProfile } from "./production";
 
-export type ExtraArtworkSource = PrintExtraSource & { loadOriginal: () => Promise<string> };
+export type ExtraArtworkSource = PrintExtraSource & { loadPrepared: () => Promise<string> };
 export function printExtraSourceView(source: ExtraArtworkSource): PrintExtraSource {
   return { id: source.id, revision: source.revision, label: source.label, quantity: source.quantity, imageUrl: source.imageUrl, preparedUrl: source.preparedUrl };
 }
@@ -56,7 +56,7 @@ export async function buildPrintExtras(input: {
   createImpositionPlan(supplemental, input.profile);
   for (const row of pending) {
     const prepared = await prepareArtwork({
-      dataUrl: await row.source.loadOriginal(), geometry: row.artwork.geometry,
+      dataUrl: await row.source.loadPrepared(), geometry: row.artwork.geometry,
       bleedMm: row.artwork.bleedMm ?? input.profile.bleedMm,
       safeMarginMm: row.artwork.safeMarginMm ?? input.profile.safeMarginMm,
       dpi: input.profile.dpi, ...row.face.frame,

@@ -73,7 +73,7 @@ export function ProductionPrintExtras({ contextUrl, value, onChange, disabled = 
         })}</div>}
       </div>
       <div className="min-w-0 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-semibold text-cyan-200"><Gift size={16}/>Produtos para brinde</h3><button type="button" title="Reutilizar uma arte desta impressão em outro produto, sem incluir no pedido" className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md border border-cyan-600 bg-cyan-400/10 px-3 text-xs font-semibold text-cyan-100 hover:bg-cyan-400/20 disabled:opacity-40" disabled={!context.sources.length || !context.products.length || value.gifts.length >= 20} onClick={addGift}><Plus size={15}/>Adicionar brinde</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-semibold text-cyan-200"><Gift size={16}/>Produtos para brinde</h3><button type="button" title="Reutilizar a arte final preparada de um produto desta impressão, sem incluir o brinde no pedido" className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md border border-cyan-600 bg-cyan-400/10 px-3 text-xs font-semibold text-cyan-100 hover:bg-cyan-400/20 disabled:opacity-40" disabled={!context.sources.length || !context.products.length || value.gifts.length >= 20} onClick={addGift}><Plus size={15}/>Adicionar brinde</button></div>
         {!context.products.length ? <p className="text-xs text-zinc-400">Não há produtos ativos com geometria de impressão cadastrada.</p> : null}
         {value.gifts.map((gift, index) => {
           const product = context.products.find(row => row.id === gift.productId);
@@ -90,8 +90,8 @@ export function ProductionPrintExtras({ contextUrl, value, onChange, disabled = 
               const face = gift[side]; if (!face) return null;
               const source = context.sources.find(row => row.id === face.sourceId);
               return <div key={side} className="min-w-0 space-y-2">
-                <label className="grid min-w-0 gap-1 text-xs text-zinc-400">Arte · {side === "front" ? "frente" : "verso"}<select aria-label={`Arte do brinde ${index + 1}: ${side}`} className={input} value={face.sourceId} onChange={event => { const next = context.sources.find(row => row.id === event.target.value)!; updateGift(index, { [side]: { sourceId: next.id, revision: next.revision, frame: defaultFrame() } }); }}>{context.sources.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
-                {source ? <><PrintGiftPreview product={product} sourceUrl={source.imageUrl} frame={face.frame}/><button type="button" title="Alterar zoom, posição, rotação ou fundo somente desta face do brinde" className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-xs text-zinc-100 hover:border-cyan-500" onClick={() => setEditing({ index, side })}><Scan size={15}/>Ajustar imagem ao brinde</button></> : null}
+                <label className="grid min-w-0 gap-1 text-xs text-zinc-400">Arte final · {side === "front" ? "frente" : "verso"}<select aria-label={`Arte do brinde ${index + 1}: ${side}`} className={input} value={face.sourceId} onChange={event => { const next = context.sources.find(row => row.id === event.target.value)!; updateGift(index, { [side]: { sourceId: next.id, revision: next.revision, frame: defaultFrame() } }); }}>{context.sources.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
+                {source ? <><PrintGiftPreview product={product} sourceUrl={source.preparedUrl} frame={face.frame}/><button type="button" title="Alterar zoom, posição, rotação ou fundo somente desta face do brinde" className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-xs text-zinc-100 hover:border-cyan-500" onClick={() => setEditing({ index, side })}><Scan size={15}/>Ajustar imagem ao brinde</button></> : null}
               </div>;
             })}</div> : null}
             <p className="text-xs text-zinc-500">{gift.quantity || 0} produto(s) para brinde · {(gift.quantity || 0) * (gift.back ? 2 : 1)} impressões{gift.back ? " (frente e verso)" : ""}</p>
@@ -105,10 +105,10 @@ export function ProductionPrintExtras({ contextUrl, value, onChange, disabled = 
     {editing && editingFace && editingSource && editingProduct ? createPortal(<ArtworkCropEditor
       artwork={{ id: editingSource.id, artwork_name: `Brinde ${editing.index + 1} · ${editing.side === "front" ? "Frente" : "Verso"}`, file_name: editingSource.label, crop_scale: String(editingFace.frame.scale), crop_offset_x: String(editingFace.frame.offsetX), crop_offset_y: String(editingFace.frame.offsetY), rotation_degrees: String(editingFace.frame.rotationDegrees), crop_background_color: editingFace.frame.backgroundColor }}
       geometry={editingProduct.geometry} bleedMm={editingProduct.margins.bleedMm} safeMarginMm={editingProduct.margins.safeMarginMm}
-      imageUrl={editingSource.imageUrl} quoteId="" itemId="" saveLabel="Aplicar ao brinde" previewLabel={`Brinde · ${editing.side === "front" ? "Frente" : "Verso"}`}
+      imageUrl={editingSource.preparedUrl} quoteId="" itemId="" saveLabel="Aplicar ao brinde" previewLabel={`Brinde · ${editing.side === "front" ? "Frente" : "Verso"}`}
       onPrepare={async frame => updateGift(editing.index, { [editing.side]: { ...editingFace, frame } })}
       onClose={() => setEditing(null)} onSaved={() => setEditing(null)}
-      renderPreview={frame => <StoreProductMockup sourceUrl={editingSource.imageUrl} geometry={editingProduct.geometry} margins={editingProduct.margins} model={editingProduct.mockup ?? undefined} doubleSided={editingProduct.doubleSided} rimColor={editingProduct.rimColor} frame={frame} fixedSide={editing.side} name={editingProduct.name} compact/>}
+      renderPreview={frame => <StoreProductMockup sourceUrl={editingSource.preparedUrl} geometry={editingProduct.geometry} margins={editingProduct.margins} model={editingProduct.mockup ?? undefined} doubleSided={editingProduct.doubleSided} rimColor={editingProduct.rimColor} frame={frame} fixedSide={editing.side} name={editingProduct.name} compact/>}
     />, document.body) : null}
   </details>;
 }

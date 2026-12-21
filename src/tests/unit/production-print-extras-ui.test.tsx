@@ -5,7 +5,7 @@ import { ProductionPrintExtras } from "@/components/quotes/ProductionPrintExtras
 import { ProductionPdfActions } from "@/components/quotes/ProductionPdfActions";
 import { emptyPrintExtras } from "@/domain/artwork/print-extras";
 vi.mock("@/components/commerce/StoreProductMockup", () => ({ StoreProductMockup: () => <div>Produto simulado</div> }));
-vi.mock("@/components/quotes/ArtworkCropEditor", () => ({ ArtworkCropEditor: ({ onPrepare, onSaved, saveLabel }: { onPrepare: (frame: unknown) => Promise<void>; onSaved: () => void; saveLabel: string }) => <button onClick={async () => { await onPrepare({ scale: 1.5, offsetX: .2, offsetY: 0, rotationDegrees: 0 }); onSaved(); }}>{saveLabel}</button> }));
+vi.mock("@/components/quotes/ArtworkCropEditor", () => ({ ArtworkCropEditor: ({ onPrepare, onSaved, saveLabel, imageUrl }: { onPrepare: (frame: unknown) => Promise<void>; onSaved: () => void; saveLabel: string; imageUrl: string }) => <><span data-testid="crop-source" data-image-url={imageUrl}/><button onClick={async () => { await onPrepare({ scale: 1.5, offsetX: .2, offsetY: 0, rotationDegrees: 0 }); onSaved(); }}>{saveLabel}</button></> }));
 const geometry = { shape: "circle", widthMm: 35, heightMm: 35, cornerStyle: "sharp", cornerRadiusMm: 0, rotationDegrees: 0, allowPrintRotation: true };
 const context = {
   sources: [{ id: "line:front", revision: "current", label: "Botton · Campanha", quantity: 10, imageUrl: "/original", preparedUrl: "/prepared" }],
@@ -51,7 +51,9 @@ describe("print extras editor", () => {
     expect(within(article).getAllByRole("button", { name: "Ajustar imagem ao brinde" })).toHaveLength(2);
     fireEvent.change(screen.getByRole("spinbutton", { name: "Quantidade do brinde 1" }), { target: { value: "4" } });
     expect(screen.getByText("8 impressões extras neste PDF")).toBeTruthy();
+    expect([...article.querySelectorAll("svg image")].map(image => image.getAttribute("href"))).toEqual(["/prepared", "/prepared"]);
     fireEvent.click(within(article).getAllByRole("button", { name: "Ajustar imagem ao brinde" })[1]);
+    expect(screen.getByTestId("crop-source")).toHaveAttribute("data-image-url", "/prepared");
     fireEvent.click(screen.getByRole("button", { name: "Aplicar ao brinde" }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId("extras").textContent!).gifts[0].back.frame.scale).toBe(1.5));
     expect(JSON.parse(screen.getByTestId("extras").textContent!).gifts[0].front.frame.scale).toBe(1);
