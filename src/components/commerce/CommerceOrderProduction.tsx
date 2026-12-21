@@ -2,18 +2,23 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, CircleAlert, Download, Eye, Loader2, PackageCheck, Printer, Truck, X } from "lucide-react";
+import { CheckCircle2, CircleAlert, Loader2, PackageCheck, Printer, Truck, X } from "lucide-react";
 import { orderProductionState, type OrderWorkspaceItem } from "@/domain/commerce/order-workflow";
 import { storeRequest } from "./store-http";
 import { requestMelhorEnvioReconnect } from "@/lib/melhor-envio/browser-request";
 import { isMelhorEnvioReconnectRequired } from "@/lib/melhor-envio/oauth-errors";
 import s from "./order-progress.module.css";
+import { ProductionPrintExtras } from "@/components/quotes/ProductionPrintExtras";
+import { ProductionPdfActions } from "@/components/quotes/ProductionPdfActions";
+import { emptyPrintExtras, printExtrasSchema } from "@/domain/artwork/print-extras";
 
 export function CommerceOrderProduction({ order, canManage, shippingBlockedReason, guided = false, actionTarget, pickup = false }: { order: OrderWorkspaceItem; canManage: boolean; shippingBlockedReason?: string | null; guided?: boolean; actionTarget?: HTMLElement | null; pickup?: boolean }) {
   const router = useRouter();
   const [cutLines, setCutLines] = useState(true), [action, setAction] = useState<string | null>(null), [note, setNote] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [orderSheet, setOrderSheet] = useState(false), [includeContact, setIncludeContact] = useState(true), [includeValues, setIncludeValues] = useState(false), [identifySheets, setIdentifySheets] = useState(true);
   const [printGuidance, setPrintGuidance] = useState(false);
+  const [printExtras, setPrintExtras] = useState(emptyPrintExtras), [printBusy, setPrintBusy] = useState(false);
+  useEffect(() => setPrintExtras(emptyPrintExtras()), [order.id]);
   const productionPanel = useRef<HTMLElement>(null), printPreview = useRef<HTMLAnchorElement>(null);
   const pendingPrintFocus = useRef(false);
   const preserveNote = useRef(false);
@@ -49,7 +54,8 @@ export function CommerceOrderProduction({ order, canManage, shippingBlockedReaso
       <details className="text-xs text-zinc-400"><summary className="min-h-10 cursor-pointer py-3">Mais opções de impressão</summary><label className="flex min-h-10 items-center gap-2"><input type="checkbox" className="h-4 w-4 shrink-0 accent-emerald-400" checked={identifySheets} onChange={e => setIdentifySheets(e.target.checked)} />Identificar folhas de artes com pedido, produto e página</label></details>
     </div></div>
     {printGuidance ? <p role="status" className="flex items-start gap-2 text-sm leading-6 text-emerald-200"><CheckCircle2 size={17} className="mt-0.5 shrink-0"/>{state.printable ? "Produção iniciada. Visualize ou baixe as folhas A4 para imprimir as artes." : "Produção iniciada. Este pedido não precisa de folhas de arte."}</p> : null}
-    <div className={`${s.printActions} grid gap-2 sm:grid-cols-2 ${guided ? "" : "xl:grid-cols-1"}`}>{state.printable ? <><a ref={printPreview} className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-emerald-700 bg-emerald-950/25 px-3 text-center text-sm text-emerald-200 hover:bg-emerald-950/50" href={pdf} target="_blank" rel="noopener noreferrer"><Eye size={16} />Visualizar folhas A4</a><a className={`focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-center text-sm font-semibold ${guided ? "border border-zinc-700 text-zinc-200 hover:bg-zinc-900" : "bg-emerald-400 text-zinc-950 hover:bg-emerald-300"}`} href={`${pdf}&download=1`}><Download size={16} />Baixar PDF de produção</a></> : <p className="col-span-full text-xs leading-5 text-zinc-500">{order.required_artworks ? "As folhas A4 serão liberadas após o pagamento e a aprovação do cliente ou liberação interna de todas as artes." : "Este pedido não precisa de folhas de arte."}</p>}</div>
+    {state.printable ? <ProductionPrintExtras key={order.id} contextUrl={`/api/commerce/admin/orders/${order.id}/production-extras`} value={printExtras} onChange={setPrintExtras} disabled={printBusy}/> : null}
+    <div className={s.printActions}>{state.printable ? <ProductionPdfActions url={pdf} extras={printExtras} disabled={!printExtrasSchema.safeParse(printExtras).success} previewRef={printPreview} onBusyChange={setPrintBusy}/> : <p className="text-xs leading-5 text-zinc-500">{order.required_artworks ? "As folhas A4 serão liberadas após o pagamento e a aprovação do cliente ou liberação interna de todas as artes." : "Este pedido não precisa de folhas de arte."}</p>}</div>
     {guided ? actionTarget ? createPortal(nextAction, actionTarget) : null : <>{nextAction}{next === "shipped" && shippingBlockedReason ? <p className="text-xs leading-5 text-zinc-400">{shippingBlockedReason}</p> : null}</>}
     {action ? <dialog ref={dialog} aria-labelledby="commerce-order-action" className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/75" onCancel={event => { if (busy) event.preventDefault(); else setAction(null); }}>
       <form onSubmit={async event => {

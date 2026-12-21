@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { getPool } from "@/lib/db/client";
+import { getPool, withTenantContext } from "@/lib/db/client";
 import type { CommerceOrder } from "@/repositories/commerce";
 import {
   commerceFailure,
+  checkCommerceOrigin, readCommerceBody,
 } from "@/services/commerce/http";
 import { CommerceError } from "@/domain/commerce/commerce";
 import { downloadArtworkObject } from "@/services/storage/artwork-storage";
@@ -19,12 +20,20 @@ import { decorateCommerceProductionPdf } from "@/services/pdf/commerce-productio
 import { getAdditionalDelivery } from "@/repositories/commerce-additional-delivery";
 import { getOrderShipment } from "@/repositories/commerce-shipping";
 import { readArtworkEditorMessage } from "@/services/commerce/order-artwork-review";
-export async function GET(
+import { printExtrasSchema, emptyPrintExtras, extraPrintCount } from "@/domain/artwork/print-extras";
+import { buildPrintExtras } from "@/services/artwork/print-extras";
+import { commercePrintExtraSources } from "@/services/artwork/print-extra-sources";
+import { studioProducts } from "@/repositories/studio";
+export const GET = handleFiles;
+export const POST = handleFiles;
+async function handleFiles(
   request: Request,
   { params }: { params: Promise<{ orderId: string }> },
 ) {
   try {
     const { session } = await requireCommerceOrderAccess();
+    if (request.method === "POST") checkCommerceOrigin(request);
+    const extras = request.method === "POST" ? await readCommerceBody(request, printExtrasSchema, 64 * 1024) : emptyPrintExtras();
     const { orderId } = await params;
     if (!z.string().uuid().safeParse(orderId).success)
       throw new CommerceError("Pedido não encontrado.", 404);
@@ -102,10 +111,16 @@ export async function GET(
       session.userId,
       session.tenantId,
     );
-    const result = await generatePrintPdf(artworks, {
+    const effectiveProfile = {
       ...profile,
       drawCutLines: query.get("cutLines") !== "0",
-    });
+    };
+    const supplemental = extraPrintCount(extras) ? await buildPrintExtras({
+      extras, originals: artworks, sources: commercePrintExtraSources(order, rows, proofs),
+      products: extras.gifts.length ? await studioProducts(session.userId, session.tenantId) : [], profile: effectiveProfile,
+    }) : [];
+    const allArtworks = [...artworks, ...supplemental];
+    const result = await generatePrintPdf(allArtworks, effectiveProfile);
     const options = productionPrintOptions(query);
     let sheetData: Pick<Parameters<typeof decorateCommerceProductionPdf>[0], "store" | "adjustment" | "trackingCodes" | "editorMessage"> = {};
     if (options.orderSheet) {
@@ -117,13 +132,20 @@ export async function GET(
       const trackingCodes = [...new Set([...(shipment?.parcels ?? []).map(parcel => parcel.tracking_code), shipment?.tracking_code].filter((code): code is string => Boolean(code)))];
       sheetData = { store: brand, adjustment, trackingCodes, editorMessage: await readArtworkEditorMessage(order, proofs) };
     }
-    const bytes = await decorateCommerceProductionPdf({ bytes: result.bytes, plan: result.plan, artworks, order, options, ...sheetData });
-    console.info("Commerce production PDF generated.", { tenantId: session.tenantId, orderId, actorId: session.userId, artworkCount: artworks.length, bytes: bytes.length, cutLines: query.get("cutLines") !== "0", ...options });
+    const bytes = await decorateCommerceProductionPdf({ bytes: result.bytes, plan: result.plan, artworks: allArtworks, order, options, ...sheetData });
+    if (supplemental.length && query.get("download") === "1") await withTenantContext(session.userId, session.tenantId, async client => {
+      await client.query(`insert into audit_logs (tenant_id,actor_user_id,action,entity_type,entity_id,metadata)
+        values ($1,$2,'commerce.production_extras.print','commerce_order',$3,$4::jsonb)`,
+        [session.tenantId, session.userId, orderId, JSON.stringify({ extras, supplemental: supplemental.map(row => ({ id: row.id, label: row.label, quantity: row.quantity, geometry: row.geometry })), pageCount: result.plan.pageCount, copyCount: result.plan.copyCount })]);
+    });
+    console.info("Commerce production PDF generated.", { tenantId: session.tenantId, orderId, actorId: session.userId, artworkCount: allArtworks.length, extraPrints: extraPrintCount(extras), bytes: bytes.length, cutLines: query.get("cutLines") !== "0", ...options });
     return new Response(Buffer.from(bytes), {
       headers: {
         "content-type": "application/pdf",
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
+        "x-production-pages": String(result.plan.pageCount),
+        "x-production-copies": String(result.plan.copyCount),
         "content-disposition": `${query.get("download") === "1" ? "attachment" : "inline"}; filename="producao-${orderId}.pdf"`,
       },
     });

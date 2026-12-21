@@ -1,0 +1,42 @@
+import type { CommerceOrder } from "@/repositories/commerce";
+import { lineArtworkFaces, artworkSideLabel } from "@/domain/commerce/artwork-faces";
+import type { ArtworkProductionRow } from "@/repositories/artwork-production";
+import { loadArtworkDataUrl, downloadArtworkObject } from "@/services/storage/artwork-storage";
+import { CommerceError } from "@/domain/commerce/commerce";
+import { printSourceRevision, type ExtraArtworkSource } from "./print-extras";
+
+export function quotePrintExtraSources(quoteId: string, artworks: ArtworkProductionRow[], quantities: Map<string, number>): ExtraArtworkSource[] {
+  return artworks.map(art => {
+    const url = `/api/quotes/${quoteId}/items/${art.quote_item_id}/artworks/${art.id}/file`;
+    return {
+      id: art.id, label: `${art.item_description} · ${art.artwork_name || art.file_name}`, quantity: quantities.get(art.id) ?? 0,
+      revision: printSourceRevision([art.prepared_at, art.prepared_storage_path, art.prepared_data_url, art.storage_path, art.data_url]),
+      imageUrl: `${url}?kind=original`, preparedUrl: `${url}?kind=prepared`,
+      loadOriginal: () => loadArtworkDataUrl(art.data_url, art.storage_path),
+    };
+  });
+}
+type CommercePrintArt = { id: string; storage_path: string | null };
+type CommercePrintProof = { line_id: string; side: string; prepared_path: string | null; approved_at?: unknown; production_authorized_at?: unknown };
+export function commercePrintExtraSources(order: CommerceOrder, artworks: CommercePrintArt[], proofs: CommercePrintProof[]): ExtraArtworkSource[] {
+  return order.snapshot.lines.flatMap(line => {
+    const product = order.snapshot.products.find(row => row.id === line.productId);
+    if (!product?.geometry || !line.artworkId) return [];
+    return lineArtworkFaces(line, product).flatMap(face => {
+      const art = artworks.find(row => row.id === face.artworkId);
+      const proof = proofs.find(row => row.line_id === line.id && row.side === face.side);
+      if (!art?.storage_path || !proof?.prepared_path) return [];
+      const url = `/api/commerce/admin/orders/${order.id}/files?artworkId=${art.id}&lineId=${encodeURIComponent(line.id)}&side=${face.side}`;
+      return [{
+        id: `${line.id}:${face.side}`, label: `${product.name} · ${line.artworkName || "Arte"} · ${artworkSideLabel(face.side)}`, quantity: line.quantity,
+        revision: printSourceRevision([art.storage_path, proof.prepared_path, proof.approved_at, proof.production_authorized_at, product.geometry, product.margins]),
+        imageUrl: url, preparedUrl: `${url}&prepared=1`,
+        loadOriginal: async () => {
+          const file = await downloadArtworkObject(art.storage_path!);
+          if (!file) throw new CommerceError("Imagem original indisponível para o brinde.", 404);
+          return `data:${file.contentType};base64,${Buffer.from(file.bytes).toString("base64")}`;
+        },
+      }];
+    });
+  });
+}

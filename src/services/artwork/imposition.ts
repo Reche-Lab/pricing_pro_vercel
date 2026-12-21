@@ -1,9 +1,10 @@
 import sharp from "sharp";
-import { degrees, PDFDocument } from "pdf-lib";
+import { degrees, PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { calculatePrintGuideDimensions, createShapeSvg, type PrintGeometry } from "@/domain/artwork/geometry";
 import { decodeImageDataUrl, mmToPoints, type ArtworkProductionProfile } from "./production";
 
 export type PrintArtwork = {
+  kind?: "reserve" | "gift";
   id: string;
   label: string;
   quantity: number;
@@ -173,7 +174,13 @@ export async function generatePrintPdf(
   artworks: PrintArtwork[],
   profile: ArtworkProductionProfile
 ): Promise<{ bytes: Uint8Array; plan: ImpositionPlan }> {
-  const plan = createImpositionPlan(artworks, profile);
+  const plan: ImpositionPlan = { pageCount: 0, copyCount: 0, placements: [] };
+  // Extras occupy their own sheets, preserving the purchased layout and its counts.
+  for (const kind of [undefined, "reserve", "gift"] as const) {
+    const group = createImpositionPlan(artworks.filter(art => art.kind === kind), profile);
+    plan.placements.push(...group.placements.map(row => ({ ...row, pageIndex: row.pageIndex + plan.pageCount })));
+    plan.pageCount += group.pageCount; plan.copyCount += group.copyCount;
+  }
   if (!plan.pageCount) throw new Error("Nenhuma arte aprovada para montar.");
   const pdf = await PDFDocument.create();
   const pages = Array.from({ length: plan.pageCount }, () =>
@@ -219,6 +226,20 @@ export async function generatePrintPdf(
     page.drawImage(image, options);
     const cutLine = cutLineById.get(placement.artworkId);
     if (cutLine) page.drawImage(cutLine, options);
+  }
+
+  if (artworks.some(art => art.kind)) {
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    for (const [index, page] of pages.entries()) {
+      const placements = plan.placements.filter(row => row.pageIndex === index);
+      const ids = new Set(placements.map(row => row.artworkId));
+      const extras = artworks.filter(art => ids.has(art.id) && art.kind);
+      if (!extras.length) continue;
+      const details = extras.map(art => `${placements.filter(row => row.artworkId === art.id).length}x ${art.label}`).join(" | ");
+      let label = `${extras[0].kind === "reserve" ? "RESERVA PARA PERDAS" : "BRINDES"} (fora da compra) | ${details}`.normalize("NFC").replace(/[^\x20-\x7e\xa0-\xff]/g, " ").slice(0, 250);
+      while (label.length > 3 && font.widthOfTextAtSize(label, 7) > page.getWidth() - mmToPoints(14)) label = `${label.slice(0, -4)}...`;
+      page.drawText(label, { x: mmToPoints(7), y: mmToPoints(3), size: 7, font, color: rgb(.3, .3, .3) });
+    }
   }
 
   const bytes = await pdf.save({ useObjectStreams: false });

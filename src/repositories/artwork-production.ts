@@ -393,6 +393,7 @@ export async function recordArtworkPrintJob(input: {
   copyCount: number;
   profile: ArtworkProductionProfile;
   artworks: Array<{ id: string; quantity: number; geometry: PrintGeometry; bleedMm: number; safeMarginMm: number }>;
+  extras?: import("@/domain/artwork/print-extras").PrintExtras;
   storagePath: string | null;
 }) {
   return withTenantContext(input.userId, input.tenantId, async (client) => {
@@ -402,7 +403,7 @@ export async function recordArtworkPrintJob(input: {
          artwork_snapshot, storage_path, created_by
        ) values ($1, $2, $3, $4, $5, $6, $7, $8)
        returning id`,
-      [input.tenantId, input.quoteId, input.pageCount, input.copyCount, JSON.stringify(input.profile), JSON.stringify(input.artworks), input.storagePath, input.userId]
+      [input.tenantId, input.quoteId, input.pageCount, input.copyCount, JSON.stringify({ ...input.profile, printExtras: input.extras }), JSON.stringify(input.artworks), input.storagePath, input.userId]
     );
     await client.query(
       `insert into audit_logs (tenant_id, actor_user_id, action, entity_type, entity_id, metadata)

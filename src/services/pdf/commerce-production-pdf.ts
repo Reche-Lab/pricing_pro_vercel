@@ -159,6 +159,12 @@ export async function decorateCommerceProductionPdf(input: {
     if (line.productionNotes) paragraph(`Orientações do cliente: ${line.productionNotes}`);
     ensure(12); y -= 5; rule(); y -= 16;
   }
+  const extras = input.artworks.filter(art => art.kind);
+  if (extras.length) {
+    section("Extras exclusivos da impressão", 50);
+    paragraph("Reservas e brindes abaixo não alteram os produtos, quantidades ou valores da compra.", false, 9);
+    for (const art of extras) paragraph(`${art.quantity} impressões | ${art.label}`, false, 9);
+  }
   if (input.editorMessage) { section("Orientações da equipe"); paragraph(input.editorMessage); }
   if (input.options.includeValues) {
     section("Valores da compra original");

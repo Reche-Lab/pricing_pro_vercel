@@ -5,15 +5,24 @@ import { getArtworkProductionData, recordArtworkPrintJob, resolveArtworkGeometry
 import { generatePrintPdf, resolveArtworkProductionQuantities } from "@/services/artwork/imposition";
 import { resolveDrawCutLines } from "@/services/artwork/production";
 import { loadArtworkDataUrl, uploadArtworkObject } from "@/services/storage/artwork-storage";
+import { printExtrasSchema, emptyPrintExtras, extraPrintCount } from "@/domain/artwork/print-extras";
+import { buildPrintExtras } from "@/services/artwork/print-extras";
+import { quotePrintExtraSources } from "@/services/artwork/print-extra-sources";
+import { studioProducts } from "@/repositories/studio";
+import { checkCommerceOrigin, readCommerceBody } from "@/services/commerce/http";
 
 export const runtime = "nodejs";
 
-export async function GET(request: Request, context: { params: Promise<{ quoteId: string }> }) {
+export const GET = handlePdf;
+export const POST = handlePdf;
+async function handlePdf(request: Request, context: { params: Promise<{ quoteId: string }> }) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ ok: false, error: "Não autenticado." }, { status: 401 });
   const quoteId = z.string().uuid().safeParse((await context.params).quoteId);
   if (!quoteId.success) return NextResponse.json({ ok: false, error: "Orçamento inválido." }, { status: 400 });
   try {
+    if (request.method === "POST") checkCommerceOrigin(request);
+    const extras = request.method === "POST" ? await readCommerceBody(request, printExtrasSchema, 64 * 1024) : emptyPrintExtras();
     const production = await getArtworkProductionData(session.userId, session.tenantId, quoteId.data);
     if (!production) return NextResponse.json({ ok: false, error: "Orçamento não encontrado." }, { status: 404 });
     const approved = production.artworks.filter((artwork) => artwork.approval_status === "approved" && (artwork.prepared_data_url || artwork.prepared_storage_path));
@@ -41,7 +50,12 @@ export async function GET(request: Request, context: { params: Promise<{ quoteId
       ...production.profile,
       drawCutLines: resolveDrawCutLines(production.profile.drawCutLines, searchParams.get("cutLines"))
     };
-    const { bytes, plan } = await generatePrintPdf(printArtworks, effectiveProfile);
+    const supplemental = extraPrintCount(extras) ? await buildPrintExtras({
+      extras, originals: printArtworks, sources: quotePrintExtraSources(quoteId.data, approved, quantities),
+      products: extras.gifts.length ? await studioProducts(session.userId, session.tenantId) : [], profile: effectiveProfile,
+    }) : [];
+    const allArtworks = [...printArtworks, ...supplemental];
+    const { bytes, plan } = await generatePrintPdf(allArtworks, effectiveProfile);
     const preview = searchParams.get("preview") === "1";
     if (!preview) {
       const storagePath = await uploadArtworkObject({
@@ -56,13 +70,14 @@ export async function GET(request: Request, context: { params: Promise<{ quoteId
         pageCount: plan.pageCount,
         copyCount: plan.copyCount,
         profile: effectiveProfile,
-        artworks: printArtworks.map((artwork) => ({ id: artwork.id, quantity: artwork.quantity, geometry: artwork.geometry, bleedMm: artwork.bleedMm, safeMarginMm: artwork.safeMarginMm })),
+        artworks: allArtworks.map((artwork) => ({ id: artwork.id, label: artwork.label, quantity: artwork.quantity, geometry: artwork.geometry, bleedMm: artwork.bleedMm ?? effectiveProfile.bleedMm, safeMarginMm: artwork.safeMarginMm ?? effectiveProfile.safeMarginMm })),
+        extras,
         storagePath
       });
     }
     console.info("Artwork production PDF generated.", { quoteId: quoteId.data, pageCount: plan.pageCount, copyCount: plan.copyCount, drawCutLines: effectiveProfile.drawCutLines });
     return new NextResponse(Buffer.from(bytes), {
-      headers: { "content-type": "application/pdf", "content-disposition": `${preview ? "inline" : "attachment"}; filename="producao-${quoteId.data.slice(0, 8)}.pdf"`, "x-production-pages": String(plan.pageCount), "x-production-copies": String(plan.copyCount), "x-production-cut-lines": effectiveProfile.drawCutLines ? "1" : "0" }
+      headers: { "content-type": "application/pdf", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-disposition": `${preview ? "inline" : "attachment"}; filename="producao-${quoteId.data.slice(0, 8)}.pdf"`, "x-production-pages": String(plan.pageCount), "x-production-copies": String(plan.copyCount), "x-production-cut-lines": effectiveProfile.drawCutLines ? "1" : "0" }
     });
   } catch (error) {
     console.error("Artwork production PDF failed.", { quoteId: quoteId.data, message: error instanceof Error ? error.message : "Erro desconhecido" });

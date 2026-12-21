@@ -28,7 +28,9 @@ export function ArtworkCropEditor({
   renderPreview,
   onClose,
   onSaved,
-  focusBackground = false
+  focusBackground = false,
+  saveLabel,
+  previewLabel
 }: {
   artwork: Pick<QuoteItemArtworkRow, "id" | "artwork_name" | "file_name" | "crop_scale" | "crop_offset_x" | "crop_offset_y" | "rotation_degrees"> & { crop_background_color?: string | null };
   geometry: PrintGeometry;
@@ -46,6 +48,8 @@ export function ArtworkCropEditor({
   onClose: () => void;
   onSaved: () => void;
   focusBackground?: boolean;
+  saveLabel?: string;
+  previewLabel?: string;
 }) {
   const [scale, setScale] = useState(Number(artwork.crop_scale || 1));
   const [offsetX, setOffsetX] = useState(Number(artwork.crop_offset_x || 0));
@@ -191,7 +195,7 @@ export function ArtworkCropEditor({
           {navigation}
           {renderNavigation?.(exit.request, saving)}
           <section aria-label="Prévia do produto e zoom" className="mt-4 min-w-0 space-y-3 rounded-md border border-zinc-700 p-3 text-zinc-200">
-            {renderPreview ? <details open className="min-w-0"><summary className="cursor-pointer text-sm font-semibold">Seu produto em tempo real · frente e verso</summary><p className="my-2 text-xs leading-5 text-zinc-400">A linha amarela marca o limite visível da arte. Confira as faces abaixo e mantenha o fundo até a linha de corte.</p>{renderPreview({ scale, offsetX, offsetY, rotationDegrees: rotation, ...(backgroundColor !== undefined ? { backgroundColor } : {}) }, exit.request, saving)}</details> : null}
+            {renderPreview ? <details open className="min-w-0"><summary className="cursor-pointer text-sm font-semibold">{previewLabel ?? "Seu produto em tempo real · frente e verso"}</summary><p className="my-2 text-xs leading-5 text-zinc-400">A linha amarela marca o limite visível da arte. Confira as faces abaixo e mantenha o fundo até a linha de corte.</p>{renderPreview({ scale, offsetX, offsetY, rotationDegrees: rotation, ...(backgroundColor !== undefined ? { backgroundColor } : {}) }, exit.request, saving)}</details> : null}
             <div className={renderPreview ? "border-t border-zinc-800 pt-3" : ""}>
               <Slider label="Zoom" min={0.1} max={5} step={0.05} value={scale} onChange={setScale} display={`${scale.toFixed(2)}x`} />
               <p className="mt-1 text-[11px] leading-4 text-zinc-500">Áreas sem imagem recebem {backgroundColor ? "a cor de fundo escolhida" : "branco, a menos que você escolha uma cor de fundo"}.</p>
@@ -215,7 +219,7 @@ export function ArtworkCropEditor({
           {error ? <p className="mt-4 rounded-md bg-red-400/10 p-3 text-sm text-red-300">{error}</p> : null}
           <div className="sticky bottom-0 mt-6 grid grid-cols-2 gap-2 border-t border-zinc-800 bg-zinc-950/95 pt-4 backdrop-blur sm:flex sm:justify-end">
             <button className="focus-ring min-h-10 rounded-md border border-zinc-700 px-3 py-2 text-sm text-zinc-300 sm:px-4" disabled={saving} type="button" onClick={() => exit.request(onClose)}>Fechar</button>
-            <button className="focus-ring inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-cyan-400 px-3 py-2 text-center text-sm font-semibold text-cyan-950 disabled:opacity-50 sm:px-4" disabled={saving} type="button" onClick={async () => { if (await prepare()) onSaved(); }}>{saving ? <Loader2 className="animate-spin" size={15} /> : null} {navigation ? "Revisar e aprovar" : "Preparar arte"}</button>
+            <button className="focus-ring inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-cyan-400 px-3 py-2 text-center text-sm font-semibold text-cyan-950 disabled:opacity-50 sm:px-4" disabled={saving} type="button" onClick={async () => { if (await prepare()) onSaved(); }}>{saving ? <Loader2 className="animate-spin" size={15} /> : null} {saveLabel ?? (navigation ? "Revisar e aprovar" : "Preparar arte")}</button>
           </div>
         </div>
       </div>
