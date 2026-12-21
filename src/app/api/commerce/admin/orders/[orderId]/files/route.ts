@@ -120,7 +120,7 @@ async function handleFiles(
       products: extras.gifts.length ? await studioProducts(session.userId, session.tenantId) : [], profile: effectiveProfile,
     }) : [];
     const allArtworks = [...artworks, ...supplemental];
-    const result = await generatePrintPdf(allArtworks, effectiveProfile);
+    const result = await generatePrintPdf(allArtworks, effectiveProfile, { separateSheets: extras.separateSheets ?? false });
     const options = productionPrintOptions(query);
     let sheetData: Pick<Parameters<typeof decorateCommerceProductionPdf>[0], "store" | "adjustment" | "trackingCodes" | "editorMessage"> = {};
     if (options.orderSheet) {

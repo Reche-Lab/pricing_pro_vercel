@@ -59,6 +59,8 @@ try {
     await page.goto(`${base}/?view=${view}`);
     if (view === "quote") await page.getByRole("button", { name: /Produção de artes/ }).click();
     await page.getByText("Reservas e brindes na impressão", { exact: true }).click();
+    const separateSheets = page.getByRole("checkbox", { name: "Imprimir reservas e brindes em folhas separadas" });
+    await separateSheets.waitFor(); assert.equal(await separateSheets.isChecked(), false);
     await page.getByRole("spinbutton", { name: /Cópias extras/ }).fill("3");
     await page.getByRole("button", { name: "Adicionar brinde" }).click();
     await page.getByRole("article", { name: "Brinde 1" }).getByRole("combobox").first().selectOption(products[1].id);
@@ -96,14 +98,37 @@ try {
     await page.getByRole("button", { name: view === "order" ? "Baixar PDF de produção" : "Baixar PDF", exact: true }).click();
     await page.waitForTimeout(250);
     const action = requests.at(-1); assert.equal(action.method, "POST"); assert.equal(action.extras.reserves[0].quantity, 3); assert.equal(action.extras.gifts[0].quantity, 3);
+    assert.equal(action.extras.separateSheets, false);
     assert.equal(action.extras.gifts[0].front.frame.scale, 1.5); assert.equal(action.extras.gifts[0].back.frame.scale, 1);
+    await separateSheets.check();
+    await page.getByText("9 impressões extras neste PDF", { exact: true }).waitFor();
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await separateSheets.scrollIntoViewIfNeeded();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+      await page.screenshot({ path: `/tmp/print-extras-separate-${view}-${width}.png`, fullPage: true });
+    }
+    await page.getByRole("button", { name: view === "order" ? "Baixar PDF de produção" : "Baixar PDF", exact: true }).click();
+    await page.waitForTimeout(250);
+    assert.equal(requests.at(-1).extras.separateSheets, true);
+    assert.deepEqual(requests.at(-1).extras.reserves, action.extras.reserves);
+    assert.deepEqual(requests.at(-1).extras.gifts, action.extras.gifts);
     if (view === "quote") {
       await page.getByRole("button", { name: "Visualizar folhas", exact: true }).click(); await page.getByTitle("Pré-visualização do PDF de produção").waitFor();
+      assert.equal(requests.at(-1).extras.separateSheets, true);
       await page.getByRole("dialog", { name: "Pré-visualização A4" }).getByRole("button", { name: "Baixar PDF", exact: true }).click(); await page.waitForTimeout(250);
       assert.equal(requests.at(-1).method, "POST"); assert.equal(requests.at(-1).extras.gifts[0].front.frame.scale, 1.5);
+      assert.equal(requests.at(-1).extras.separateSheets, true);
       await page.getByRole("button", { name: "Fechar pré-visualização" }).click();
+    } else {
+      const popupEvent = page.waitForEvent("popup");
+      const previewResponse = page.waitForResponse(response => response.url().includes("/files?") && response.request().method() === "POST");
+      await page.getByRole("button", { name: "Visualizar folhas A4", exact: true }).click();
+      const popup = await popupEvent; await previewResponse;
+      assert.equal(requests.at(-1).extras.separateSheets, true); await popup.close();
     }
+    await separateSheets.uncheck(); assert.equal(await separateSheets.isChecked(), false);
   }
   assert.deepEqual(errors, []);
-  console.log("Orders and quotes: reserves, gifts, independent faces, real crop and mockup canvas, identical preview/download extras, and no horizontal overflow verified at 1440/390/320px with simulated APIs.");
+  console.log("Orders and quotes: shared sheets by default, optional separate sheets retained in preview/download, unchanged extras and framing, and no horizontal overflow at 1440/390/320px with simulated APIs.");
 } finally { await browser?.close(); await new Promise(done => server.close(done)); }

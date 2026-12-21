@@ -55,7 +55,7 @@ async function handlePdf(request: Request, context: { params: Promise<{ quoteId:
       products: extras.gifts.length ? await studioProducts(session.userId, session.tenantId) : [], profile: effectiveProfile,
     }) : [];
     const allArtworks = [...printArtworks, ...supplemental];
-    const { bytes, plan } = await generatePrintPdf(allArtworks, effectiveProfile);
+    const { bytes, plan } = await generatePrintPdf(allArtworks, effectiveProfile, { separateSheets: extras.separateSheets ?? false });
     const preview = searchParams.get("preview") === "1";
     if (!preview) {
       const storagePath = await uploadArtworkObject({

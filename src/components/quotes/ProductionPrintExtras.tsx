@@ -49,11 +49,15 @@ export function ProductionPrintExtras({ contextUrl, value, onChange, disabled = 
   const editingProduct = context?.products.find(row => row.id === editingGift?.productId);
   return <details className="min-w-0 border-y border-zinc-700 py-3" onToggle={event => { if (event.currentTarget.open && !attempted.current) { attempted.current = true; void load(); } }}>
     <summary className="focus-ring flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 text-sm font-semibold text-zinc-100"><Images size={17} className="text-cyan-300"/><span className="min-w-0 flex-1">Reservas e brindes na impressão</span><span className="rounded bg-cyan-400/10 px-2 py-1 text-xs text-cyan-200">{count ? `${count} extras` : "Opcional"}</span><Plus size={15}/></summary>
-    <p className="mb-4 mt-2 text-xs leading-5 text-zinc-400">Somente neste PDF, aproveitando o espaço nas mesmas folhas. Os itens, as quantidades e os valores da compra permanecem iguais.</p>
+    <p className="mb-4 mt-2 text-xs leading-5 text-zinc-400">Somente neste PDF, {value.separateSheets ? "com compra, reservas e brindes em folhas separadas" : "aproveitando o espaço nas mesmas folhas"}. Os itens, as quantidades e os valores da compra permanecem iguais.</p>
     {loading ? <p role="status" className="flex items-center gap-2 py-3 text-sm text-zinc-300"><Loader2 size={16} className="animate-spin"/>Carregando artes e produtos…</p> : null}
     {error ? <div role="alert" className="my-3 space-y-2 text-sm text-rose-200"><p>{error}</p><button type="button" className="focus-ring inline-flex min-h-10 items-center gap-2 rounded-md border border-zinc-600 px-3" onClick={() => void load()}><RefreshCw size={14}/>Tentar novamente</button></div> : null}
     {context ? <fieldset disabled={disabled || loading} className="min-w-0 space-y-5 disabled:opacity-60">
       <legend className="sr-only">Extras exclusivos do PDF de produção</legend>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-zinc-200" title="Desmarcado: aproveita o espaço nas mesmas folhas. Marcado: separa a compra, as reservas e os brindes em grupos de folhas distintos.">
+        <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-cyan-400" checked={value.separateSheets ?? false} onChange={event => onChange({ ...value, separateSheets: event.target.checked })}/>
+        <span className="min-w-0">Imprimir reservas e brindes em folhas separadas</span>
+      </label>
       <div className="min-w-0">
         <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-emerald-200"><ShieldPlus size={16}/>Cópias de segurança</h3>
         {!context.sources.length ? <p className="text-sm text-zinc-400">Nenhuma arte liberada para impressão.</p> : <div className="divide-y divide-zinc-800">{context.sources.map(source => {

@@ -172,9 +172,19 @@ function createHexPlan(copies: PrintArtwork[], profile: ArtworkProductionProfile
 
 export async function generatePrintPdf(
   artworks: PrintArtwork[],
-  profile: ArtworkProductionProfile
+  profile: ArtworkProductionProfile,
+  options: { separateSheets?: boolean } = {}
 ): Promise<{ bytes: Uint8Array; plan: ImpositionPlan }> {
-  const plan = createImpositionPlan(artworks, profile);
+  const groups = options.separateSheets
+    ? [undefined, "reserve", "gift"].map(kind => artworks.filter(art => art.kind === kind))
+    : [artworks];
+  const plan: ImpositionPlan = { pageCount: 0, copyCount: 0, placements: [] };
+  for (const group of groups) {
+    const groupPlan = createImpositionPlan(group, profile);
+    plan.placements.push(...groupPlan.placements.map(row => ({ ...row, pageIndex: row.pageIndex + plan.pageCount })));
+    plan.pageCount += groupPlan.pageCount;
+    plan.copyCount += groupPlan.copyCount;
+  }
   if (!plan.pageCount) throw new Error("Nenhuma arte aprovada para montar.");
   const pdf = await PDFDocument.create();
   const pages = Array.from({ length: plan.pageCount }, () =>

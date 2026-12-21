@@ -22,6 +22,11 @@ async function fixture() {
   return { originals: [original], sources: [source], products: [product], profile: { ...DEFAULT_ARTWORK_PROFILE, dpi: 72 }, extras: emptyPrintExtras() };
 }
 describe("print-only reserves and gifts", () => {
+  it("keeps shared sheets as the default and accepts only a boolean separation preference", () => {
+    expect(emptyPrintExtras().separateSheets).toBe(false);
+    expect(printExtrasSchema.safeParse({ reserves: [], gifts: [] }).success).toBe(true);
+    expect(printExtrasSchema.safeParse({ ...emptyPrintExtras(), separateSheets: "false" }).success).toBe(false);
+  });
   it.each([-1, .5, 501, NaN, Infinity])("rejects invalid reserve quantity %s", quantity => {
     expect(printExtrasSchema.safeParse({ reserves: [{ ...ref, quantity }], gifts: [] }).success).toBe(false);
   });
@@ -94,5 +99,28 @@ describe("print-only reserves and gifts", () => {
     expect(overflow.plan.placements.map(row => row.pageIndex)).toEqual([0, 0, 0, 0, 1]);
     expect((await PDFDocument.load(overflow.bytes)).getPageCount()).toBe(2);
     expect(original.quantity).toBe(3);
+  });
+  it("optionally separates purchases, reserves and gifts while preserving all quantities and purchased placements", async () => {
+    const f = await fixture(), before = structuredClone(f.originals);
+    const extras = await buildPrintExtras({ ...f, extras: { reserves: [{ ...ref, quantity: 2 }], gifts: [gift], separateSheets: true } });
+    const all = [...f.originals, ...extras];
+    const shared = await generatePrintPdf(all, f.profile, { separateSheets: false });
+    const separate = await generatePrintPdf(all, f.profile, { separateSheets: true });
+    if (process.env.PRINT_EXTRAS_SEPARATE_PDF_PREVIEW) await writeFile(process.env.PRINT_EXTRAS_SEPARATE_PDF_PREVIEW, separate.bytes);
+    expect(shared.plan.pageCount).toBe(1);
+    expect(separate.plan.pageCount).toBe(3);
+    expect(separate.plan.copyCount).toBe(shared.plan.copyCount);
+    expect((await PDFDocument.load(separate.bytes)).getPageCount()).toBe(3);
+    expect(separate.plan.placements.filter(row => row.artworkId === ref.sourceId)).toEqual(createImpositionPlan(f.originals, f.profile).placements);
+    expect(separate.plan.placements.filter(row => row.artworkId === "reserve:line:front").map(row => row.pageIndex)).toEqual([1, 1]);
+    expect(separate.plan.placements.filter(row => row.artworkId === "gift:0:front").map(row => row.pageIndex)).toEqual([2, 2]);
+    expect(f.originals).toEqual(before);
+  });
+  it.each([undefined, "reserve", "gift"] as const)("does not insert blank separator pages when only %s artwork is present", async kind => {
+    const f = await fixture();
+    const result = await generatePrintPdf([{ ...f.originals[0], kind, quantity: 1 }], f.profile, { separateSheets: true });
+    expect(result.plan.pageCount).toBe(1);
+    expect(result.plan.placements[0].pageIndex).toBe(0);
+    expect((await PDFDocument.load(result.bytes)).getPageCount()).toBe(1);
   });
 });

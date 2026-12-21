@@ -8,6 +8,7 @@ const sourceReference = z.object({
   revision: z.string().min(1).max(64),
 });
 export const printExtrasSchema = z.object({
+  separateSheets: z.boolean().optional(),
   reserves: z.array(sourceReference.extend({ quantity: z.number().int().min(1).max(MAX_EXTRA_PRINTS) }).strict()).max(100).default([]),
   gifts: z.array(z.object({
     productId: z.string().uuid(),
@@ -32,7 +33,7 @@ export type PrintExtraSource = {
   preparedUrl: string;
 };
 export type PrintExtrasContext = { sources: PrintExtraSource[]; products: StudioProduct[] };
-export const emptyPrintExtras = (): PrintExtras => ({ reserves: [], gifts: [] });
+export const emptyPrintExtras = (): PrintExtras => ({ reserves: [], gifts: [], separateSheets: false });
 export function extraPrintCount(extras: PrintExtras) {
   return extras.reserves.reduce((sum, row) => sum + row.quantity, 0)
     + extras.gifts.reduce((sum, row) => sum + row.quantity * (row.back ? 2 : 1), 0);

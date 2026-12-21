@@ -23,6 +23,20 @@ async function open() {
 }
 beforeEach(() => { fetchMock.mockReset().mockResolvedValue({ ok: true, json: async () => context }); vi.stubGlobal("fetch", fetchMock); });
 describe("print extras editor", () => {
+  it("defaults to shared sheets and toggles separation without losing selected extras", async () => {
+    render(<Harness/>); await open();
+    const checkbox = screen.getByRole("checkbox", { name: "Imprimir reservas e brindes em folhas separadas" });
+    expect(checkbox).not.toBeChecked();
+    fireEvent.change(screen.getByRole("spinbutton", { name: /Cópias extras/ }), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar brinde" }));
+    const selected = JSON.parse(screen.getByTestId("extras").textContent!);
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    expect(JSON.parse(screen.getByTestId("extras").textContent!)).toEqual({ ...selected, separateSheets: true });
+    expect(screen.getByText("4 impressões extras neste PDF")).toBeTruthy();
+    fireEvent.click(checkbox);
+    expect(JSON.parse(screen.getByTestId("extras").textContent!)).toEqual(selected);
+  });
   it("loads only when opened and keeps purchased counts separate from reserves", async () => {
     render(<Harness/>); expect(fetchMock).not.toHaveBeenCalled(); await open();
     fireEvent.change(screen.getByRole("spinbutton", { name: /Cópias extras/ }), { target: { value: "3" } });

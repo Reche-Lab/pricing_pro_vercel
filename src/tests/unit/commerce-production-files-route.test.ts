@@ -74,8 +74,22 @@ describe("production PDF print options route", () => {
     const printed = vi.mocked(generatePrintPdf).mock.calls[0][0];
     expect(printed.map(row => [row.id, row.quantity])).toEqual([["line:front", 2], ["reserve:line:front", 3]]);
     expect(printed[1].preparedDataUrl).toBe(printed[0].preparedDataUrl);
+    expect(vi.mocked(generatePrintPdf).mock.calls[0][2]).toEqual({ separateSheets: false });
     expect(withTenantContext).toHaveBeenCalledWith("actor", tenantId, expect.any(Function));
     expect(query.mock.calls.filter(([sql]) => /^\s*(insert|update|delete)\b/i.test(sql)).map(([sql]) => sql)).toEqual([expect.stringContaining("insert into audit_logs")]);
+  });
+  it.each([true, false])("uses separateSheets=%s for both order preview and download and includes it in the audit", async separateSheets => {
+    const source = commercePrintExtraSources(order as never, [{ id: "art", storage_path: "source.png" }], [{ line_id: "line", side: "front", prepared_path: "prepared.png" }])[0];
+    const extras = { reserves: [{ sourceId: source.id, revision: source.revision, quantity: 3 }], gifts: [], separateSheets };
+    const before = structuredClone(order);
+    for (const download of [false, true]) {
+      const response = await POST(new Request(`https://panel.test/files?pdf=1&download=${download ? 1 : 0}`, { method: "POST", headers: { origin: "https://panel.test" }, body: JSON.stringify(extras) }), { params: Promise.resolve({ orderId }) });
+      expect(response.status).toBe(200);
+    }
+    expect(vi.mocked(generatePrintPdf).mock.calls.map(call => call[2])).toEqual([{ separateSheets }, { separateSheets }]);
+    const audit = query.mock.calls.find(([sql]) => sql.includes("insert into audit_logs"));
+    expect(JSON.parse(audit![1][3]).extras.separateSheets).toBe(separateSheets);
+    expect(order).toEqual(before);
   });
   it("rejects a stale art selection and does not generate, audit or change purchased data", async () => {
     const response = await POST(new Request("https://panel.test/files?pdf=1&download=1", { method: "POST", headers: { origin: "https://panel.test" }, body: JSON.stringify({ reserves: [{ sourceId: "line:front", revision: "old", quantity: 3 }], gifts: [] }) }), { params: Promise.resolve({ orderId }) });
