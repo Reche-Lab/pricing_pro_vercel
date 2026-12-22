@@ -147,7 +147,7 @@ export async function getCommerceStore(
     `select s.tenant_id,s.enabled,s.status,s.platform_id,s.revision,s.updated_at,s.art_library_enabled,s.analytics_settings,
       t.slug,coalesce(pc.payment_environment,'production') as payment_environment,
       commerce_nfc_entitled(s.tenant_id) as nfc_entitled,
-      (case when $3::boolean then s.settings-'nfcTestEmails' else s.settings end) || jsonb_build_object('production',t.production_settings,'nfcPolicy',coalesce(nfc.policy,'{}'),'seller',${PUBLIC_TENANT_SELLER_JSON}) as settings
+      ((case when $3::boolean then s.settings-'nfcTestEmails' else s.settings end)-'saleAlertEmail') || jsonb_build_object('production',t.production_settings,'nfcPolicy',coalesce(nfc.policy,'{}'),'seller',${PUBLIC_TENANT_SELLER_JSON}) as settings
       from commerce_stores s join tenants t on t.id=s.tenant_id left join commerce_payment_connections pc on pc.tenant_id=s.tenant_id
       left join tenant_nfc_contracts nfc on nfc.tenant_id=s.tenant_id
       where t.slug=$1 and t.status='active' and s.enabled and (s.status='published' or ($2 and s.status='paused'))`,

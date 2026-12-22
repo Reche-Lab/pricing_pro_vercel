@@ -8,6 +8,7 @@ export type TransactionalEmail = {
   brand: EmailBrand; title: string; preheader: string; eyebrow?: string; greeting?: string;
   paragraphs?: string[]; code?: { label: string; value: string; note: string };
   facts?: EmailFact[]; sections?: Array<{ title: string; lines: string[] }>;
+  highlight?: { label: string; value: string; caption?: string };
   summary?: EmailOrderSummary; tracking?: Array<{ code: string | null; url: string | null }>;
   action?: { label: string; url: string }; secondaryLinks?: Array<{ label: string; url: string }>;
   notice?: string; legalText?: string; footerNote?: string;
@@ -57,6 +58,7 @@ export function renderTransactionalEmail(input: TransactionalEmail) {
   ${input.greeting ? `<p style="margin:0 0 14px;font-size:15px;line-height:1.7">${escape(input.greeting)}</p>` : ""}
   ${(input.paragraphs ?? []).map(text => `<p style="margin:0 0 14px;font-size:15px;line-height:1.7;color:#4c626e;overflow-wrap:anywhere">${escape(text)}</p>`).join("")}
   ${input.code ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0;background:#f0f6f4;border:1px solid #d4e4de;border-radius:6px"><tr><td align="center" style="padding:20px 12px"><p style="font-size:12px;color:#526c61;margin:0 0 10px">${escape(input.code.label)}</p><p class="mail-code" style="font-family:Consolas,Monaco,monospace;font-size:36px;line-height:1.4;font-weight:700;color:#183c30;margin:0;letter-spacing:0;word-break:break-all">${escape(input.code.value)}</p><p style="font-size:12px;color:#526c61;margin:10px 0 0">${escape(input.code.note)}</p></td></tr></table>` : ""}
+  ${input.highlight ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${palette.accent}" style="margin:24px 0;background:${palette.accent};border-radius:6px;table-layout:fixed"><tr><td style="padding:22px 20px;color:${palette.onAccent};overflow-wrap:anywhere"><p style="margin:0 0 10px;font-size:12px;color:${palette.onAccent}">${escape(input.highlight.label)}</p><p style="margin:0;font-size:28px;line-height:1.3;font-weight:700;color:${palette.onAccent};overflow-wrap:anywhere">${escape(input.highlight.value)}</p>${input.highlight.caption ? `<p style="margin:12px 0 0;font-size:13px;line-height:1.6;color:${palette.onAccent}">${escape(input.highlight.caption)}</p>` : ""}</td></tr></table>` : ""}
   ${facts.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0;background:#f5f8f9;border:1px solid #e1e9ed;border-radius:6px"><tbody>${facts.map(fact => `<tr><td width="40%" style="padding:10px 14px;font-size:12px;color:#637680;vertical-align:top">${escape(fact.label)}</td><td style="padding:10px 14px;font-size:13px;color:#20343d;vertical-align:top;overflow-wrap:anywhere">${escape(fact.value)}</td></tr>`).join("")}</tbody></table>` : ""}
   ${action}
   ${input.summary ? summaryHtml(input.summary) : ""}
@@ -69,6 +71,7 @@ export function renderTransactionalEmail(input: TransactionalEmail) {
   <!--[if mso]></td></tr></table><![endif]-->
   </td></tr></table></body></html>`;
   const text = [brand.name, input.title, input.eyebrow, "", input.greeting, ...(input.paragraphs ?? []),
+    ...(input.highlight ? ["", `${input.highlight.label}: ${input.highlight.value}`, input.highlight.caption] : []),
     ...(input.code ? ["", `${input.code.label}: ${input.code.value}`, input.code.note] : []),
     ...facts.map(fact => `${fact.label}: ${fact.value}`),
     actionUrl && input.action ? `${input.action.label}: ${actionUrl}` : "",

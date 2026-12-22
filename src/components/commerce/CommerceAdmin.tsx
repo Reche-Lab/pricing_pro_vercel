@@ -91,6 +91,7 @@ export function CommerceAdmin({
     bannerUrl: "",
     accent: "#047857",
     contactEmail: "",
+    saleAlertEmail: "",
     contactPhone: "",
     pickupEnabled: false,
     pickupAddress: "",
@@ -380,6 +381,10 @@ export function CommerceAdmin({
                   />
                 </label>
               ))}
+              <label className="grid gap-1 text-sm">
+                <CommerceCaption label="E-mail de alerta de vendas" help="Recebe um resumo a cada pagamento confirmado, inclusive manual. Uso interno: não aparece na loja. Deixe em branco para desativar os alertas." />
+                <input className={field} type="email" maxLength={254} value={settings.saleAlertEmail ?? ""} onChange={event => updateSetting("saleAlertEmail", event.target.value)} placeholder="vendas@suaempresa.com.br" />
+              </label>
               </div>
               <div className="grid min-w-0 content-start gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
               <CommerceImageUpload

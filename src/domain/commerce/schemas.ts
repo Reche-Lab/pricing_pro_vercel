@@ -72,6 +72,7 @@ export const storeSettingsSchema = z
       .optional(),
     accent: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     contactEmail: z.string().email(),
+    saleAlertEmail: z.string().trim().toLowerCase().max(254).pipe(z.union([z.string().email("Informe um e-mail válido para os alertas de venda."), z.literal("")])).optional(),
     contactPhone: z.string().trim().max(30),
     pickupEnabled: z.boolean(),
     pickupAddress: z.string().trim().max(300),
