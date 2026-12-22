@@ -81,6 +81,7 @@ import { StoreCartItems } from "./StoreCartItems";
 import { StorePricingQuote } from "./StorePricingQuote";
 import { StoreAnalyticsConsent, StoreAnalyticsProvider, useStoreAnalytics } from "./StoreAnalytics";
 import { StoreAnalyticsScreen } from "./StoreAnalyticsScreen";
+import { StorePurchaseObserver } from "./StorePurchaseObserver";
 import { analyticsCartChanges, analyticsCommercePayload, type AnalyticsSettings } from "@/domain/commerce/analytics";
 import { quoteArtworkBenefits } from "@/domain/commerce/quote-artwork-benefit";
 import { StoreCartControls } from "./StoreCartControls";
@@ -254,6 +255,7 @@ function StorefrontContent({
       }
     >
       <StoreAnalyticsScreen path={path} quoting={quoting} cart={cart} products={products}/>
+      <StorePurchaseObserver api={api} buyerId={cart?.customer?.id} disabled={Boolean(preview || paused || cart?.payments.payment_environment === "test")}/>
       {preview ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           <p>

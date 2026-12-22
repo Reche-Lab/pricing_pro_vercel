@@ -22,6 +22,12 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); Reflect.deleteProperty(HTMLDialogElement.prototype, "close"); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 describe("staff purchase and production UX", () => {
+  it("shows the saved Melhor Envio situation next to order tags, including failures without claiming a new carrier status", () => {
+    const shipping = { status: "posted", serviceName: "Correios SEDEX", updatedAt: "2026-12-22T14:00:00Z", checkedAt: "2026-12-22T15:00:00Z", syncError: true };
+    render(<CommerceOrdersWorkspace data={{ ...workspace, orders: [{ ...order, shipping }] }} filter="all"/>);
+    expect(screen.getByText("Melhor Envio · Pedido postado · consulta pendente")).toBeInTheDocument();
+    expect(screen.getByRole("tooltip", { hidden: true })).toHaveTextContent("Exibindo a última situação salva");
+  });
   it("provides print controls to read-only users without payment or workflow buttons", () => {
     render(<CommerceOrderProduction order={order} canManage={false} />);
     expect(screen.getByRole("link", { name: "Baixar PDF de produção" })).toHaveAttribute("href", expect.stringContaining("cutLines=1"));

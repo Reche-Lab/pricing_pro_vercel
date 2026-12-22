@@ -16,7 +16,8 @@ report.daily = Array.from({ length: 30 }, (_, index) => ({ day: new Date(Date.UT
 report.engagement = { available: true, since: "2026-11-01", summary: { pageViews: 210, productViews: 118, studioOpens: 35, studioInteractions: 52, studioUsed: 14, priceSimulations: 67, shippingRequests: 32, shippingSuccess: 28, shippingEmpty: 1, shippingFailed: 3 }, daily: report.daily.map((day, index) => ({ day: day.day, productViews: index > 20 ? index : 0, studioOpens: index > 24 ? index - 23 : 0, priceSimulations: index > 20 ? index - 15 : 0, shippingRequests: index > 22 ? index - 22 : 0 })), products: [{ id: "00000000-0000-4000-8000-000000000001", name: "Botton personalizado 3,5 cm para eventos e empresas", views: 118, simulations: 67, shippingRequests: 22 }], quantities: [{ quantity: 50, simulations: 25 }, { quantity: 100, simulations: 18 }], studio: [{ interaction: "background", count: 30 }, { interaction: "text", count: 22 }], shipping: [{ source: "product", requests: 22, success: 20, empty: 0, failed: 2 }, { source: "quote", requests: 10, success: 8, empty: 1, failed: 1 }] };
 const engagement = [];
 report.traffic = { available: true, since: "2026-11-01", summary: { pageViews: 210, consentedPageViews: 126, visits: 84, browsers: 62 }, daily: report.daily.map((d, i) => ({ day: d.day, pageViews: i > 20 ? 20 : 0, visits: i > 20 ? 8 : 0, browsers: i > 20 ? 6 : 0 })), devices: [{ device: "mobile", pageViews: 140, visits: 56 }, { device: "desktop", pageViews: 60, visits: 25 }, { device: "tablet", pageViews: 10, visits: 3 }, { device: "unknown", pageViews: 0, visits: 0 }] };
-let config = { ...analyticsFixtureSettings, enabled: true, internalEnabled: true, trafficEnabled: true, measurementId: "G-ABC1234567", privacyReviewed: true };
+let config = { ...analyticsFixtureSettings, enabled: true, adsEnabled: true, adsConversionId: "AW-123456789", adsConversionLabel: "Purchase123", internalEnabled: true, trafficEnabled: true, measurementId: "G-ABC1234567", privacyReviewed: true };
+let paid = false;
 const products = [{ id: "00000000-0000-4000-8000-000000000001", slug: "botton-3-5-cm", name: "Botton - 3,5 cm", description: "Personalizado", category: "Bottons", imageUrl: "/mockups/botton-25mm-v1/base-verso.png", personalized: false, minQuantity: 1, maxQuantity: 1000, maxArtworks: 10, unitCents: 500, offer: { originalUnitCents: 500, minimumUnitCents: 500, maxDiscountPercent: 0, discountQuantity: 1 }, geometry: null, margins: { bleedMm: 2, safeMarginMm: 2 } }];
 const settings = { name: "Ground Shop", description: "Produtos personalizados", logoUrl: "", bannerUrl: "", accent: "#047857", contactEmail: "loja@example.test", contactPhone: "", pickupEnabled: true, pickupAddress: "Rua da loja, 100", deliveryEnabled: false, deliveryCents: 0, deliveryDescription: "", terms: "Condições da loja" };
 const customer = { id: "buyer", name: "Cliente de teste", email: "cliente@example.test" };
@@ -49,6 +50,7 @@ const server = createServer(async (request, response) => {
       if (path.endsWith("/checkout-draft")) return json({ version: 0, draft: null });
       if (path.endsWith("/assistant")) return json({ enabled: false });
       if (path.endsWith("/orders")) return json({ orders: [order] });
+      if (path.endsWith("/purchases")) return json({ purchases: paid ? [order] : [] });
       if (path.endsWith("/artworks")) return json({ proofs: [], editable: false });
       throw new Error(`Unexpected fixture API ${request.method} ${path}`);
     }
@@ -68,6 +70,7 @@ try {
   const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, "No viewport overflow");
   for (const [width, height] of [[1440, 1000], [390, 844], [320, 740]]) {
     await page.setViewportSize({ width, height }); await page.goto(`${origin}/admin`); await page.getByText("Recebido em pedidos", { exact: true }).waitFor(); await fits();
+    await page.getByRole("heading", { name: "Conversões de compra" }).waitFor();
     await page.getByText("Evolução e tipos de dispositivo", { exact: true }).click();
     await page.getByLabel("Indicador de visitas").selectOption("pageViews"); await fits();
     await page.screenshot({ path: `${output}/dashboard-${width}.png`, fullPage: true });
@@ -79,7 +82,7 @@ try {
     await page.getByRole("button", { name: "Configurar métricas" }).click(); await page.getByLabel("ID de medição GA4").waitFor(); await fits();
     await page.getByLabel("Sem atividade por quantas horas?").fill(""); await page.getByLabel("Sem atividade por quantas horas?").fill("48"); await page.getByRole("button", { name: "Salvar métricas" }).click(); await page.getByRole("status").filter({ hasText: "Configuração de métricas salva" }).waitFor();
     await page.screenshot({ path: `${output}/settings-${width}.png`, fullPage: true });
-    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); lines = []; revision = 0;
+    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); lines = []; revision = 0; paid = false;
     const before = googleRequests;
     const viewsBefore = engagement.filter(event => event.name === "view_item").length;
     const internalView = page.waitForResponse(response => response.url().endsWith("/analytics") && response.request().postDataJSON()?.name === "view_item");
@@ -102,10 +105,14 @@ try {
     await page.getByText("Produto adicionado ao carrinho", { exact: true }).waitFor();
     assert.equal((await events()).filter(event => event[1] === "add_to_cart").length, 1);
     await page.goto(`${origin}/loja/test/carrinho`); await page.waitForFunction(() => (window.dataLayer || []).some(value => value[1] === "view_cart"));
+    paid = true;
     await page.goto(`${origin}/loja/test/checkout`); await page.waitForFunction(() => (window.dataLayer || []).some(value => value[1] === "begin_checkout"));
-    await page.goto(`${origin}/loja/test/pedidos/${orderId}`); await page.waitForFunction(() => (window.dataLayer || []).some(value => value[1] === "purchase"));
+    await page.waitForFunction(() => (window.dataLayer || []).some(value => value[1] === "purchase"));
     const purchase = (await events()).find(event => event[1] === "purchase")[2]; assert.equal(purchase.value, 10); assert.equal(purchase.transaction_id, orderId);
+    const conversion = (await events()).find(event => event[1] === "conversion")[2]; assert.equal(conversion.transaction_id, orderId); assert.equal(conversion.send_to, "AW-123456789/Purchase123");
     assert.doesNotMatch(JSON.stringify(await events()), /never-send|cliente@example|artworkName|postalCode/);
+    await page.goto(`${origin}/loja/test/pedidos/${orderId}`); await page.getByRole("heading", { name: "Seu pedido", exact: true }).waitFor();
+    assert.equal((await events()).filter(event => ["purchase", "conversion"].includes(event[1])).length, 0, "Order detail must not repeat a store-wide conversion");
     const reloadMeasured = page.waitForResponse(response => response.url().endsWith("/analytics") && response.request().postDataJSON()?.name === "page_view");
     await page.reload(); await page.getByRole("heading", { name: "Seu pedido", exact: true }).waitFor(); await reloadMeasured;
     assert.equal((await events()).filter(event => event[1] === "purchase").length, 0, "Paid order not repeated on refresh");

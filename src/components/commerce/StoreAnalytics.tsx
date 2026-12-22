@@ -6,13 +6,14 @@ import { publicAnalyticsSettings, type AnalyticsEvent, type AnalyticsParameters,
 import styles from "./analytics.module.css";
 
 const noop = () => false;
-type PrivacyPreferences = { internal: boolean; traffic: boolean; google: boolean };
+type PrivacyPreferences = { internal: boolean; traffic: boolean; google: boolean; ads?: boolean };
 const empty = { scope: "", active: false, internalActive: false, internalAvailable: false, internalOptOut: false, googleAvailable: false, available: false, consent: null as AnalyticsConsent, open: false, privacySignal: false, track: noop as (name: AnalyticsEvent, params?: AnalyticsParameters) => boolean, measure: noop as (name: AnalyticsEvent, params?: AnalyticsParameters) => boolean, once: noop as (key: string, name: AnalyticsEvent, params?: AnalyticsParameters) => boolean,
   privacyHref: "/politica-de-privacidade", savePreferences: (() => {}) as (preferences: PrivacyPreferences) => void,
   trafficAvailable: false, trafficConsent: null as AnalyticsConsent, chooseTraffic: (() => {}) as (choice: "granted" | "denied") => void,
   setInternalOptOut: (() => {}) as (value: boolean) => void,
   showPreferences: () => {}, closePreferences: () => {}, choose: (() => {}) as (choice: "granted" | "denied") => void, setPage: (() => {}) as (path: string[]) => void, setTestMode: (() => {}) as (test: boolean) => void };
-const Context = createContext(empty);
+const emptyValue = { ...empty, adsAvailable: false, adsActive: false, adsConsent: null as AnalyticsConsent };
+const Context = createContext(emptyValue);
 export const useStoreAnalytics = () => useContext(Context);
 
 export function StoreAnalyticsProvider({ slug, settings, base, disabled, children }: { slug: string; settings?: AnalyticsSettings; base: string; disabled: boolean; children: React.ReactNode }) {
@@ -22,11 +23,12 @@ export function StoreAnalyticsProvider({ slug, settings, base, disabled, childre
   const [consent, setConsent] = useState<AnalyticsConsent>(null), [open, setOpen] = useState(false);
   const [internalOptOut, setInternalOptOut] = useState(false);
   const [trafficConsent, setTrafficConsent] = useState<AnalyticsConsent>(null);
+  const [adsConsent, setAdsConsent] = useState<AnalyticsConsent>(null);
   useEffect(() => {
-    if (disabled || !config.enabled && !config.internalEnabled) { setRuntime(null); setOpen(false); return; }
+    if (disabled || !config.enabled && !config.internalEnabled && !config.adsEnabled) { setRuntime(null); setOpen(false); return; }
     const next = createStoreAnalytics(slug, config, base);
-    next.start(); setRuntime(next); setConsent(next.getConsent()); setTrafficConsent(next.getTrafficConsent()); setInternalOptOut(next.getInternalOptOut());
-    setOpen(!next.privacySignal && (config.enabled && next.getConsent() === null || config.trafficEnabled && next.getTrafficConsent() === null));
+    next.start(); setRuntime(next); setConsent(next.getConsent()); setAdsConsent(next.getAdsConsent()); setTrafficConsent(next.getTrafficConsent()); setInternalOptOut(next.getInternalOptOut());
+    setOpen(!next.privacySignal && (config.enabled && next.getConsent() === null || config.adsEnabled && next.getAdsConsent() === null || config.trafficEnabled && next.getTrafficConsent() === null));
     return () => next.dispose();
   }, [slug, config, base, disabled]);
   const choose = useCallback((choice: "granted" | "denied") => { if (runtime) setConsent(runtime.choose(choice)); setOpen(false); }, [runtime]);
@@ -36,16 +38,18 @@ export function StoreAnalyticsProvider({ slug, settings, base, disabled, childre
     setInternalOptOut(runtime.setInternalOptOut(!preferences.internal || !allowed));
     if (config.trafficEnabled) setTrafficConsent(runtime.chooseTraffic(preferences.internal && preferences.traffic && allowed ? "granted" : "denied"));
     if (config.enabled) setConsent(runtime.choose(preferences.google && allowed ? "granted" : "denied"));
+    if (config.adsEnabled) setAdsConsent(runtime.chooseAds(preferences.ads && allowed ? "granted" : "denied"));
     setOpen(false);
-  }, [runtime, config.trafficEnabled, config.enabled]);
+  }, [runtime, config.trafficEnabled, config.enabled, config.adsEnabled]);
   const closePreferences = useCallback(() => {
     // Dismissing an unanswered notice is not consent, and must not prompt on every page.
-    if (runtime && (config.enabled && runtime.getConsent() === null || config.trafficEnabled && runtime.getTrafficConsent() === null)) {
+    if (runtime && (config.enabled && runtime.getConsent() === null || config.adsEnabled && runtime.getAdsConsent() === null || config.trafficEnabled && runtime.getTrafficConsent() === null)) {
       savePreferences({ internal: false, traffic: false, google: false });
     } else setOpen(false);
-  }, [runtime, config.enabled, config.trafficEnabled, savePreferences]);
+  }, [runtime, config.enabled, config.adsEnabled, config.trafficEnabled, savePreferences]);
   const value = useMemo(() => runtime && !disabled ? {
     scope: `${slug}:${config.measurementId}`, active: config.enabled && consent === "granted" && !runtime.privacySignal,
+    adsAvailable: config.adsEnabled, adsActive: config.adsEnabled && adsConsent === "granted" && !runtime.privacySignal, adsConsent,
     internalActive: config.internalEnabled && config.privacyReviewed && !internalOptOut && !runtime.privacySignal,
     internalAvailable: config.internalEnabled, googleAvailable: config.enabled, internalOptOut, available: true, consent, open, privacySignal: runtime.privacySignal,
     trafficAvailable: config.trafficEnabled, trafficConsent,
@@ -53,7 +57,7 @@ export function StoreAnalyticsProvider({ slug, settings, base, disabled, childre
     chooseTraffic: (choice: "granted" | "denied") => { setTrafficConsent(runtime.chooseTraffic(choice)); if (!config.enabled || consent !== null) setOpen(false); },
     track: runtime.track, measure: runtime.measure, once: runtime.once, choose, showPreferences: () => setOpen(true), closePreferences, setPage: runtime.setPage, setTestMode: runtime.setTestMode,
     setInternalOptOut: (value: boolean) => setInternalOptOut(runtime.setInternalOptOut(value)),
-  } : empty, [runtime, disabled, config.enabled, config.internalEnabled, config.trafficEnabled, config.privacyReviewed, config.measurementId, slug, consent, trafficConsent, internalOptOut, open, choose, base, savePreferences, closePreferences]);
+  } : emptyValue, [runtime, disabled, config.enabled, config.adsEnabled, config.internalEnabled, config.trafficEnabled, config.privacyReviewed, config.measurementId, slug, consent, adsConsent, trafficConsent, internalOptOut, open, choose, base, savePreferences, closePreferences]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
@@ -72,7 +76,8 @@ export function StoreAnalyticsConsent() {
     setFeedback(false);
     setDraft({ internal: analytics.internalAvailable && !analytics.internalOptOut && !analytics.privacySignal,
       traffic: analytics.trafficAvailable && analytics.trafficConsent === "granted" && !analytics.internalOptOut && !analytics.privacySignal,
-      google: analytics.googleAvailable && analytics.consent === "granted" && !analytics.privacySignal });
+      google: analytics.googleAvailable && analytics.consent === "granted" && !analytics.privacySignal,
+      ads: analytics.adsAvailable && analytics.adsConsent === "granted" && !analytics.privacySignal });
     setCustomizing(true); analytics.showPreferences();
   }
   function save(preferences: PrivacyPreferences) {
@@ -95,12 +100,13 @@ export function StoreAnalyticsConsent() {
           {analytics.internalAvailable ? <label className={styles.option}><span><strong>Estatísticas da loja</strong><small>Contadores agrupados por dia e produto, sem identificar visitantes.</small></span><input type="checkbox" role="switch" aria-label="Estatísticas da loja" disabled={analytics.privacySignal} checked={draft.internal} onChange={event => setDraft(value => ({ ...value, internal: event.target.checked, traffic: event.target.checked && value.traffic }))}/></label> : null}
           {analytics.trafficAvailable ? <label className={styles.option}><span><strong>Visitas e retornos</strong><small>{draft.internal ? "Um código aleatório neste navegador por até 90 dias, sem nome ou contato." : "Disponível ao permitir as estatísticas da loja."}</small></span><input type="checkbox" role="switch" aria-label="Visitas e retornos" disabled={analytics.privacySignal || !draft.internal} checked={draft.traffic} onChange={event => setDraft(value => ({ ...value, traffic: event.target.checked }))}/></label> : null}
           {analytics.googleAvailable ? <label className={styles.option}><span><strong>Análise de navegação</strong><small>O Google Analytics ajuda a entender o uso da loja. Sem dados de cadastro ou artes.</small></span><input type="checkbox" role="switch" aria-label="Análise de navegação" disabled={analytics.privacySignal} checked={draft.google} onChange={event => setDraft(value => ({ ...value, google: event.target.checked }))}/></label> : null}
+          {analytics.adsAvailable ? <label className={styles.option}><span><strong>Medição de anúncios</strong><small>Relaciona compras a anúncios do Google, com cookies e códigos de clique. Sem dados de cadastro ou artes e sem personalização de anúncios.</small></span><input type="checkbox" role="switch" aria-label="Medição de anúncios" disabled={analytics.privacySignal} checked={draft.ads ?? false} onChange={event => setDraft(value => ({ ...value, ads: event.target.checked }))}/></label> : null}
         </div>
         <div className={styles.customActions}><button type="button" className={styles.secondary} onClick={back}><ArrowLeft size={16}/>Voltar</button><button type="button" className={styles.accept} onClick={() => save(draft)}><Check size={16}/><span>Salvar preferências</span></button></div>
         <a className={styles.policy} href={analytics.privacyHref}>Política de privacidade</a>
       </> : <>
-        <div className={styles.copy}><h2><Cookie size={20}/>Cookies do seu jeito</h2><p>Usamos cookies para manter seu carrinho e acesso. Com sua permissão, também analisamos o uso da loja para melhorar sua experiência.</p><div className={styles.links}><button ref={personalize} type="button" onClick={customize}><SlidersHorizontal size={14}/>Personalizar</button><a href={analytics.privacyHref}>Política de privacidade</a></div></div>
-        <div className={styles.consentActions}><button type="button" className={styles.accept} disabled={analytics.privacySignal} onClick={() => save({ internal: true, traffic: true, google: true })}><span>Aceitar opcionais</span><ArrowRight size={16}/></button><button type="button" className={styles.secondary} onClick={() => save({ internal: false, traffic: false, google: false })}>Só os essenciais</button></div>
+        <div className={styles.copy}><h2><Cookie size={20}/>Cookies do seu jeito</h2><p>Usamos cookies para manter seu carrinho e acesso. Com sua permissão, também analisamos o uso da loja{analytics.adsAvailable ? " e medimos compras originadas de anúncios do Google" : " para melhorar sua experiência"}.</p><div className={styles.links}><button ref={personalize} type="button" onClick={customize}><SlidersHorizontal size={14}/>Personalizar</button><a href={analytics.privacyHref}>Política de privacidade</a></div></div>
+        <div className={styles.consentActions}><button type="button" className={styles.accept} disabled={analytics.privacySignal} onClick={() => save({ internal: true, traffic: true, google: true, ads: true })}><span>Aceitar opcionais</span><ArrowRight size={16}/></button><button type="button" className={styles.secondary} onClick={() => save({ internal: false, traffic: false, google: false, ads: false })}>Só os essenciais</button></div>
       </>}
     </section> : null}
   </>;

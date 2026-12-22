@@ -22,6 +22,7 @@ export function StorePayment({ api, orderId, onConfirmed, analyticsPayload }: { 
   const accept = useCallback((next: BuyerPaymentState) => {
     setState(next);
     if (!next.settings.pix) setMode("card");
+    if (next.paymentStatus === "paid") window.dispatchEvent(new Event("commerce:payment-confirmed"));
     if (next.paymentStatus !== "pending") void onConfirmedRef.current().catch(() => {});
   }, []);
   useEffect(() => {

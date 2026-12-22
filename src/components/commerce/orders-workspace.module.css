@@ -137,3 +137,12 @@
   .workspace *, .workspace *::before, .workspace *::after { transition:none!important;animation:none!important; }
   .orderCard:hover,.filter:hover,.summaryItem:hover .summaryArrow,.openOrder:hover > svg:last-child { transform:none; }
 }
+.shippingStatus {position:relative;display:inline-flex;align-items:center;gap:6px;padding:5px 8px;max-width:100%;border:1px solid #3f3f46;border-radius:6px;background:#18181b;color:#d4d4d8;font-size:12px;line-height:1.5;cursor:help;}
+.shippingStatus>svg {flex-shrink:0;}
+.shippingStatus>span {overflow-wrap:anywhere;}
+.shippingStatus[data-status="posted"] {background:#083344;color:#a5f3fc;border-color:#155e75;}
+.shippingStatus[data-status="delivered"] {background:#052e16;color:#bbf7d0;border-color:#166534;}
+.shippingStatus[data-status="exception"],.shippingStatus[data-status="review"] {background:#422006;color:#fde68a;border-color:#854d0e;}
+.shippingTooltip {display:none;position:absolute;z-index:20;left:0;bottom:calc(100% + 8px);width:300px;max-width:min(300px,70vw);padding:12px;background:#fafafa;color:#18181b;border:1px solid #d4d4d8;border-radius:6px;font-size:12px;line-height:1.6;box-shadow:0 4px 16px #0005;}
+.shippingStatus:hover .shippingTooltip,.shippingStatus:focus .shippingTooltip {display:block;}
+.shippingStatus:focus-visible {outline:2px solid #67e8f9;outline-offset:3px;}

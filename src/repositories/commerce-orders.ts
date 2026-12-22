@@ -13,10 +13,13 @@ const workspace = `with facts as (
     coalesce(c.email::text,nullif(btrim(o.snapshot->'customer'->>'email'),''),nullif(btrim(o.snapshot->'billing'->>'email'),'')) as customer_email,
     jsonb_array_length(o.snapshot->'lines') as item_count,
     art.required_artworks,art.prepared_artworks,art.approved_artworks,art.pending_published_at,art.unpublished_artworks,
-    date_trunc('milliseconds',greatest(o.updated_at,art.last_artwork_at)) as activity_at,
+    case when shipment.id is not null then jsonb_build_object('status',shipment.status,'serviceName',shipment.service_name,
+      'updatedAt',shipment.updated_at,'checkedAt',shipment.tracking_checked_at,'syncError',shipment.tracking_poll_error is not null) end as shipping,
+    date_trunc('milliseconds',greatest(o.updated_at,art.last_artwork_at,shipment.updated_at)) as activity_at,
     r.seen_through
   from commerce_orders o
   left join commerce_customers c on c.tenant_id=o.tenant_id and c.id=o.customer_id
+  left join commerce_order_shipments shipment on shipment.tenant_id=o.tenant_id and shipment.order_id=o.id
   left join commerce_order_reads r on r.tenant_id=o.tenant_id and r.order_id=o.id and r.user_id=$2
   cross join lateral (
     select count(*) filter(where (p->>'personalized')::boolean)::integer as required_artworks,

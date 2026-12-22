@@ -8,6 +8,8 @@ const config = analyticsSettingsSchema.parse({ enabled: true, privacyReviewed: t
 const win = window as unknown as { gtag?: (...args: unknown[]) => void; dataLayer?: IArguments[]; [key: string]: unknown };
 const commands = () => (win.dataLayer ?? []).map(command => Array.from(command));
 const events = () => commands().filter(command => command[0] === "event");
+const adsConfig = { ...config, adsEnabled: true, adsConversionId: "AW-123456789", adsConversionLabel: "Purchase_abC-123" };
+const purchase = { currency: "BRL" as const, transaction_id: "aaaaaaaa-0000-4000-8000-000000000001", value: 24, shipping: 8, items: [{ item_id: "product", item_name: "Botton", price: 12, quantity: 2 }] };
 afterEach(() => {
   cleanup(); localStorage.clear(); sessionStorage.clear();
   document.querySelectorAll("script[data-commerce-ga4]").forEach(script => script.remove());
@@ -18,6 +20,40 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("consent-gated store measurement", () => {
+  it("requires independent advertising consent and deduplicates each destination across sessions", () => {
+    const tracker = createStoreAnalytics("shop", adsConfig, "");
+    tracker.choose("granted"); tracker.once("purchase:paid", "purchase", purchase);
+    expect(events().filter(event => event[1] === "purchase")).toHaveLength(1);
+    expect(events().filter(event => event[1] === "conversion")).toHaveLength(0);
+    tracker.chooseAds("granted"); tracker.once("purchase:paid", "purchase", purchase);
+    expect(events().filter(event => event[1] === "purchase")).toHaveLength(1);
+    expect(events().filter(event => event[1] === "conversion")).toEqual([["event", "conversion", expect.objectContaining({ send_to: "AW-123456789/Purchase_abC-123", transaction_id: purchase.transaction_id, value: 24, currency: "BRL" })]]);
+    tracker.dispose(); sessionStorage.clear();
+    const restored = createStoreAnalytics("shop", adsConfig, ""); restored.start();
+    expect(restored.once("purchase:paid", "purchase", purchase)).toBe(false);
+    expect(events().filter(event => event[1] === "conversion")).toHaveLength(1);
+  });
+  it("supports Ads without GA4, preserves only validated click identifiers after advertising consent, and respects revocation/test mode", () => {
+    history.replaceState({}, "", "/?gclid=ValidGoogleClickId_12345678&email=private@example.test");
+    const tracker = createStoreAnalytics("shop", { ...adsConfig, enabled: false, measurementId: "" }, "");
+    tracker.choose("granted"); expect(document.querySelector("script[data-commerce-ga4]")).toBeNull();
+    tracker.chooseAds("granted");
+    expect(tracker.once("purchase:1", "purchase", purchase)).toBe(true);
+    expect(events()).toHaveLength(1);
+    expect(events()[0][2]).toMatchObject({ page_location: expect.stringContaining("gclid=ValidGoogleClickId_12345678") });
+    expect(JSON.stringify(commands())).not.toContain("private@example.test");
+    tracker.chooseAds("denied");
+    expect(tracker.once("purchase:2", "purchase", { ...purchase, transaction_id: "bbbbbbbb-0000-4000-8000-000000000002" })).toBe(false);
+    tracker.chooseAds("granted"); tracker.setTestMode(true);
+    expect(tracker.once("purchase:2", "purchase", { ...purchase, transaction_id: "bbbbbbbb-0000-4000-8000-000000000002" })).toBe(false);
+  });
+  it("does not interpret existing Analytics-only permission as advertising permission", () => {
+    const previous = createStoreAnalytics("shop", config, ""); previous.choose("granted"); previous.dispose();
+    const tracker = createStoreAnalytics("shop", adsConfig, ""); tracker.start();
+    expect(tracker.getConsent()).toBe("granted"); expect(tracker.getAdsConsent()).toBeNull();
+    tracker.once("purchase:1", "purchase", purchase);
+    expect(events().filter(event => event[1] === "conversion")).toHaveLength(0);
+  });
   it("keeps internal counters independent of Google consent, with their own opposition and test-mode safeguards", () => {
     const fetch = vi.fn().mockResolvedValue({ status: 204 }); vi.stubGlobal("fetch", fetch);
     const tracker = createStoreAnalytics("shop", { ...config, internalEnabled: true }, "");

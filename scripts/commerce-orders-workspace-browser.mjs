@@ -12,7 +12,8 @@ await mkdir(output, { recursive: true });
 const id = "11111111-1111-4111-8111-111111111111";
 const order = { id, customer_name: "Equipe de eventos · Empresa de demonstração", payment_status: "paid", payment_environment: "production", fulfillment_status: "received", required_artworks: 2, prepared_artworks: 2, approved_artworks: 1,
   total_cents: 25700, provider: "manual", item_count: 2, unread: true, created_at: "2026-12-01T14:00:00Z", activity_at: "2026-12-06T12:00:00Z",
-  customer_phone: "(11) 99999-0000", customer_email: "compras.eventos.corporativos@example.test", approval_waiting_since: "2026-12-06T12:00:00Z", approval_waiting_days: 4, approval_overdue: true };
+  customer_phone: "(11) 99999-0000", customer_email: "compras.eventos.corporativos@example.test", approval_waiting_since: "2026-12-06T12:00:00Z", approval_waiting_days: 4, approval_overdue: true,
+  shipping: { status: "posted", serviceName: "Correios SEDEX", updatedAt: "2026-12-22T14:00:00Z", checkedAt: "2026-12-22T15:00:00Z", syncError: false } };
 const data = { orders: [order, { ...order, id: "22222222-2222-4222-8222-222222222222", approved_artworks: 2, approval_overdue: false, customer_name: "Empresa cliente · Pedido liberado" }], total: 25, page: 1, pageSize: 20,
   summary: { total: 25, unread: 4, payment: 2, preparation: 3, approval: 5, ready: 5, production: 2, shipped: 3, completed: 5, test: 1, cancelled: 2, approvalOverdue: 2 } };
 const bundle = await build({ stdin: { resolveDir: root, loader: "tsx", contents: `
@@ -79,11 +80,17 @@ try {
     }
     const cards = page.getByRole("article");
     assert.equal(await cards.count(), 2);
+    await cards.first().getByText("Melhor Envio · Pedido postado", { exact: true }).waitFor();
+    await cards.first().getByText("Melhor Envio · Pedido postado", { exact: true }).evaluate(element => element.parentElement.focus());
+    const tooltip = cards.first().getByRole("tooltip"); await tooltip.waitFor();
+    const tooltipBox = await tooltip.boundingBox();
+    assert(tooltipBox && tooltipBox.x >= 0 && tooltipBox.x + tooltipBox.width <= width + 1, `Shipping tooltip overflow at ${width}px`);
+    await page.locator("h1").click();
     const cardGeometry = await cards.evaluateAll(elements => elements.map(element => ({ rect: element.getBoundingClientRect().toJSON(), background: getComputedStyle(element).backgroundColor, radius: getComputedStyle(element).borderRadius })));
     assert(cardGeometry[1].rect.y >= cardGeometry[0].rect.bottom + 12, "Order cards need visible separation");
     for (const card of cardGeometry) {
       assert.equal(card.radius, "8px"); assert.notEqual(card.background, "rgba(0, 0, 0, 0)");
-      const maximumHeight = width >= 1000 ? 140 : width >= 680 ? 220 : width >= 390 ? 280 : 330;
+      const maximumHeight = width >= 1000 ? 140 : width >= 680 ? 220 : width >= 390 ? 310 : 360;
       assert(card.rect.height <= maximumHeight, `Order card is not compact at ${width}px: ${card.rect.height}px`);
     }
     await cards.first().hover();

@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CommerceAnalytics } from "@/components/commerce/CommerceAnalytics";
 import { storeRequest } from "@/components/commerce/store-http";
 import { analyticsFixtureReport as report, analyticsFixtureSettings as settings } from "../fixtures/commerce-analytics";
@@ -9,6 +9,15 @@ vi.mock("@/components/commerce/store-http", () => ({ storeRequest: vi.fn(), stor
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
 
 describe("store analytics dashboard", () => {
+  it("uses eligible conversion counts instead of all retained financial receipts", async () => {
+    vi.mocked(storeRequest).mockResolvedValue({ settings, report: { ...report, summary: { ...report.summary, conversions: 5, conversionOrders: 20 } } });
+    render(<CommerceAnalytics/>);
+    const heading = await screen.findByRole("heading", { name: "Conversões de compra" });
+    expect(within(heading.closest("article")!).getByText("5")).toBeInTheDocument();
+    expect(screen.getByText("25%")).toBeInTheDocument();
+    expect(screen.getByText("5 de 20 pedidos criados · não é taxa por visita")).toBeInTheDocument();
+    expect(screen.getByText("9 pedidos pagos · inclui frete")).toBeInTheDocument();
+  });
   it("embeds commerce business and activity metrics in the general dashboard without duplicating configuration forms", async () => {
     const engagement = emptyEngagementReport(); engagement.summary = { ...engagement.summary, studioOpens: 25, productViews: 150, priceSimulations: 36, shippingRequests: 9 };
     vi.mocked(storeRequest).mockResolvedValue({ settings, report: { ...report, engagement } });

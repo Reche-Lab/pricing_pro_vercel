@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { analyticsSettingsSchema, analyticsCommercePayload, analyticsPage, analyticsCartChanges, safeAnalyticsParameters } from "@/domain/commerce/analytics";
 
 describe("commerce analytics contracts", () => {
+  it("validates advertising destinations and privacy without requiring Analytics", () => {
+    expect(analyticsSettingsSchema.safeParse({ adsEnabled: true }).success).toBe(false);
+    expect(analyticsSettingsSchema.safeParse({ adsEnabled: true, adsConversionId: "AW-12345678", adsConversionLabel: "Purchase123" }).success).toBe(false);
+    expect(analyticsSettingsSchema.parse({ adsEnabled: true, adsConversionId: "AW-12345678", adsConversionLabel: "Purchase123", privacyReviewed: true }).enabled).toBe(false);
+    expect(analyticsSettingsSchema.safeParse({ adsConversionLabel: "<script>" }).success).toBe(false);
+  });
   it("is opt-in and validates measurement/property identifiers without accepting arbitrary scripts", () => {
     expect(analyticsSettingsSchema.parse({}).enabled).toBe(false);
     expect(analyticsSettingsSchema.parse({}).internalEnabled).toBe(false);

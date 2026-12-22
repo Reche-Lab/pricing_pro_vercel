@@ -60,6 +60,7 @@ export type OrderWorkspaceItem = OrderProductionFacts & {
   approval_waiting_since?: string | null;
   approval_waiting_days?: number | null;
   approval_overdue?: boolean;
+  shipping?: { status: string; serviceName: string; updatedAt: string; checkedAt: string | null; syncError: boolean } | null;
 };
 export type OrderWorkspace = {
   orders: OrderWorkspaceItem[];

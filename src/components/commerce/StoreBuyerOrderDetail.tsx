@@ -26,7 +26,7 @@ export function StoreBuyerOrderDetail({ order, api, base, instructions, busy, on
   const steps = ["Recebido", "Produção", order.delivery === "pickup" ? "Retirada" : "Envio", "Concluído"], stage = ["received", "production", "shipped", "completed"].indexOf(order.fulfillment_status);
   const pending = !order.cancelled_at && order.payment_status === "pending", test = order.payment_environment === "test";
   useEffect(() => {
-    if (!test && order.payment_status === "paid") analytics.once(`purchase:${order.id}`, "purchase", { ...analyticsCommercePayload(order.items), transaction_id: order.id, value: (order.total_cents - order.shipping_cents) / 100, currency: "BRL", shipping: order.shipping_cents / 100, customer_state: "identified" });
+    if (!test && !order.cancelled_at && order.payment_status === "paid") analytics.once(`purchase:${order.id}`, "purchase", { ...analyticsCommercePayload(order.items), transaction_id: order.id, value: (order.total_cents - order.shipping_cents) / 100, currency: "BRL", shipping: order.shipping_cents / 100, customer_state: "identified" });
   }, [analytics, order, test]);
   return <div className={o.page}>
     <Link className={o.back} href={`${base}/pedidos`}><ArrowLeft size={15}/>Voltar aos meus pedidos</Link>

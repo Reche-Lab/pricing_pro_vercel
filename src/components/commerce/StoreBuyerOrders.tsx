@@ -34,6 +34,14 @@ export function StoreBuyerOrders({ api, base, buyerId, orderId, instructions, pr
   useEffect(() => { active.current = true; setQuery(""); setPayment("all"); setSort("newest"); void refresh(); return () => { active.current = false; }; }, [refresh]);
   const current = state.scope === scope ? state : null, orders = current?.orders;
   const busy = current?.busy ?? true, error = current?.error ?? "";
+  useEffect(() => {
+    const reload = () => { if (!document.hidden && !busy) void refresh(); };
+    const pending = orders?.some(order => !order.cancelled_at && (order.payment_status === "pending" || order.payment_status === "paid" && !["completed"].includes(order.fulfillment_status)));
+    const timer = pending ? setInterval(reload, 30000) : undefined;
+    window.addEventListener("focus", reload);
+    document.addEventListener("visibilitychange", reload);
+    return () => { clearInterval(timer); window.removeEventListener("focus", reload); document.removeEventListener("visibilitychange", reload); };
+  }, [orders, busy, refresh]);
   const normalized = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/#/g, "").trim();
   const terms = normalized(query).split(/\s+/).filter(Boolean);
   const filtered = (orders ?? []).filter(order => (payment === "all" || (payment === "cancelled" ? Boolean(order.cancelled_at) : !order.cancelled_at && order.payment_status === payment)) && terms.every(term => normalized(`${order.id} ${buyerOrderDate(order.created_at)} ${new Date(order.created_at).toLocaleDateString("pt-BR")} ${order.items.map(item => `${item.name} ${item.artworkName || ""}`).join(" ")}`).includes(term)))

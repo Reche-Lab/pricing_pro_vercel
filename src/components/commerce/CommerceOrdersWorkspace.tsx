@@ -9,6 +9,7 @@ import { CommerceOrderApprovalContact } from "./CommerceOrderApprovalContact";
 import { storeMoney } from "./store-http";
 import s from "./orders-workspace.module.css";
 import { COMMERCE_ORDER_SUMMARY_EVENT, orderSummaryKey } from "./order-workspace-events";
+import { shippingStatusLabel } from "@/domain/commerce/order-shipping";
 
 const filters: [OrderFilter, string][] = [["all", "Todos"], ["unread", "Não vistos"], ["payment", "Pagamento pendente"], ["preparation", "Preparar artes"], ["approval", "Aguardando aprovação"], ["ready", "Prontos para produção"], ["production", "Em produção"], ["shipped", "Enviados"], ["completed", "Concluídos"], ["test", "Testes"], ["cancelled", "Encerrados pelo cliente"]];
 
@@ -20,6 +21,13 @@ export function CommerceOrdersWorkspace({ data, filter, canDelete = false }: { d
   const summaryKey = orderSummaryKey(data.summary);
   const displayedSummary = useRef(summaryKey), lastSummaryEvent = useRef(summaryKey);
   useEffect(() => { displayedSummary.current = summaryKey; }, [summaryKey]);
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) startRefresh(() => router.refresh()); };
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
+  }, [router]);
   useEffect(() => {
     function summaryUpdated(event: Event) {
       const key = orderSummaryKey((event as CustomEvent<unknown>).detail);
@@ -67,6 +75,10 @@ export function CommerceOrdersWorkspace({ data, filter, canDelete = false }: { d
         </div>
         <div className={s.cardDetails}>
           <span className={s.status}><StatusIcon size={14}/>{state.label}</span>
+          {order.shipping ? <span className={s.shippingStatus} data-status={order.shipping.syncError ? "exception" : order.shipping.status} tabIndex={0}>
+            <Truck size={14}/><span>Melhor Envio · {shippingStatusLabel(order.shipping.status)}{order.shipping.syncError ? " · consulta pendente" : ""}</span>
+            <span role="tooltip" className={s.shippingTooltip}>{order.shipping.serviceName}. Última atualização: {new Date(order.shipping.updatedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}.{order.shipping.checkedAt ? ` Consulta automática: ${new Date(order.shipping.checkedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}.` : " Aguardando consulta automática."}{order.shipping.syncError ? " Consulta indisponível. Exibindo a última situação salva; uma nova tentativa será feita automaticamente." : " Situação informada pelo Melhor Envio, não o histórico detalhado da transportadora."}</span>
+          </span> : null}
           <span className={s.detail}><CalendarDays size={14}/><time dateTime={order.created_at}>{new Date(order.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}</time></span>
           <span className={s.detail}><Layers3 size={14}/>{order.item_count} {order.item_count === 1 ? "item" : "itens"}</span>
           {order.required_artworks > 0 ? <div className={s.artworkProgress}><span>{order.approved_artworks}/{order.required_artworks} artes aprovadas</span><div role="progressbar" aria-label={`Artes aprovadas do pedido #${reference}`} aria-valuemin={0} aria-valuemax={order.required_artworks} aria-valuenow={Math.min(order.approved_artworks, order.required_artworks)} className={s.progressTrack}><span style={{ width: `${progress}%` }}/></div></div> : null}

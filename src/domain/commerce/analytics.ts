@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const analyticsSettingsSchema = z.object({
   enabled: z.boolean().default(false),
+  adsEnabled: z.boolean().default(false),
+  adsConversionId: z.string().trim().toUpperCase().regex(/^(?:AW-\d{5,20})?$/, "Informe o ID de conversão no formato AW-123456789.").default(""),
+  adsConversionLabel: z.string().trim().regex(/^[A-Za-z0-9_-]{0,100}$/, "Confira o rótulo da ação de conversão do Google Ads.").default(""),
   internalEnabled: z.boolean().default(false),
   trafficEnabled: z.boolean().default(false),
   measurementId: z.string().trim().toUpperCase().regex(/^(?:G-[A-Z0-9]{4,20})?$/, "Informe o ID de medição no formato G-XXXXXXXXXX.").default(""),
@@ -10,6 +13,8 @@ export const analyticsSettingsSchema = z.object({
   privacyReviewed: z.boolean().default(false),
   abandonmentHours: z.number().int().min(1).max(168).default(24),
 }).strict().superRefine((value, ctx) => {
+  if (value.adsEnabled && (!value.adsConversionId || !value.adsConversionLabel)) ctx.addIssue({ code: "custom", path: ["adsConversionId"], message: "Informe o ID e o rótulo da conversão de compra do Google Ads." });
+  if (value.adsEnabled && !value.privacyReviewed) ctx.addIssue({ code: "custom", path: ["privacyReviewed"], message: "Revise a política de privacidade antes de ativar a medição de anúncios." });
   if (value.trafficEnabled && !value.internalEnabled) ctx.addIssue({ code: "custom", path: ["internalEnabled"], message: "Ative as estatísticas internas para medir visitas com consentimento." });
   if (value.internalEnabled && !value.privacyReviewed) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["privacyReviewed"], message: "Revise a política de privacidade e a finalidade das estatísticas internas antes de ativar." });
   if (value.enabled && !value.measurementId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["measurementId"], message: "Informe o ID de medição antes de ativar." });

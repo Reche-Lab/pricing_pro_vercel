@@ -27,6 +27,7 @@ describe("confirmed purchase measurement", () => {
     { ...buyerOrder, payment_status: "pending", provider: "manual" as const },
     { ...buyerOrder, payment_status: "refunded" },
     { ...buyerOrder, payment_environment: "test" as const },
+    { ...buyerOrder, cancelled_at: new Date().toISOString() },
   ])("does not report a pending/refunded/test order as a purchase", order => {
     render(fixture(order)); fireEvent.click(screen.getByRole("button", { name: "Aceitar opcionais" })); expect(purchases()).toHaveLength(0);
   });
