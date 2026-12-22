@@ -25,6 +25,7 @@ import {
   Search,
   BarChart3,
   BookOpen,
+  MessageSquareText,
 } from "lucide-react";
 import type { getCommerceAdmin } from "@/repositories/commerce";
 import type { StoreAdminInput, StoreSettings } from "@/domain/commerce/schemas";
@@ -54,6 +55,7 @@ const CommerceAssistantSettings = dynamic(() => import("./CommerceAssistantSetti
 const CommerceSearchSettings = dynamic(() => import("./CommerceSearchSettings").then(m => m.CommerceSearchSettings));
 const CommerceAnalytics = dynamic(() => import("./CommerceAnalytics").then(m => m.CommerceAnalytics));
 const CommerceBlogSettings = dynamic(() => import("./CommerceBlogSettings").then(m => m.CommerceBlogSettings));
+const CommerceFeedback = dynamic(() => import("./CommerceFeedback").then(m => m.CommerceFeedback));
 const field =
   "min-w-0 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100";
 const button =
@@ -68,7 +70,7 @@ export function CommerceAdmin({
   const [data, setData] = useState(initial);
   const emailReadyChanged = useCallback((ready: boolean) => setData(current => current.readiness ? { ...current, readiness: { ...current.readiness, emailReady: ready } } : current), []);
   const [tab, setTab] = useState("store");
-  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("tab"); if (requested && (["blog", "analytics", "orders", "search"].includes(requested) || requested === "olist" && initial.olistConfigured)) setTab(requested); }, [initial.olistConfigured]);
+  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("tab"); if (requested && (["blog", "analytics", "orders", "search", "feedback"].includes(requested) || requested === "olist" && initial.olistConfigured)) setTab(requested); }, [initial.olistConfigured]);
   const [busy, setBusy] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [paymentDiagnosisRevision, setPaymentDiagnosisRevision] = useState(0);
@@ -275,6 +277,7 @@ export function CommerceAdmin({
           ["google-reviews", "Avaliações Google"],
           ["search", "Busca e catálogo"],
           ["analytics", "Métricas e GA4"],
+          ["feedback", "Voz do cliente"],
           ["assistant", "Assistente IA"],
           ["library", "Campanhas e artes"],
           ["blog", "Blog"],
@@ -289,7 +292,7 @@ export function CommerceAdmin({
             onClick={() => setTab(id)}
             className={`${button} shrink-0 whitespace-nowrap ${tab === id ? "border-emerald-500 bg-emerald-500/10 text-emerald-200" : "text-zinc-400"}`}
           >
-            {id === "store" ? <Store size={16} /> : id === "payments" ? <CreditCard size={16} /> : id === "address" ? <Globe size={16}/> : id === "email" ? <Mail size={16}/> : id === "assistant" ? <Bot size={16}/> : id === "google-reviews" ? <Star size={16}/> : id === "search" ? <Search size={16}/> : id === "analytics" ? <BarChart3 size={16}/> : id === "library" ? <Images size={16}/> : id === "blog" ? <BookOpen size={16}/> : id === "olist" ? <Link2 size={16}/> : <Package size={16} />}
+            {id === "store" ? <Store size={16} /> : id === "payments" ? <CreditCard size={16} /> : id === "address" ? <Globe size={16}/> : id === "email" ? <Mail size={16}/> : id === "assistant" ? <Bot size={16}/> : id === "feedback" ? <MessageSquareText size={16}/> : id === "google-reviews" ? <Star size={16}/> : id === "search" ? <Search size={16}/> : id === "analytics" ? <BarChart3 size={16}/> : id === "library" ? <Images size={16}/> : id === "blog" ? <BookOpen size={16}/> : id === "olist" ? <Link2 size={16}/> : <Package size={16} />}
             {label}
           </button>
         ))}
@@ -846,6 +849,7 @@ export function CommerceAdmin({
       {tab === "google-reviews" ? data.store?.tenant_id ? <CommerceGoogleReviewsSettings/> : <p className="text-sm text-amber-200">Salve a loja antes de configurar as avaliações Google.</p> : null}
       {tab === "search" ? <CommerceSearchSettings slug={data.store?.slug} publicUrl={data.urls?.public} published={Boolean(data.store?.enabled && data.store.status === "published")} selectedProducts={data.products.filter(product => product.active && product.snapshot.merchant?.enabled).length} onCatalog={() => setTab("store")} settings={settings} savedSettings={data.store?.settings} onSellerVisibilityChange={enabled => updateSetting("publishSellerIdentity", enabled)} onReturnPolicyChange={policy => updateSetting("returnPolicy", policy)} onSave={save} busy={busy || pendingUploads > 0} saveError={error}/> : null}
       {tab === "analytics" ? data.store?.tenant_id ? <CommerceAnalytics/> : <p className="text-sm text-amber-200">Salve o rascunho da loja antes de configurar as métricas.</p> : null}
+      {tab === "feedback" ? data.store?.tenant_id ? <CommerceFeedback key={data.store.tenant_id}/> : <p className="text-sm text-amber-200">Salve a loja antes de consultar as avaliações.</p> : null}
       {tab === "assistant" ? data.store?.tenant_id ? <CommerceAssistantSettings storeName={settings.name} storeSlug={data.store.slug}/> : <p className="text-sm text-amber-200">Salve a loja antes de configurar o assistente.</p> : null}
       {tab === "library" ? <CommerceLibraryAdmin products={data.products} slug={data.store?.slug} onBusyChange={setLibraryBusy}/> : null}
       {tab === "blog" ? data.store?.slug ? <CommerceBlogSettings slug={data.store.slug} onBusyChange={setLibraryBusy}/> : <p className="text-sm text-amber-200">Salve a loja antes de configurar o blog.</p> : null}

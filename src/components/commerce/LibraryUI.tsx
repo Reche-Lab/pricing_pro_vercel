@@ -11,12 +11,14 @@ export function LibraryDialog({
   onClose,
   busy = false,
   wide = false,
+  footer,
 }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
   busy?: boolean;
   wide?: boolean;
+  footer?: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     id = useId();
@@ -36,7 +38,7 @@ export function LibraryDialog({
     <dialog
       ref={ref}
       aria-labelledby={id}
-      className={`${styles.dialog} ${wide ? styles.wideDialog : ""}`}
+      className={`${styles.dialog} ${wide ? styles.wideDialog : ""} ${footer ? styles.withFooter : ""}`}
       style={{ margin: "auto" }}
       onCancel={(event) => {
         event.preventDefault();
@@ -57,6 +59,7 @@ export function LibraryDialog({
         </button>
       </header>
       <div className={styles.dialogBody}>{children}</div>
+      {footer ? <div className={styles.dialogFooter}>{footer}</div> : null}
     </dialog>
   );
 }

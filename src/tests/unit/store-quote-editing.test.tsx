@@ -67,7 +67,7 @@ describe("quote editing journey", () => {
     fireEvent.click(screen.getByRole("button", { name: "Editar uma cópia" }));
     const dialog = screen.getByRole("dialog", { name: "Editar uma cópia do orçamento" });
     expect(within(dialog).getByRole("button", { name: "Abrir cópia para editar" })).toBeDisabled();
-    expect(storeRequest).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(storeRequest).mock.calls.some(([, method]) => method === "POST")).toBe(false);
     fireEvent.click(within(dialog).getByRole("checkbox")); fireEvent.click(within(dialog).getByRole("button", { name: "Abrir cópia para editar" }));
     await waitFor(() => expect(restored).toHaveBeenCalledWith("quote"));
     expect(storeRequest).toHaveBeenLastCalledWith(`/api/store/test/quotes/${savedBuyerQuote.id}`, "POST", { revision: 7, confirmReplace: true });

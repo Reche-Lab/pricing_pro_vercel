@@ -218,6 +218,6 @@ describe("store assistant customer UX", () => {
     expect(screen.queryByRole("link", { name: /Espelho/ })).not.toBeInTheDocument(); fireEvent.click(screen.getByRole("button", { name: /Identifique-se/ })); expect(onLogin).toHaveBeenCalled(); unmount();
     fetcher.mockResolvedValueOnce(Response.json({ enabled: false })); render(<StoreAssistantLauncher api="/api/store/test" base="/loja/test" settings={settings} onCartChanged={vi.fn()}/>);
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1)); expect(screen.queryByRole("button", { name: /Abrir assistente/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Pedir ajuda à loja" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ajuda e sugestões" })).toBeInTheDocument();
   });
 });

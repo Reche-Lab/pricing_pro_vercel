@@ -17,6 +17,7 @@ import { analyticsCommercePayload } from "@/domain/commerce/analytics";
 import { StoreCartControls } from "./StoreCartControls";
 import { StoreOrderTracking } from "./StoreOrderTracking";
 import { NfcOrderPanel } from "./NfcOrderPanel";
+import { StoreFeedbackPrompt } from "./StoreFeedback";
 const StorePayment = dynamic(() => import("./StorePayment").then(module => module.StorePayment), { ssr: false });
 export function StoreBuyerOrderDetail({ order, api, base, instructions, busy, onRefresh, products, cartRevision = 0, onCartChanged }: {
   order: BuyerOrder; api: string; base: string; instructions: string; busy: boolean; onRefresh: () => Promise<void>; products: OrderCatalogImage[]; cartRevision?: number; onCartChanged?: () => Promise<void>;
@@ -37,6 +38,7 @@ export function StoreBuyerOrderDetail({ order, api, base, instructions, busy, on
     {pending && onCartChanged ? <StoreCartControls api={api} base={base} revision={cartRevision} orderId={order.id} onChanged={onCartChanged} disabled={busy} analyticsPayload={test ? undefined : analyticsCommercePayload(order.items)}/> : null}
     {order.cancelled_at ? <p role="status" className={o.muted}>Esta compra foi encerrada e está disponível apenas para consulta.{order.converted_quote_id ? <> <Link href={`${base}/orcamentos/${order.converted_quote_id}`} className="underline">Abrir orçamento salvo</Link></> : null}{order.payment_status === "paid" ? " Há um pagamento recebido após o encerramento. Entre em contato com a loja para revisão." : ""}</p> : null}
     {!order.cancelled_at && !test && order.payment_status !== "refunded" && stage >= 0 ? <section className={o.progress} aria-label="Andamento do pedido"><ol>{steps.map((label, index) => <li key={label} data-state={index < stage ? "done" : index === stage ? "current" : "upcoming"} aria-current={index === stage ? "step" : undefined}><span>{index < stage ? <Check size={14}/> : index + 1}</span><strong>{label}</strong></li>)}</ol></section> : null}
+    {!test && !order.cancelled_at && order.payment_status === "paid" ? <StoreFeedbackPrompt key={`feedback:${order.id}`} api={api} context={{ journey: "order", page: "order", orderId: order.id }}/> : null}
     <div className={o.detailLayout}><div className={o.content}>
       <section aria-label="Itens comprados"><div className={o.sectionHeading}><h2>Itens do pedido</h2><small>{order.items.length} {order.items.length === 1 ? "item" : "itens"}</small></div><div className={o.itemList}>{order.items.map(item => {
         const image = products.find(product => product.id === item.productId)?.imageUrl;

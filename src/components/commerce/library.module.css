@@ -340,6 +340,11 @@
   padding: 20px;
   min-width: 0;
 }
+.withFooter[open] {display:flex;flex-direction:column;overflow:hidden;}
+.withFooter>.dialogHeader {flex-shrink:0;}
+.withFooter>.dialogBody {overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1;}
+.dialogFooter {flex-shrink:0;padding:12px 20px;border-top:1px solid var(--line,#303039);background:var(--surface,#15151a);}
+@media(max-width:700px){.dialogFooter{padding:12px 16px max(12px,env(safe-area-inset-bottom));}}
 .form {
   display: grid;
   gap: 18px;

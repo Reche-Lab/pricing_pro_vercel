@@ -17,6 +17,7 @@ import q from "./quote.module.css";
 import { useStoreAnalytics } from "./StoreAnalytics";
 import type { StoreItemPreview } from "@/domain/commerce/item-preview";
 import { StoreItemThumbnail } from "./StoreItemThumbnail";
+import { StoreFeedbackPrompt } from "./StoreFeedback";
 
 export function StoreBuyerQuotes({ api, base, quoteId, revision, hasCart, onRestored }: { api: string; base: string; quoteId?: string; revision: number; hasCart: boolean; onRestored: (mode: "quote" | "purchase") => Promise<void> }) {
   const analytics = useStoreAnalytics();
@@ -41,6 +42,7 @@ export function StoreBuyerQuotes({ api, base, quoteId, revision, hasCart, onRest
     {error && !intent ? <div className={q.error}><p role="alert">{error}</p><button type="button" className={`${styles.secondary} mt-3`} onClick={() => setAttempt(value => value + 1)}><RotateCcw size={16}/>Tentar novamente</button></div> : null}
     {quote ? <>
       <div className={q.savedHeader}><span className={q.badge}><CheckCircle2 size={16}/>Orçamento salvo</span><span className={q.badge}>{expired ? "Valores a conferir" : "Dentro da validade"}</span><p>Sem cobrança ou reserva.</p></div>
+      <StoreFeedbackPrompt key={`feedback:${quote.id}`} api={api} context={{ journey: "quote", page: "quote", quoteId: quote.id }}/>
       <div className={q.layout}>
         <section className={q.items} aria-label="Itens do orçamento salvo">
           <div><h2 className="font-semibold">Orçamento {quote.id.slice(0, 8).toUpperCase()}</h2><p className={q.muted}>Criado em {new Date(quote.created_at).toLocaleDateString("pt-BR")} · Válido até {new Date(quote.valid_until).toLocaleDateString("pt-BR")}</p></div>

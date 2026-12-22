@@ -10,6 +10,7 @@ import {
   CreditCard,
   Gauge,
   MessagesSquare,
+  MessageSquareText,
   Package,
   Paintbrush,
   ScrollText,
@@ -83,6 +84,7 @@ export function SidebarNav({ isSuperAdmin = false }: { isSuperAdmin?: boolean })
           </NavItem>
         ))}
         {commerce.read ? <NavItem active={isActive(pathname, "/commerce/orders")} href="/commerce/orders" icon={ClipboardList}>Pedidos da loja</NavItem> : null}
+        {commerce.configure ? <NavItem active={isActive(pathname, "/commerce/feedback")} href="/commerce/feedback" icon={MessageSquareText}>Voz do cliente</NavItem> : null}
         {commerce.support ? <NavItem active={isActive(pathname, "/commerce/support")} href="/commerce/support" icon={MessagesSquare}>Atendimento da loja{supportCount > 0 ? <span aria-label={supportCount === 1 ? "1 nova solicitação" : `${supportCount} novas solicitações`} className={`ml-2 inline-grid min-w-5 place-items-center rounded px-1.5 text-xs font-semibold ${isActive(pathname, "/commerce/support") ? "bg-zinc-950/15 text-zinc-950" : "bg-sky-400/15 text-sky-200"}`}>{supportCount > 99 ? "99+" : supportCount}</span> : null}</NavItem> : null}
         {isSuperAdmin ? (
           <NavItem active={isActive(pathname, "/superadmin")} href="/superadmin" icon={Sparkles}>

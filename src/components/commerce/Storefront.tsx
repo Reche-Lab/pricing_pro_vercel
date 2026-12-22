@@ -575,7 +575,7 @@ function StorefrontContent({
       {view === "home" && editorial ? <div className={styles.wrap}>{editorial}</div> : null}
       <StoreFooter settings={settings} products={products} base={base} storeSlug={slug} preview={preview} blogEnabled={blogEnabled} blogTitle={blogTitle} libraryEnabled={libraryEnabled} institutionalLinks={institutionalLinks} payments={cart?.payments} view={view}/>
       <StoreAnalyticsConsent/>
-      {!preview ? <StoreAssistantLauncher api={api} base={base} settings={settings} buyerId={cart?.customer?.id} onCartChanged={refresh} context={{ location: view === "home" ? "home" : view === "produto" ? "product" : view === "carrinho" ? "cart" : view === "checkout" ? "checkout" : view === "orcamento" ? "quote" : view === "pedidos" ? "order" : "other", ...(view === "pedidos" && path[1] ? { orderId: path[1] } : {}) }}/>: null}
+      {!preview ? <StoreAssistantLauncher api={api} base={base} settings={settings} buyerId={cart?.customer?.id} onCartChanged={refresh} page={view} feedbackEnabled={cart?.payments.payment_environment !== "test"} context={{ location: view === "home" ? "home" : view === "produto" ? "product" : view === "carrinho" ? "cart" : view === "checkout" ? "checkout" : view === "orcamento" ? "quote" : view === "pedidos" ? "order" : "other", ...(view === "pedidos" && path[1] ? { orderId: path[1] } : {}) }}/>: null}
     </main>
   );
 }
